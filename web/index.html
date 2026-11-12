@@ -1,38 +1,145 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="warm">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>知识探索插件 · 页面框架</title>
+  <title>知识探索</title>
+  <script>
+    (function () {
+      var key = "zhihu-knowledge-display-mode";
+      var mode = localStorage.getItem(key);
+      if (mode !== "arcade" && mode !== "warm") mode = "warm";
+      document.documentElement.setAttribute("data-theme", mode);
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <header class="top">
-    <a href="#" id="brand">知识探索</a>
-    <nav>
-      <a href="#" id="nav-home">首页</a>
+  <header class="chrome">
+    <a href="#results" id="brand" class="brand">知识探索</a>
+    <form id="search-form" class="search-form" role="search">
+      <label class="sr-only" for="search-input">搜索问题</label>
+      <input id="search-input" type="search" value="手里有 50 万，要不要辞职去开店？" autocomplete="off" />
+      <button type="submit" class="search-submit">探索</button>
+    </form>
+    <nav class="chrome-nav">
+      <button type="button" id="nav-account" class="account-entry">账户</button>
     </nav>
   </header>
 
-  <section id="page-results" class="page">
-    <p class="hint">结果页空框架：筛选、标签、两边对照。点卡片进入工作台。</p>
-    <div id="result-list"></div>
-  </section>
+  <main id="stage" class="stage">
+    <section id="view-entry" class="view is-active" data-view="entry">
+      <p class="entry-kicker">示意：知乎搜索结果</p>
+      <h1 class="entry-title" id="entry-query">手里有 50 万，要不要辞职去开店？</h1>
+      <p id="entry-note" class="entry-note">原版搜索页保持不动。点入口或桌宠后，下方内容会换入我们的结果页。</p>
+      <div id="entry-hits" class="entry-hits"></div>
+      <div class="entry-actions">
+        <button type="button" id="enter-from-zhihu" class="btn-primary">从知乎结果进入</button>
+        <button type="button" id="pet-enter" class="pet-btn" aria-label="从桌宠进入结果页">
+          <span class="pet-sprite" aria-hidden="true"></span>
+          <span>桌宠</span>
+        </button>
+      </div>
+    </section>
 
-  <section id="page-workbench" class="page hidden">
-    <p class="hint">工作台空框架：左边是原帖卡片，右边是画像、AI 帖主、AI 辩驳、收藏卡带。</p>
-    <div class="workbench">
-      <article id="post-card" class="pane"></article>
-      <aside class="pane">
-        <div id="pet-slot">桌宠入口</div>
-        <div id="portrait-slot">人物画像</div>
-        <div id="author-slot">AI 帖主</div>
-        <div id="debate-slot">AI 辩驳</div>
-        <div id="fav-slot">收藏卡带</div>
-      </aside>
+    <section id="view-results" class="view" data-view="results">
+      <div class="query-block">
+        <p class="query-label">当前问题</p>
+        <h1 id="results-query" class="query-title"></h1>
+        <p id="sample-note" class="sample-note"></p>
+      </div>
+
+      <div class="toolbar">
+        <div class="tag-row" role="group" aria-label="按标签筛选">
+          <span class="toolbar-label">筛选</span>
+          <div id="tag-filters" class="chip-row"></div>
+        </div>
+        <div class="sort-row" role="group" aria-label="排序">
+          <span class="toolbar-label">排序</span>
+          <div id="sort-options" class="chip-row"></div>
+        </div>
+      </div>
+
+      <div class="results-layout">
+        <aside class="user-rail" aria-labelledby="user-rail-title">
+          <h2 id="user-rail-title" class="rail-title">用户</h2>
+          <p class="user-name">演示访客</p>
+          <p class="user-status">示意账户 · 未连接知乎</p>
+          <button type="button" class="btn-secondary js-connect-zhihu">连接知乎账户</button>
+          <p class="user-hint">正式版需用户授权后才能读取知乎账户信息。演示不会收集密码。</p>
+          <p class="mode-now">显示：<strong id="rail-mode-label">简约温馨</strong></p>
+          <button type="button" id="replay-entry" class="text-link">重看进入动效</button>
+        </aside>
+
+        <div class="results-main">
+          <div id="result-list" class="result-list"></div>
+          <p id="empty-filter" class="empty-filter hidden">没有符合当前筛选的示意问答。</p>
+
+          <section id="contrast" class="contrast" aria-labelledby="contrast-title">
+            <h2 id="contrast-title">对照说法</h2>
+            <p class="contrast-lead">把不同观点分成两侧。点来源会滚到并高亮对应结果卡片。</p>
+            <div id="contrast-sides" class="contrast-sides"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-workbench" class="view" data-view="workbench">
+      <p class="hint">工作台：左边是原帖卡片，右边是画像、AI 帖主、AI 辩驳、收藏卡带。</p>
+      <div class="workbench">
+        <article id="post-card" class="pane"></article>
+        <aside class="pane">
+          <div id="pet-slot" class="slot">
+            <span class="pet-sprite" aria-hidden="true"></span>
+            <span>桌宠入口</span>
+          </div>
+          <div id="portrait-slot" class="slot">人物画像</div>
+          <div id="author-slot" class="slot">AI 帖主</div>
+          <div id="debate-slot" class="slot">AI 辩驳</div>
+          <div id="fav-slot" class="slot">收藏卡带</div>
+        </aside>
+      </div>
+      <p><a href="#results" id="back-results">← 返回结果页</a></p>
+    </section>
+
+    <section id="view-account" class="view" data-view="account">
+      <h1 class="account-title">账户</h1>
+      <div class="account-grid">
+        <article class="account-card">
+          <h2>用户</h2>
+          <p class="user-name">演示访客</p>
+          <p class="user-status">示意账户 · 未连接知乎</p>
+          <button type="button" class="btn-primary js-connect-zhihu">连接知乎账户</button>
+          <p class="user-hint">正式版需要你在知乎开放平台完成授权后，才能读取公开账户信息。本演示不会打开真实授权页，也不会收集账号或密码。</p>
+        </article>
+        <article class="account-card">
+          <h2>显示模式</h2>
+          <p class="mode-lead">选择后立即应用到结果页、工作台和账户页，并保存在本机。</p>
+          <div class="mode-picks" role="radiogroup" aria-label="显示模式">
+            <button type="button" class="mode-pick" data-mode="warm" aria-pressed="true">
+              <span class="mode-name">简约温馨</span>
+              <span class="mode-desc">米黄纸感底、深青绿文字，适合阅读。</span>
+            </button>
+            <button type="button" class="mode-pick" data-mode="arcade" aria-pressed="false">
+              <span class="mode-name">街机复古</span>
+              <span class="mode-desc">像素风与霓虹描边，正式阅读界面。</span>
+            </button>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <div id="connect-dialog" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="connect-dialog-title">
+    <div class="dialog-card">
+      <h2 id="connect-dialog-title">连接知乎账户</h2>
+      <p>正式版需用户授权后才能读取知乎账户信息。演示阶段不会进行真实 OAuth，也不会收集密码。</p>
+      <button type="button" id="connect-dialog-close" class="btn-primary">知道了</button>
     </div>
-    <p><a href="#" id="back-results">← 返回结果页</a></p>
-  </section>
+  </div>
 
   <script src="./app.js"></script>
 </body>

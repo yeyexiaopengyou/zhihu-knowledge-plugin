@@ -1,6 +1,18 @@
 {
   "query": "手里有 50 万，要不要辞职去开店？",
   "note": "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。",
+  "contrasts": [
+    {
+      "id": "cautious",
+      "label": "先把退路和账算清，再谈辞职",
+      "sourceIds": ["sample-answer-001", "sample-answer-003", "sample-answer-005"]
+    },
+    {
+      "id": "trial",
+      "label": "可以试，但用可逆的小步",
+      "sourceIds": ["sample-answer-002", "sample-answer-004", "sample-answer-006"]
+    }
+  ],
   "posts": [
     {
       "contentId": "sample-answer-001",
@@ -32,6 +44,70 @@
       "createTime": "2025-01-08T21:15:00+08:00",
       "editTime": "2025-09-16T09:40:00+08:00",
       "tags": ["说法不同", "个人经历"],
+      "isSample": true
+    },
+    {
+      "contentId": "sample-answer-003",
+      "contentType": "answer",
+      "title": "手里有 50 万，要不要辞职去开店？",
+      "headline": "示意问题",
+      "summary": "一线城市一间 30 平的店，押一付三加上装修和首批货，50 万经常只够走到开业。真正决定能不能辞职的，是开业后 6 个月的现金流，而不是启动资金够不够好看。",
+      "url": "https://www.zhihu.com/",
+      "authorName": "示意作者丙",
+      "authorAvatar": "",
+      "voteUpCount": 5600,
+      "commentCount": 146,
+      "createTime": "2025-06-04T14:30:00+08:00",
+      "editTime": "2025-08-21T11:05:00+08:00",
+      "tags": ["风险计算"],
+      "isSample": true
+    },
+    {
+      "contentId": "sample-answer-004",
+      "contentType": "answer",
+      "title": "手里有 50 万，要不要辞职去开店？",
+      "headline": "示意问题",
+      "summary": "不一定非要开成「像样的店」。有人用 50 万里的 8 万做社区团购或档口，三个月验证复购，再决定要不要把工作辞掉。把「开店」理解成一次小规模验证，结论会完全不同。",
+      "url": "https://www.zhihu.com/",
+      "authorName": "示意作者丁",
+      "authorAvatar": "",
+      "voteUpCount": 15200,
+      "commentCount": 410,
+      "createTime": "2023-11-19T08:40:00+08:00",
+      "editTime": "2024-12-01T16:12:00+08:00",
+      "tags": ["说法不同"],
+      "isSample": true
+    },
+    {
+      "contentId": "sample-answer-005",
+      "contentType": "answer",
+      "title": "手里有 50 万，要不要辞职去开店？",
+      "headline": "示意问题",
+      "summary": "我是辞了职才开的店，前四个月几乎没有周末。50 万花到还剩 11 万时才第一次月账打平。如果再选一次，我会先请假两周去帮工，而不是直接把工位交掉。",
+      "url": "https://www.zhihu.com/",
+      "authorName": "示意作者戊",
+      "authorAvatar": "",
+      "voteUpCount": 2300,
+      "commentCount": 88,
+      "createTime": "2025-10-18T19:00:00+08:00",
+      "editTime": "2025-10-28T07:45:00+08:00",
+      "tags": ["个人经历"],
+      "isSample": true
+    },
+    {
+      "contentId": "sample-answer-006",
+      "contentType": "answer",
+      "title": "手里有 50 万，要不要辞职去开店？",
+      "headline": "示意问题",
+      "summary": "辞职和开店是两件事。店可以先开在下班后和周末，50 万里先只动一部分做库存和渠道；等连续三个月的利润能覆盖你现在的工资，再谈辞职，风险会小很多。",
+      "url": "https://www.zhihu.com/",
+      "authorName": "示意作者己",
+      "authorAvatar": "",
+      "voteUpCount": 9800,
+      "commentCount": 256,
+      "createTime": "2024-08-02T12:10:00+08:00",
+      "editTime": "2025-04-09T20:30:00+08:00",
+      "tags": ["风险计算", "说法不同"],
       "isSample": true
     }
   ]
