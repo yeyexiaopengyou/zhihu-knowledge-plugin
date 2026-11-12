@@ -209,25 +209,36 @@ body.is-pet-drag {
 .page-bar {
   position: sticky;
   top: var(--chrome-height);
-  z-index: 9;
+  z-index: 19;
   display: flex;
   align-items: center;
   margin: 0 0 18px;
-  padding: 4px 0 12px;
+  padding: 10px 0 12px;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 
 .page-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font: inherit;
+  font-weight: 600;
   cursor: pointer;
-  height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
+  height: 40px;
+  padding: 0 16px 0 12px;
+  border: 1px solid var(--accent);
   border-radius: var(--radius);
   background: var(--card);
   color: var(--text);
   box-shadow: var(--shadow);
+}
+
+.page-back-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
 }
 
 .page-back:hover,
@@ -235,6 +246,7 @@ body.is-pet-drag {
   border-color: var(--accent);
   color: var(--accent);
   outline: none;
+  background: var(--accent-soft);
 }
 
 [data-theme="arcade"][data-surface="app"] .page-back {
@@ -242,6 +254,13 @@ body.is-pet-drag {
   border-radius: 0;
   box-shadow: 3px 3px 0 #ff3d9a;
   letter-spacing: 0.06em;
+  font-weight: 700;
+}
+
+[data-theme="arcade"][data-surface="app"] .page-back:hover,
+[data-theme="arcade"][data-surface="app"] .page-back:focus {
+  background: #2de2ff;
+  color: #070b16;
 }
 
 .stage {
@@ -1061,6 +1080,12 @@ html[data-surface="zhihu"] .view.is-active {
 }
 
 @media (max-width: 860px) {
+  :root,
+  [data-theme="warm"],
+  [data-theme="arcade"] {
+    --chrome-height: 128px;
+  }
+
   .chrome {
     grid-template-columns: auto auto;
     grid-template-areas:

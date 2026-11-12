@@ -572,7 +572,6 @@ const pet = {
   leftDown: false,
   dragged: false,
   guardContext: false,
-  foxClicks: 0,
   sway: 0,
   grabX: 0,
   grabY: 0,
@@ -698,6 +697,14 @@ function setSurface(view) {
     document.documentElement.setAttribute("data-theme", state.theme);
     $("search-submit").textContent = "筛选";
   }
+  syncChromeHeight();
+}
+
+function syncChromeHeight() {
+  const chrome = document.querySelector(".chrome");
+  if (!chrome) return;
+  const h = Math.ceil(chrome.getBoundingClientRect().height);
+  if (h > 0) document.documentElement.style.setProperty("--chrome-height", `${h}px`);
 }
 
 function restPose() {
@@ -746,7 +753,6 @@ function showView(name) {
   next.classList.remove("is-leaving");
   state.view = name;
   setSurface(name);
-  pet.foxClicks = 0;
   setBubble(bubbleForView(name));
   closePetMenu();
   closePetMood();
@@ -1708,8 +1714,6 @@ function onFoxLeftClick() {
     playReact();
     const lines = CLICK_LINES.entry;
     flashBubble(lines[Math.floor(Math.random() * lines.length)], 1000);
-    pet.foxClicks += 1;
-    if (pet.foxClicks >= 2) enterZhiTan();
     return;
   }
   if (isPetMoodOpen()) closePetMood();
@@ -1888,6 +1892,7 @@ function bindPet() {
   });
 
   window.addEventListener("resize", () => {
+    syncChromeHeight();
     if (pet.x == null) return;
     setPetPos(pet.x, pet.y);
   });
@@ -1903,6 +1908,7 @@ function bindPet() {
 }
 
 function bindChrome() {
+  syncChromeHeight();
   $("brand").addEventListener("click", (event) => {
     event.preventDefault();
     if (state.view === "entry") enterZhiTan();
