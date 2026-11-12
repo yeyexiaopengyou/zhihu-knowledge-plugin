@@ -1,15 +1,16 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="warm">
+<html lang="zh-CN" data-theme="warm" data-surface="zhihu">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>知识探索</title>
+  <title>知探</title>
   <script>
     (function () {
       var key = "zhihu-knowledge-display-mode";
       var mode = localStorage.getItem(key);
       if (mode !== "arcade" && mode !== "warm") mode = "warm";
       document.documentElement.setAttribute("data-theme", mode);
+      document.documentElement.setAttribute("data-surface", "zhihu");
     })();
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -17,13 +18,13 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body>
+<body data-view="entry">
   <header class="chrome">
-    <a href="#results" id="brand" class="brand">知识探索</a>
+    <a href="#results" id="brand" class="brand">知探</a>
     <form id="search-form" class="search-form" role="search">
       <label class="sr-only" for="search-input">搜索问题</label>
       <input id="search-input" type="search" value="手里有 50 万，要不要辞职去开店？" autocomplete="off" />
-      <button type="submit" class="search-submit">探索</button>
+      <button type="submit" id="search-submit" class="search-submit">搜索</button>
     </form>
     <nav class="chrome-nav">
       <button type="button" id="nav-account" class="account-entry">账户</button>
@@ -32,16 +33,23 @@
 
   <main id="stage" class="stage">
     <section id="view-entry" class="view is-active" data-view="entry">
-      <p class="entry-kicker">示意：知乎搜索结果</p>
-      <h1 class="entry-title" id="entry-query">手里有 50 万，要不要辞职去开店？</h1>
-      <p id="entry-note" class="entry-note">原版搜索页保持不动。点入口或桌宠后，下方内容会换入我们的结果页。</p>
-      <div id="entry-hits" class="entry-hits"></div>
-      <div class="entry-actions">
-        <button type="button" id="enter-from-zhihu" class="btn-primary">从知乎结果进入</button>
-        <button type="button" id="pet-enter" class="pet-btn" aria-label="从桌宠进入结果页">
-          <span class="pet-sprite" aria-hidden="true"></span>
-          <span>桌宠</span>
-        </button>
+      <div class="zhihu-page">
+        <div class="zhihu-tabs" aria-hidden="true">
+          <span class="is-on">综合</span>
+          <span>讨论</span>
+          <span>用户</span>
+          <span>话题</span>
+        </div>
+        <h1 class="zhihu-question" id="entry-query">手里有 50 万，要不要辞职去开店？</h1>
+        <p class="zhihu-follow" aria-hidden="true">6 个示意回答 · 未请求 zhihu.com</p>
+
+        <div class="entry-cta" id="entry-cta">
+          <button type="button" id="enter-from-zhihu" class="entry-cta-btn">用知探筛选这批结果</button>
+          <p class="entry-cta-sub">先帮你过滤和对照，再决定点进哪一条</p>
+        </div>
+
+        <div id="entry-hits" class="zhihu-hits"></div>
+        <p id="entry-note" class="entry-note hidden"></p>
       </div>
     </section>
 
@@ -54,8 +62,7 @@
 
       <div class="toolbar">
         <div class="tag-row" role="group" aria-label="按标签筛选">
-          <span class="toolbar-label">筛选</span>
-          <div id="tag-filters" class="chip-row"></div>
+          <div id="tag-filters" class="bubble-row"></div>
         </div>
         <div class="sort-row" role="group" aria-label="排序">
           <span class="toolbar-label">排序</span>
@@ -92,10 +99,7 @@
       <div class="workbench">
         <article id="post-card" class="pane"></article>
         <aside class="pane">
-          <div id="pet-slot" class="slot">
-            <span class="pet-sprite" aria-hidden="true"></span>
-            <span>桌宠入口</span>
-          </div>
+          <div id="pet-slot" class="slot">刘看山在右下角，可点、可拖。</div>
           <div id="portrait-slot" class="slot">人物画像</div>
           <div id="author-slot" class="slot">AI 帖主</div>
           <div id="debate-slot" class="slot">AI 辩驳</div>
@@ -117,7 +121,7 @@
         </article>
         <article class="account-card">
           <h2>显示模式</h2>
-          <p class="mode-lead">选择后立即应用到结果页、工作台和账户页，并保存在本机。</p>
+          <p class="mode-lead">选择后立即应用到结果页、工作台和账户页，并保存在本机。起始的知乎示意页保持浅色。</p>
           <div class="mode-picks" role="radiogroup" aria-label="显示模式">
             <button type="button" class="mode-pick" data-mode="warm" aria-pressed="true">
               <span class="mode-name">简约温馨</span>
@@ -132,6 +136,20 @@
       </div>
     </section>
   </main>
+
+  <aside id="pet" class="pet" role="group" aria-label="桌宠刘看山">
+    <button type="button" id="pet-bubble" class="pet-bubble">要用知探筛选这批结果吗？</button>
+    <div class="pet-body" id="pet-body">
+      <canvas id="pet-canvas" width="120" height="120" aria-hidden="true"></canvas>
+      <span class="pet-fallback" aria-hidden="true"></span>
+    </div>
+    <ul id="pet-menu" class="pet-menu hidden" role="menu">
+      <li><button type="button" role="menuitem" data-act="enter">用知探筛选</button></li>
+      <li><button type="button" role="menuitem" data-act="replay">重看进入动效</button></li>
+      <li><button type="button" role="menuitem" data-act="account">去账户切换显示模式</button></li>
+      <li><button type="button" role="menuitem" data-act="idle">先待着</button></li>
+    </ul>
+  </aside>
 
   <div id="connect-dialog" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="connect-dialog-title">
     <div class="dialog-card">
