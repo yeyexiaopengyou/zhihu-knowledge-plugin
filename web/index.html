@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>知识探索插件 · 页面框架</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="top">
+    <a href="#" id="brand">知识探索</a>
+    <nav>
+      <a href="#" id="nav-home">首页</a>
+    </nav>
+  </header>
+
+  <section id="page-results" class="page">
+    <p class="hint">结果页空框架：筛选、标签、两边对照。点卡片进入工作台。</p>
+    <div id="result-list"></div>
+  </section>
+
+  <section id="page-workbench" class="page hidden">
+    <p class="hint">工作台空框架：左边是原帖卡片，右边是画像、AI 帖主、AI 辩驳、收藏卡带。</p>
+    <div class="workbench">
+      <article id="post-card" class="pane"></article>
+      <aside class="pane">
+        <div id="pet-slot">桌宠入口</div>
+        <div id="portrait-slot">人物画像</div>
+        <div id="author-slot">AI 帖主</div>
+        <div id="debate-slot">AI 辩驳</div>
+        <div id="fav-slot">收藏卡带</div>
+      </aside>
+    </div>
+    <p><a href="#" id="back-results">← 返回结果页</a></p>
+  </section>
+
+  <script src="./app.js"></script>
+</body>
+</html>
