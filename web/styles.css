@@ -794,6 +794,10 @@ body.is-pet-drag {
   pointer-events: none;
 }
 
+.pet.is-following {
+  z-index: 36;
+}
+
 .pet.is-hiding .pet-bubble,
 .pet.is-hiding .pet-mood,
 .pet.is-hiding .pet-menu {
@@ -929,18 +933,6 @@ body.is-pet-drag {
   color: var(--text);
 }
 
-#pet-follow-toggle {
-  display: block;
-  width: 100%;
-  margin: 6px 0 0;
-  padding: 7px 8px;
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  background: var(--accent);
-  color: #fffdf8;
-  font-size: 12px;
-}
-
 [data-theme="arcade"][data-surface="app"] .pet-mood {
   background: #10182c;
   border: 2px solid #2de2ff;
@@ -961,14 +953,6 @@ body.is-pet-drag {
 [data-theme="arcade"][data-surface="app"] .pet-mood-grid button[aria-pressed="true"] {
   background: #2de2ff;
   color: #070b16;
-}
-
-[data-theme="arcade"][data-surface="app"] #pet-follow-toggle {
-  border: 2px solid #2de2ff;
-  border-radius: 0;
-  background: #2de2ff;
-  color: #070b16;
-  box-shadow: 3px 3px 0 #ff3d9a;
 }
 
 @keyframes pet-bob {

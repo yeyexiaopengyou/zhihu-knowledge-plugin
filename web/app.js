@@ -1099,7 +1099,6 @@ function setPetPos(x, y) {
 
 function applyHideClip() {
   const el = $("pet");
-  if (pet.passPeek && pet.mode !== "hide") return;
   if (!(pet.mode === "hide" && pet.hideArrived)) {
     el.style.clipPath = "";
     return;
@@ -1126,7 +1125,8 @@ function syncPetClass() {
   el.classList.toggle("is-tumble", pet.mode === "tumble");
   el.classList.toggle("is-rub", pet.mode === "rub");
   el.classList.toggle("is-running", running);
-  el.classList.toggle("is-hiding", (pet.mode === "hide" && pet.hideArrived) || pet.passPeek);
+  el.classList.toggle("is-hiding", pet.mode === "hide" && pet.hideArrived);
+  el.classList.toggle("is-following", pet.following && pet.mode !== "hide");
   el.classList.toggle("is-flip", pet.flip);
   el.classList.toggle("is-mood-sleep", pet.mood === "sleep" && pet.mode === "idle");
   document.body.classList.toggle("is-pet-drag", pet.mode === "held");
@@ -1140,8 +1140,6 @@ function closePetMenu() {
 function syncFollowLabels() {
   const menu = $("pet-menu-follow");
   if (menu) menu.textContent = pet.following ? "取消跟随" : "跟着我";
-  const toggle = $("pet-follow-toggle");
-  if (toggle) toggle.textContent = pet.following ? "关闭跟随" : "开启跟随";
 }
 
 function closePetMood() {
@@ -1378,10 +1376,14 @@ function startFollow(ts) {
   pet.sad = false;
   pet.hideArrived = false;
   pet.hideSticky = false;
+  pet.passPeek = false;
   pet.followDist = 108 + Math.random() * 28;
   pet.lagX = pet.mouseX || window.innerWidth * 0.5;
   pet.lagY = pet.mouseY || window.innerHeight * 0.5;
   exitHide();
+  const el = $("pet");
+  el.classList.remove("is-hiding");
+  el.style.clipPath = "";
   syncFollowLabels();
   syncPetClass();
 }
@@ -1572,54 +1574,6 @@ function followTarget() {
   return clampPet(mx + (dx / dist) * pet.followDist - w / 2, my + (dy / dist) * pet.followDist - h / 2);
 }
 
-function updatePassPeek() {
-  const el = $("pet");
-  if (pet.mode === "hide") return;
-  if (pet.mode !== "walk" && pet.mode !== "follow" && pet.mode !== "goHome") {
-    if (pet.passPeek) {
-      pet.passPeek = false;
-      el.classList.remove("is-hiding");
-      if (pet.mode !== "hide") el.style.clipPath = "";
-    }
-    return;
-  }
-  const { w, h } = petSize();
-  const foxW = 120;
-  const foxH = 120;
-  const left = pet.x + Math.max(0, (w - foxW) / 2);
-  const top = pet.y + Math.max(0, h - foxH);
-  const right = left + foxW;
-  const bottom = top + foxH;
-  const selector = state.view === "results" ? "#result-list .post-preview" : state.view === "workbench" ? "#post-card" : "";
-  if (!selector) return;
-  let hit = null;
-  document.querySelectorAll(selector).forEach((card) => {
-    const r = card.getBoundingClientRect();
-    const overlapW = Math.min(right, r.right) - Math.max(left, r.left);
-    const overlapH = Math.min(bottom, r.bottom) - Math.max(top, r.top);
-    if (overlapW > 10 && overlapH > 10) hit = r;
-  });
-  if (!hit) {
-    if (pet.passPeek) {
-      pet.passPeek = false;
-      el.classList.remove("is-hiding");
-      el.style.clipPath = "";
-    }
-    return;
-  }
-  pet.passPeek = true;
-  el.classList.add("is-hiding");
-  const cx = (left + right) / 2;
-  const cy = (top + bottom) / 2;
-  const dx = cx - (hit.left + hit.right) / 2;
-  const dy = cy - (hit.top + hit.bottom) / 2;
-  if (Math.abs(dx) > Math.abs(dy)) {
-    el.style.clipPath = dx < 0 ? "inset(16% calc(100% - 26px) 22% 0)" : "inset(16% 0 22% calc(100% - 26px))";
-  } else {
-    el.style.clipPath = dy < 0 ? "inset(0 22% calc(100% - 30px) 22%)" : "inset(calc(100% - 28px) 24% 0 24%)";
-  }
-}
-
 function thinkPet(ts) {
   if (pet.mode !== "idle") return;
   if (pet.following && state.view !== "entry" && !isPetPanelOpen()) {
@@ -1679,7 +1633,6 @@ function tickPet(ts) {
   if (pet.mode === "goHome" || pet.mode === "wander" || pet.mode === "walk") {
     if (takeStep) {
       const arrived = stepToward(pet.tx, pet.ty, stepPx, ts);
-      updatePassPeek();
       if (arrived) {
         if (pet.mode === "goHome") {
           const home = homePos();
@@ -1702,7 +1655,6 @@ function tickPet(ts) {
     if (takeStep) {
       const t = followTarget();
       if (t) stepToward(t.x, t.y, 5.6, ts);
-      updatePassPeek();
     }
     return;
   }
@@ -1835,13 +1787,7 @@ function bindPet() {
   $("pet-mood").addEventListener("click", (event) => {
     event.stopPropagation();
     const moodBtn = event.target.closest("[data-mood]");
-    if (moodBtn) {
-      applyMood(moodBtn.dataset.mood);
-      return;
-    }
-    if (event.target.closest("#pet-follow-toggle")) {
-      setFollowing(!pet.following);
-    }
+    if (moodBtn) applyMood(moodBtn.dataset.mood);
   });
 
   $("pet-menu").addEventListener("click", (event) => {
