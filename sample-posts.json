@@ -1,0 +1,38 @@
+{
+  "query": "手里有 50 万，要不要辞职去开店？",
+  "note": "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。",
+  "posts": [
+    {
+      "contentId": "sample-answer-001",
+      "contentType": "answer",
+      "title": "手里有 50 万，要不要辞职去开店？",
+      "headline": "示意问题",
+      "summary": "开门店的门槛不是 50 万本身，而是你能否连续撑过至少一个没有收入、还要正常吃饭的周期。建议先按房租、人工和备货，把这 50 万能撑几个月算清楚，再决定是否辞职。",
+      "url": "https://www.zhihu.com/",
+      "authorName": "示意作者甲",
+      "authorAvatar": "",
+      "voteUpCount": 12400,
+      "commentCount": 320,
+      "createTime": "2024-03-12T10:00:00+08:00",
+      "editTime": "2025-11-02T18:20:00+08:00",
+      "tags": ["个人经历", "风险计算"],
+      "isSample": true
+    },
+    {
+      "contentId": "sample-answer-002",
+      "contentType": "answer",
+      "title": "手里有 50 万，要不要辞职去开店？",
+      "headline": "示意问题",
+      "summary": "真正该问的不是「要不要开店」，而是「我能不能允许自己失败一次」。如果这 50 万是全部家底，且失败后没有退路，先不要 All in；可以先用业余时间试一个小摊或快闪，验证客流和自己是否适合这份工作。",
+      "url": "https://www.zhihu.com/",
+      "authorName": "示意作者乙",
+      "authorAvatar": "",
+      "voteUpCount": 8100,
+      "commentCount": 210,
+      "createTime": "2025-01-08T21:15:00+08:00",
+      "editTime": "2025-09-16T09:40:00+08:00",
+      "tags": ["说法不同", "个人经历"],
+      "isSample": true
+    }
+  ]
+}
