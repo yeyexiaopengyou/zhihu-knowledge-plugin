@@ -144,6 +144,16 @@
 
   <aside id="pet" class="pet" role="group" aria-label="桌宠刘看山">
     <button type="button" id="pet-bubble" class="pet-bubble">要用知探筛选这批结果吗？</button>
+    <div id="pet-mood" class="pet-mood hidden" role="dialog" aria-label="看山表情">
+      <div class="pet-mood-grid" role="group" aria-label="表情">
+        <button type="button" data-mood="happy" title="开心"><canvas width="32" height="32" aria-hidden="true"></canvas><span>开心</span></button>
+        <button type="button" data-mood="sad" title="委屈"><canvas width="32" height="32" aria-hidden="true"></canvas><span>委屈</span></button>
+        <button type="button" data-mood="curious" title="好奇"><canvas width="32" height="32" aria-hidden="true"></canvas><span>好奇</span></button>
+        <button type="button" data-mood="sleep" title="睡觉"><canvas width="32" height="32" aria-hidden="true"></canvas><span>睡觉</span></button>
+        <button type="button" data-mood="angry" title="生气"><canvas width="32" height="32" aria-hidden="true"></canvas><span>生气</span></button>
+      </div>
+      <button type="button" id="pet-follow-toggle">开启跟随</button>
+    </div>
     <div class="pet-body" id="pet-body">
       <canvas id="pet-canvas" width="120" height="120" aria-hidden="true"></canvas>
       <span class="pet-fallback" aria-hidden="true"></span>
@@ -152,6 +162,7 @@
       <li><button type="button" role="menuitem" data-act="enter">用知探筛选</button></li>
       <li><button type="button" role="menuitem" data-act="replay">重看进入动效</button></li>
       <li><button type="button" role="menuitem" data-act="account">去账户切换显示模式</button></li>
+      <li><button type="button" role="menuitem" data-act="follow" id="pet-menu-follow">跟着我</button></li>
       <li><button type="button" role="menuitem" data-act="idle">先待着</button></li>
     </ul>
   </aside>

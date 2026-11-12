@@ -385,8 +385,154 @@ const FOX_POSES = {
     "........................",
     "........................",
   ],
+  happy: [
+    ".......oo......oo.......",
+    "......oeoo....ooeo......",
+    ".....oeeeoo..ooeeeo.....",
+    ".....oeeeewooweeeeo.....",
+    "......oowwwwwwweeoo.....",
+    ".....oowwwwwwwwwwwoo....",
+    "....owwwwyywwwyywwwo....",
+    "....owwwwynwwwnywwwo....",
+    "....owwwwwwnnnwwwwwo....",
+    "....owwmwwwwnwwwmwwo....",
+    "....owwwwwwnnnnwwwwo....",
+    "......oowwwwwwwwoo......",
+    ".....oowsswwwwsswoo.....",
+    "....owwwsswwwwsswwwo....",
+    "...owwwwwwwwwwwwwwwwo...",
+    "...owwwwwwwwwwwwwwwwo...",
+    "...owwwwwwwwwwwwwwwwo.o.",
+    "....owwwwwwwwwwwwwo.owo.",
+    ".....oooowwwooooo.owwwo.",
+    ".........ww......owttwo.",
+    "........o..o.....owttwo.",
+    "........o..o......oooo..",
+    "........................",
+    "........................",
+  ],
+  sad: [
+    "........................",
+    ".......oo......oo.......",
+    "......oeoo....ooeo......",
+    ".....oeeeoo..ooeeeo.....",
+    ".....oeeeewooweeeeo.....",
+    "......oowwwwwwweeoo.....",
+    ".....oowwwwwwwwwwwoo....",
+    "....owwww.nwww.nwwwo....",
+    "....owwwwwnwwwwnwwwo....",
+    "....owwwwwwnnnwwwwwo....",
+    "....owwcwwwwnwwwcowo....",
+    ".....owwwwwwn.nwwwo.....",
+    "......oowwwwwwwwoo......",
+    ".....oowsswwwwsswoo.....",
+    "....owwwsswwwwsswwwo....",
+    "...owwwwwwwwwwwwwwwwo...",
+    "...owwwwwwwwwwwwwwwwo...",
+    "...owwwwwwwwwwwwwwwwo...",
+    "....owwwwwwwwwwwwwo.....",
+    ".....oooowwwooooo.......",
+    ".........ww.............",
+    "........o..o............",
+    "........o..o............",
+    "........................",
+  ],
+  curious: [
+    ".....oo..........oo.....",
+    "....oeoo........ooeo....",
+    "...oeeeoo......ooeeeo...",
+    "...oeeeewo....oweeeeo...",
+    "....oowwwwoooowwweeoo...",
+    ".....oowwwwwwwwwwwoo....",
+    "....owwyynwwwnyywwwo....",
+    "....owwwwynwwwnywwwo....",
+    "....owwwwwwnnnwwwwwo....",
+    "....owwcwwwwnwwwcwwo....",
+    ".....owwwwwwnwwwwwo.....",
+    "......oowwwwwwwwoo......",
+    ".....oowsswwwwsswoo.....",
+    "....owwwsswwwwsswwwo....",
+    "...owwwwwwwwwwwwwwwwo...",
+    "...owwwwwwwwwwwwwwwwo...",
+    "...owwwwwwwwwwwwwwwwo.o.",
+    "....owwwwwwwwwwwwwo.owo.",
+    ".....oooowwwooooo.owwwo.",
+    ".........ww......owttwo.",
+    "........o..o.....owttwo.",
+    "........o..o......oooo..",
+    "........................",
+    "........................",
+  ],
+  sleep: [
+    "........................",
+    ".................t......",
+    ".......oo......oot.t....",
+    "......oeoo....ooeot.....",
+    ".....oeeeoo..ooeeeo.....",
+    ".....oeeeewooweeeeo.....",
+    "......oowwwwwwweeoo.....",
+    ".....oowwwwwwwwwwwoo....",
+    "....owwwwwwwwwwwwwwo....",
+    "....owwwwwnwwwnwwwwo....",
+    "....owwwwwwnnnwwwwwo....",
+    "....owwcwwwwnwwwcwwo....",
+    ".....owwwwwwwwwwwwo.....",
+    "......oowwwwwwwwoo......",
+    ".....oowsswwwwsswoo.....",
+    "....owwwsswwwwsswwwo....",
+    "...owwwwwwwwwwwwwwwwo...",
+    "...owwwwwwwwwwwwwwwwo...",
+    "....owwwwwwwwwwwwwoo....",
+    ".....oooowwwooooo.......",
+    ".........ww.............",
+    "........................",
+    "........................",
+    "........................",
+  ],
+  angry: [
+    ".......oo......oo.......",
+    "......oeoo....ooeo......",
+    ".....oeeeoo..ooeeeo.....",
+    ".....oeeeewooweeeeo.....",
+    "......oowwnwwwweeoo.....",
+    ".....oownwwwnwwwwwoo....",
+    "....owwwn.nwww.nwwwo....",
+    "....owwwwwnwwwwnwwwo....",
+    "....owwwwwwnnnwwwwwo....",
+    "....owwmwwnnnnwwmwwo....",
+    ".....owwwwwn.nwwwwo.....",
+    "......oowwwwwwwwoo......",
+    ".....oowsswwwwsswoo.....",
+    "....owwwsswwwwsswwwo....",
+    "...owwwwwwwwwwwwwwwwo...",
+    "...owwwwwwwwwwwwwwwwo...",
+    "...owwwwwwwwwwwwwwwwo.o.",
+    "....owwwwwwwwwwwwwo.owo.",
+    ".....oooowwwooooo.owwwo.",
+    ".........ww......owttwo.",
+    "........o..o.....owttwo.",
+    "........o..o......oooo..",
+    "........................",
+    "........................",
+  ],
 };
 const REACTS = ["blink", "nod", "ear"];
+const MOODS = ["happy", "sad", "curious", "sleep", "angry"];
+const MOOD_LINES = {
+  happy: ["嘿嘿", "开心！", "好耶"],
+  sad: ["呜…", "好委屈", "哼"],
+  curious: ["嗯？", "这是啥", "盯"],
+  sleep: ["呼…", "困了", "Zzz"],
+  angry: ["哼！", "生气了", "不许戳"],
+};
+const IDLE_SIT_LINES = ["歇会儿", "我坐这", "看帖中", "嗯", "……"];
+const MOOD_ICONS = {
+  happy: ["..ee..ee", ".e.ee.e.", ".wwwwww.", "wyywwyyw", "wwwnnwww", "wm.nn.mw", ".wnnnnw.", "..wwww.."],
+  sad: ["..ee..ee", ".e.ee.e.", ".wwwwww.", "w.nww.nw", "wwwnnwww", "wc.n.ncw", ".wwn.nww", "..wwowo."],
+  curious: [".ee...ee", "e.e...e.", ".wwwwww.", "wyywwyyw", "wynwwnyw", "wc.nn.cw", ".wwnwww.", "..wwww.."],
+  sleep: ["......t.", "..ee.t.t", ".e.eet..", ".wwwwww.", "wwnwwwnw", "wwwnnwww", ".wwwwww.", "..wwww.."],
+  angry: ["..ee..ee", ".e.ee.e.", ".wnwwwn.", "wn.ww.nw", "wwwnnwww", "wmnnnnmw", ".wwn.nw.", "..wwww.."],
+};
 const CLICK_LINES = {
   entry: ["嗯？", "要进去吗？", "嘿嘿", "点气泡呀"],
   results: ["哦！", "嘿嘿", "我跟你看", "别戳脸"],
@@ -403,6 +549,10 @@ const DRAG_THRESHOLD = 8;
 const PET_PAD = 8;
 const PET_HOME_RIGHT = 18;
 const PET_HOME_BOTTOM = 12;
+const FALL_GRAVITY = 360;
+const FALL_VY0 = 22;
+const FALL_VY_MAX = 240;
+const WALK_BLOCK = "#pet,.chrome,.dialog,.dialog-card,.post-preview,.zhihu-card,.bubble,.chip,.page-bar,.toolbar,.user-rail,.account-card,.query-block,.contrast,.entry-cta,.open-origin,.source-btn,.mode-pick,.pane,button,a,input,textarea,select,label,[role='button']";
 
 const state = {
   query: "手里有 50 万，要不要辞职去开店？",
@@ -440,7 +590,11 @@ const pet = {
   lastTs: 0,
   mouseX: 0,
   mouseY: 0,
-  followDist: 110,
+  lagX: 0,
+  lagY: 0,
+  followDist: 118,
+  following: false,
+  mood: "",
   tx: 0,
   ty: 0,
   hideArrived: false,
@@ -452,11 +606,14 @@ const pet = {
   peekDy: 0,
   peekUntil: 0,
   nextPeek: 0,
+  hideSticky: false,
+  passPeek: false,
   sad: false,
   afterRub: "",
   actionUntil: 0,
   nextThink: 0,
   bubbleTimer: 0,
+  lastIdleTalk: 0,
 };
 
 let viewTimer = 0;
@@ -543,6 +700,20 @@ function setSurface(view) {
   }
 }
 
+function restPose() {
+  return FOX_POSES[pet.mood] ? pet.mood : "idle";
+}
+
+function isPetMoodOpen() {
+  const el = $("pet-mood");
+  return el && !el.classList.contains("hidden");
+}
+
+function isPetPanelOpen() {
+  const menu = $("pet-menu");
+  return isPetMoodOpen() || (menu && !menu.classList.contains("hidden"));
+}
+
 function setBubble(text) {
   const el = $("pet-bubble");
   if (!el) return;
@@ -578,6 +749,7 @@ function showView(name) {
   pet.foxClicks = 0;
   setBubble(bubbleForView(name));
   closePetMenu();
+  closePetMood();
   onPetViewChange(name);
   document.querySelectorAll(".view").forEach((el) => {
     el.inert = el.dataset.view !== name;
@@ -836,6 +1008,10 @@ function flashBubble(text, ms) {
       return;
     }
     if (pet.mode === "falling" || pet.mode === "tumble" || pet.mode === "rub" || pet.mode === "goHome") return;
+    if (isPetMoodOpen()) {
+      $("pet-bubble").classList.add("hidden");
+      return;
+    }
     setBubble(bubbleForView(state.view));
   }, ms || 1100);
 }
@@ -856,7 +1032,7 @@ function playReact() {
   clearTimeout(reactTimer);
   drawFox(pose);
   reactTimer = window.setTimeout(() => {
-    if (pet.mode === "idle" || pet.mode === "stare" || pet.mode === "react") drawFox("idle");
+    if (pet.mode === "idle" || pet.mode === "stare" || pet.mode === "react") drawFox(restPose());
   }, 180);
 }
 
@@ -923,6 +1099,7 @@ function setPetPos(x, y) {
 
 function applyHideClip() {
   const el = $("pet");
+  if (pet.passPeek && pet.mode !== "hide") return;
   if (!(pet.mode === "hide" && pet.hideArrived)) {
     el.style.clipPath = "";
     return;
@@ -938,19 +1115,20 @@ function applyHideClip() {
 
 function syncPetClass() {
   const el = $("pet");
+  const running =
+    pet.mode === "goHome" ||
+    pet.mode === "wander" ||
+    pet.mode === "walk" ||
+    (pet.mode === "follow" && pet.following && !isPetPanelOpen()) ||
+    (pet.mode === "hide" && !pet.hideArrived);
   el.classList.toggle("is-held", pet.mode === "held");
   el.classList.toggle("is-falling", pet.mode === "falling");
   el.classList.toggle("is-tumble", pet.mode === "tumble");
   el.classList.toggle("is-rub", pet.mode === "rub");
-  el.classList.toggle(
-    "is-running",
-    pet.mode === "goHome" ||
-      pet.mode === "wander" ||
-      pet.mode === "follow" ||
-      (pet.mode === "hide" && !pet.hideArrived)
-  );
-  el.classList.toggle("is-hiding", pet.mode === "hide" && pet.hideArrived);
+  el.classList.toggle("is-running", running);
+  el.classList.toggle("is-hiding", (pet.mode === "hide" && pet.hideArrived) || pet.passPeek);
   el.classList.toggle("is-flip", pet.flip);
+  el.classList.toggle("is-mood-sleep", pet.mood === "sleep" && pet.mode === "idle");
   document.body.classList.toggle("is-pet-drag", pet.mode === "held");
   applyHideClip();
 }
@@ -959,7 +1137,55 @@ function closePetMenu() {
   $("pet-menu").classList.add("hidden");
 }
 
+function syncFollowLabels() {
+  const menu = $("pet-menu-follow");
+  if (menu) menu.textContent = pet.following ? "取消跟随" : "跟着我";
+  const toggle = $("pet-follow-toggle");
+  if (toggle) toggle.textContent = pet.following ? "关闭跟随" : "开启跟随";
+}
+
+function closePetMood() {
+  const el = $("pet-mood");
+  if (el) el.classList.add("hidden");
+  if (pet.mode === "idle" || pet.mode === "stare") setBubble(bubbleForView(state.view));
+}
+
+function positionPetMood() {
+  const panel = $("pet-mood");
+  if (!panel) return;
+  panel.style.bottom = "100%";
+  panel.style.top = "auto";
+  panel.style.marginBottom = "8px";
+  panel.style.marginTop = "0";
+  requestAnimationFrame(() => {
+    const r = panel.getBoundingClientRect();
+    if (r.top < 8) {
+      panel.style.bottom = "auto";
+      panel.style.top = "100%";
+      panel.style.marginBottom = "0";
+      panel.style.marginTop = "8px";
+    }
+  });
+}
+
+function openPetMood() {
+  if (state.view === "entry") return;
+  if (pet.mode === "held" || pet.mode === "falling" || pet.mode === "tumble" || pet.mode === "rub") return;
+  interruptPet("mood");
+  closePetMenu();
+  syncFollowLabels();
+  $("pet-mood").classList.remove("hidden");
+  $("pet-bubble").classList.add("hidden");
+  document.querySelectorAll("#pet-mood [data-mood]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", btn.dataset.mood === pet.mood ? "true" : "false");
+  });
+  positionPetMood();
+}
+
 function openPetMenu() {
+  closePetMood();
+  interruptPet("menu");
+  syncFollowLabels();
   $("pet-menu").classList.remove("hidden");
 }
 
@@ -988,21 +1214,32 @@ function dropNearEnter(cx, cy) {
 
 function exitHide() {
   pet.hideArrived = false;
+  pet.hideSticky = false;
+  pet.passPeek = false;
   const el = $("pet");
   el.classList.remove("is-hiding");
   el.style.clipPath = "";
 }
 
-function settleIdle(ts, delay) {
+function maybeSitTalk(ts) {
+  const now = ts || performance.now();
+  if (now - pet.lastIdleTalk < 14000) return;
+  if (Math.random() > 0.3) return;
+  pet.lastIdleTalk = now;
+  flashBubble(IDLE_SIT_LINES[Math.floor(Math.random() * IDLE_SIT_LINES.length)], 900);
+}
+
+function settleIdle(ts, delay, talk) {
   pet.mode = "idle";
   pet.sad = false;
   pet.hideArrived = false;
   exitHide();
   syncPetClass();
-  drawFox("idle");
-  setBubble(bubbleForView(state.view));
-  const wait = delay != null ? delay : 900 + Math.random() * 2200;
+  drawFox(restPose());
+  if (!isPetMoodOpen()) setBubble(bubbleForView(state.view));
+  const wait = delay != null ? delay : 1800 + Math.random() * 3200;
   pet.nextThink = (ts || performance.now()) + wait;
+  if (talk) maybeSitTalk(ts);
 }
 
 function onPetViewChange(name) {
@@ -1010,15 +1247,18 @@ function onPetViewChange(name) {
     pet.mode === "held" ||
     pet.mode === "falling" ||
     pet.mode === "tumble" ||
-    pet.mode === "rub" ||
-    pet.mode === "goHome";
+    pet.mode === "rub";
   if (locked) return;
   exitHide();
-  const delay = name === "results" || name === "workbench" ? 2600 + Math.random() * 1800 : 8000;
-  settleIdle(performance.now(), delay);
+  if (pet.following && name !== "entry") {
+    startFollow(performance.now());
+    return;
+  }
+  settleIdle(performance.now(), 2400);
 }
 
 function interruptPet(reason) {
+  if (reason !== "mood") closePetMood();
   if (reason === "held") {
     exitHide();
     clearTimeout(reactTimer);
@@ -1030,18 +1270,26 @@ function interruptPet(reason) {
   const busyDrop =
     pet.mode === "held" || pet.mode === "falling" || pet.mode === "tumble" || pet.mode === "rub";
   if (busyDrop) return;
-  if (pet.mode === "goHome" && reason === "click") return;
   if (
     pet.mode === "follow" ||
     pet.mode === "wander" ||
+    pet.mode === "walk" ||
     pet.mode === "hide" ||
+    pet.mode === "goHome" ||
     pet.mode === "stare" ||
     pet.mode === "react"
   ) {
     exitHide();
+    if (reason === "mood" || reason === "menu") {
+      pet.mode = "idle";
+      syncPetClass();
+      drawFox(restPose());
+      pet.nextThink = performance.now() + 1600;
+      return;
+    }
     pet.mode = "idle";
     syncPetClass();
-    pet.nextThink = performance.now() + 1200 + Math.random() * 1400;
+    pet.nextThink = performance.now() + 800 + Math.random() * 1200;
   }
 }
 
@@ -1125,48 +1373,26 @@ function hideSpots() {
 }
 
 function startFollow(ts) {
+  pet.following = true;
   pet.mode = "follow";
   pet.sad = false;
   pet.hideArrived = false;
-  pet.followDist = 86 + Math.random() * 54;
-  pet.actionUntil = ts + 2600 + Math.random() * 4200;
-  syncPetClass();
-  if (Math.random() < 0.45) flashBubble("我跟着。", 900);
-}
-
-function startWander(ts) {
-  const { w, h } = petSize();
-  pet.mode = "wander";
-  pet.sad = false;
-  pet.hideArrived = false;
-  const raw = clampPet(
-    PET_PAD + Math.random() * Math.max(24, window.innerWidth - w - PET_PAD * 2),
-    72 + Math.random() * Math.max(24, window.innerHeight - h - 90)
-  );
-  pet.tx = raw.x;
-  pet.ty = raw.y;
-  pet.actionUntil = ts + 5000;
+  pet.hideSticky = false;
+  pet.followDist = 108 + Math.random() * 28;
+  pet.lagX = pet.mouseX || window.innerWidth * 0.5;
+  pet.lagY = pet.mouseY || window.innerHeight * 0.5;
+  exitHide();
+  syncFollowLabels();
   syncPetClass();
 }
 
-function startHide(ts) {
+function startHideAt(pick, ts) {
   $("pet-bubble").classList.add("hidden");
-  const spots = hideSpots();
-  if (!spots.length) {
-    setBubble(bubbleForView(state.view));
-    startWander(ts);
-    return;
-  }
-  let pool = spots;
-  if (pet.hideEl && spots.length > 2) {
-    const other = spots.filter((item) => item.el !== pet.hideEl || item.side !== pet.hideSide);
-    if (other.length) pool = other;
-  }
-  const pick = pool[Math.floor(Math.random() * pool.length)];
   exitHide();
   pet.mode = "hide";
   pet.sad = false;
   pet.hideArrived = false;
+  pet.hideSticky = true;
   pet.hideEl = pick.el;
   pet.hideSide = pick.side;
   pet.tx = pick.x;
@@ -1175,6 +1401,7 @@ function startHide(ts) {
   pet.hideY = pick.y;
   pet.peekDx = pick.peekDx;
   pet.peekDy = pick.peekDy;
+  pet.actionUntil = (ts || performance.now()) + 999999;
   syncPetClass();
 }
 
@@ -1183,6 +1410,7 @@ function startGoHome(ts, opts) {
   pet.mode = "goHome";
   pet.sad = !!(opts && opts.sad);
   pet.hideArrived = false;
+  pet.hideSticky = false;
   pet.tx = home.x;
   pet.ty = home.y;
   exitHide();
@@ -1190,10 +1418,97 @@ function startGoHome(ts, opts) {
   if (pet.sad) $("pet-bubble").classList.add("hidden");
 }
 
+function foxAnchor() {
+  const root = $("pet").getBoundingClientRect();
+  const body = $("pet-body").getBoundingClientRect();
+  return {
+    x: body.left - root.left + body.width / 2,
+    y: body.top - root.top + body.height / 2,
+  };
+}
+
+function nearestHideForPoint(cx, cy) {
+  const spots = hideSpots();
+  let best = null;
+  let bestD = 1e9;
+  spots.forEach((spot) => {
+    const r = spot.el.getBoundingClientRect();
+    const near =
+      cx >= r.left - 56 &&
+      cx <= r.right + 56 &&
+      cy >= r.top - 56 &&
+      cy <= r.bottom + 56;
+    if (!near) return;
+    const { w, h } = petSize();
+    const d = Math.hypot(cx - (spot.x + w / 2), cy - (spot.y + h / 2));
+    if (d < bestD) {
+      best = spot;
+      bestD = d;
+    }
+  });
+  return best;
+}
+
+function startWalkTo(cx, cy) {
+  if (!canRoam() || pet.following) return;
+  const busyDrop =
+    pet.mode === "held" || pet.mode === "falling" || pet.mode === "tumble" || pet.mode === "rub";
+  if (busyDrop) return;
+  closePetMood();
+  closePetMenu();
+  const hide = nearestHideForPoint(cx, cy);
+  if (hide) {
+    startHideAt(hide, performance.now());
+    return;
+  }
+  const anchor = foxAnchor();
+  const next = clampPet(cx - anchor.x, cy - anchor.y);
+  pet.mode = "walk";
+  pet.sad = false;
+  pet.hideSticky = false;
+  pet.tx = next.x;
+  pet.ty = next.y;
+  exitHide();
+  syncPetClass();
+}
+
+function setFollowing(on) {
+  const next = !!on;
+  pet.following = next;
+  syncFollowLabels();
+  closePetMood();
+  closePetMenu();
+  const busyDrop =
+    pet.mode === "held" || pet.mode === "falling" || pet.mode === "tumble" || pet.mode === "rub";
+  if (busyDrop) return;
+  if (next) {
+    startFollow(performance.now());
+    flashBubble("我跟着。", 900);
+  } else {
+    startGoHome(performance.now(), { sad: false });
+    flashBubble("我回去了。", 900);
+  }
+}
+
+function applyMood(name) {
+  if (!MOODS.includes(name)) return;
+  pet.mood = name;
+  document.querySelectorAll("#pet-mood [data-mood]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", btn.dataset.mood === name ? "true" : "false");
+  });
+  if (pet.mode === "idle" || pet.mode === "stare" || pet.mode === "react") {
+    drawFox(name);
+    syncPetClass();
+  }
+  const lines = MOOD_LINES[name] || ["嗯"];
+  flashBubble(lines[Math.floor(Math.random() * lines.length)], 900);
+}
+
 function beginFall() {
   ensurePetXY();
+  closePetMood();
   pet.mode = "falling";
-  pet.vy = 40;
+  pet.vy = FALL_VY0;
   pet.sad = true;
   drawFox("held");
   syncPetClass();
@@ -1201,16 +1516,16 @@ function beginFall() {
 
 function beginTumble(ts) {
   pet.mode = "tumble";
-  pet.actionUntil = ts + 380;
+  pet.actionUntil = ts + 560;
   drawFox("tumble");
   syncPetClass();
-  flashBubble("好疼…", 900);
+  flashBubble("好疼…", 1100);
 }
 
 function beginRub(ts) {
   pet.mode = "rub";
-  pet.afterRub = "goHome";
-  pet.actionUntil = ts + 720 + Math.random() * 280;
+  pet.afterRub = pet.following ? "follow" : "goHome";
+  pet.actionUntil = ts + 1100 + Math.random() * 420;
   drawFox(Math.random() < 0.5 ? "rubHead" : "rubArm");
   syncPetClass();
 }
@@ -1223,7 +1538,7 @@ function beginDrop(cx, cy) {
     syncPetClass();
     drawFox("land");
     window.setTimeout(() => {
-      if (pet.mode === "idle" && pet.pose === "land") drawFox("idle");
+      if (pet.mode === "idle" && pet.pose === "land") drawFox(restPose());
     }, 280);
     enterZhiTan();
     return;
@@ -1246,49 +1561,90 @@ function beginHeld(event) {
 
 function followTarget() {
   const { w, h } = petSize();
-  const mx = pet.mouseX || window.innerWidth * 0.5;
-  const my = pet.mouseY || window.innerHeight * 0.5;
+  const mx = pet.lagX || pet.mouseX || window.innerWidth * 0.5;
+  const my = pet.lagY || pet.mouseY || window.innerHeight * 0.5;
   const cx = pet.x + w / 2;
   const cy = pet.y + h / 2;
   const dx = cx - mx;
   const dy = cy - my;
   const dist = Math.hypot(dx, dy) || 1;
-  if (dist < pet.followDist * 0.82) return null;
+  if (dist < pet.followDist * 0.88) return null;
   return clampPet(mx + (dx / dist) * pet.followDist - w / 2, my + (dy / dist) * pet.followDist - h / 2);
+}
+
+function updatePassPeek() {
+  const el = $("pet");
+  if (pet.mode === "hide") return;
+  if (pet.mode !== "walk" && pet.mode !== "follow" && pet.mode !== "goHome") {
+    if (pet.passPeek) {
+      pet.passPeek = false;
+      el.classList.remove("is-hiding");
+      if (pet.mode !== "hide") el.style.clipPath = "";
+    }
+    return;
+  }
+  const { w, h } = petSize();
+  const foxW = 120;
+  const foxH = 120;
+  const left = pet.x + Math.max(0, (w - foxW) / 2);
+  const top = pet.y + Math.max(0, h - foxH);
+  const right = left + foxW;
+  const bottom = top + foxH;
+  const selector = state.view === "results" ? "#result-list .post-preview" : state.view === "workbench" ? "#post-card" : "";
+  if (!selector) return;
+  let hit = null;
+  document.querySelectorAll(selector).forEach((card) => {
+    const r = card.getBoundingClientRect();
+    const overlapW = Math.min(right, r.right) - Math.max(left, r.left);
+    const overlapH = Math.min(bottom, r.bottom) - Math.max(top, r.top);
+    if (overlapW > 10 && overlapH > 10) hit = r;
+  });
+  if (!hit) {
+    if (pet.passPeek) {
+      pet.passPeek = false;
+      el.classList.remove("is-hiding");
+      el.style.clipPath = "";
+    }
+    return;
+  }
+  pet.passPeek = true;
+  el.classList.add("is-hiding");
+  const cx = (left + right) / 2;
+  const cy = (top + bottom) / 2;
+  const dx = cx - (hit.left + hit.right) / 2;
+  const dy = cy - (hit.top + hit.bottom) / 2;
+  if (Math.abs(dx) > Math.abs(dy)) {
+    el.style.clipPath = dx < 0 ? "inset(16% calc(100% - 26px) 22% 0)" : "inset(16% 0 22% calc(100% - 26px))";
+  } else {
+    el.style.clipPath = dy < 0 ? "inset(0 22% calc(100% - 30px) 22%)" : "inset(calc(100% - 28px) 24% 0 24%)";
+  }
 }
 
 function thinkPet(ts) {
   if (pet.mode !== "idle") return;
-  if (!canRoam()) {
-    pet.nextThink = ts + 4000 + Math.random() * 3000;
+  if (pet.following && state.view !== "entry" && !isPetPanelOpen()) {
+    startFollow(ts);
     return;
   }
   if (ts < pet.nextThink) return;
-  const roll = Math.random();
-  if (roll < 0.16) {
-    pet.mode = "stare";
-    drawFox(Math.random() < 0.5 ? "blink" : "nod");
-    pet.actionUntil = ts + 700 + Math.random() * 1500;
-    syncPetClass();
-  } else if (roll < 0.42) {
-    startFollow(ts);
-  } else if (roll < 0.74) {
-    startHide(ts);
-  } else if (roll < 0.9) {
-    startWander(ts);
-  } else {
-    startGoHome(ts, { sad: false });
-  }
+  pet.mode = "stare";
+  drawFox(pet.mood === "sleep" ? "sleep" : Math.random() < 0.5 ? "blink" : "nod");
+  pet.actionUntil = ts + 480 + Math.random() * 900;
+  syncPetClass();
+  pet.nextThink = ts + 5000 + Math.random() * 6000;
 }
 
 function tickPet(ts) {
   requestAnimationFrame(tickPet);
   const dt = pet.lastTs ? Math.min(48, ts - pet.lastTs) : 16;
   pet.lastTs = ts;
+  const lagK = Math.min(1, dt / 240);
+  pet.lagX += ((pet.mouseX || pet.lagX) - pet.lagX) * lagK;
+  pet.lagY += ((pet.mouseY || pet.lagY) - pet.lagY) * lagK;
   if (pet.mode === "held") return;
 
   if (pet.mode === "falling") {
-    pet.vy += 2100 * (dt / 1000);
+    pet.vy = Math.min(FALL_VY_MAX, pet.vy + FALL_GRAVITY * (dt / 1000));
     const g = groundY();
     const nextY = pet.y + pet.vy * (dt / 1000);
     if (nextY >= g) {
@@ -1307,38 +1663,46 @@ function tickPet(ts) {
   }
 
   if (pet.mode === "rub") {
-    if (ts >= pet.actionUntil) startGoHome(ts, { sad: true });
+    if (ts >= pet.actionUntil) {
+      if (pet.following) startFollow(ts);
+      else startGoHome(ts, { sad: true });
+    }
     return;
   }
 
   pet.stepAcc += dt;
-  const stepMs = pet.sad ? 80 : 64;
-  const stepPx = pet.sad ? 7 : 8.6;
+  const stepMs = pet.sad ? 108 : 64;
+  const stepPx = pet.sad ? 5.2 : 8.4;
   const takeStep = pet.stepAcc >= stepMs;
   if (takeStep) pet.stepAcc = 0;
 
-  if (pet.mode === "goHome" || pet.mode === "wander") {
+  if (pet.mode === "goHome" || pet.mode === "wander" || pet.mode === "walk") {
     if (takeStep) {
       const arrived = stepToward(pet.tx, pet.ty, stepPx, ts);
+      updatePassPeek();
       if (arrived) {
         if (pet.mode === "goHome") {
           const home = homePos();
           setPetPos(home.x, home.y);
+          settleIdle(ts);
+        } else {
+          settleIdle(ts, 2200, true);
         }
-        settleIdle(ts);
       }
     }
     return;
   }
 
   if (pet.mode === "follow") {
+    if (!pet.following) {
+      startGoHome(ts, { sad: false });
+      return;
+    }
+    if (isPetPanelOpen() || state.view === "entry") return;
     if (takeStep) {
       const t = followTarget();
-      if (t) stepToward(t.x, t.y, 6.4, ts);
-    }
-    if (ts >= pet.actionUntil) {
-      if (canRoam() && Math.random() < 0.58) startHide(ts);
-      else settleIdle(ts);
+      if (t) stepToward(t.x, t.y, 5.6, ts);
+      updatePassPeek();
     }
     return;
   }
@@ -1355,10 +1719,10 @@ function tickPet(ts) {
         if (arrived) {
           pet.hideArrived = true;
           $("pet-bubble").classList.add("hidden");
-          drawFox("idle");
+          drawFox(restPose());
           syncPetClass();
-          pet.actionUntil = ts + 1800 + Math.random() * 3200;
           pet.nextPeek = ts + 500 + Math.random() * 900;
+          maybeSitTalk(ts);
         }
       }
       return;
@@ -1369,19 +1733,10 @@ function tickPet(ts) {
       applyHideClip();
       pet.peekUntil = ts + 260 + Math.random() * 280;
     } else if (pet.pose === "peek" && ts >= pet.peekUntil) {
-      drawFox("idle");
+      drawFox(restPose());
       setPetPos(pet.hideX, pet.hideY);
       applyHideClip();
-      pet.nextPeek = ts + 700 + Math.random() * 1400;
-    }
-    if (ts >= pet.actionUntil) {
-      const roll = Math.random();
-      if (roll < 0.36 && hideSpots().length > 1) startHide(ts);
-      else if (roll < 0.62) startFollow(ts);
-      else {
-        exitHide();
-        startGoHome(ts, { sad: false });
-      }
+      pet.nextPeek = ts + 900 + Math.random() * 1600;
     }
     return;
   }
@@ -1395,14 +1750,18 @@ function tickPet(ts) {
 }
 
 function onFoxLeftClick() {
-  interruptPet("click");
-  playReact();
-  const lines = CLICK_LINES[state.view] || CLICK_LINES.results;
-  flashBubble(lines[Math.floor(Math.random() * lines.length)], 1000);
+  if (pet.mode === "held" || pet.mode === "falling" || pet.mode === "tumble" || pet.mode === "rub") return;
   if (state.view === "entry") {
+    interruptPet("click");
+    playReact();
+    const lines = CLICK_LINES.entry;
+    flashBubble(lines[Math.floor(Math.random() * lines.length)], 1000);
     pet.foxClicks += 1;
     if (pet.foxClicks >= 2) enterZhiTan();
+    return;
   }
+  if (isPetMoodOpen()) closePetMood();
+  else openPetMood();
 }
 
 function onBubbleClick() {
@@ -1415,11 +1774,42 @@ function onBubbleClick() {
   }
 }
 
+function drawMoodIcons() {
+  document.querySelectorAll("#pet-mood [data-mood] canvas").forEach((canvas) => {
+    const name = canvas.closest("[data-mood]")?.dataset.mood;
+    const map = MOOD_ICONS[name];
+    if (!map) return;
+    const scale = 4;
+    canvas.width = 8 * scale;
+    canvas.height = 8 * scale;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    map.forEach((row, y) => {
+      const cells = ((row || "") + "........").slice(0, 8);
+      for (let x = 0; x < 8; x += 1) {
+        const color = FOX_PALETTE[cells[x]];
+        if (!color) continue;
+        ctx.fillStyle = color;
+        ctx.fillRect(x * scale, y * scale, scale, scale);
+      }
+    });
+  });
+}
+
+function walkClickBlocked(target) {
+  if (!target || !target.closest) return true;
+  return Boolean(target.closest(WALK_BLOCK));
+}
+
 function bindPet() {
   const root = $("pet");
   const body = $("pet-body");
   drawFox("idle");
-  pet.nextThink = performance.now() + 4000;
+  drawMoodIcons();
+  syncFollowLabels();
+  pet.nextThink = performance.now() + 5000;
   requestAnimationFrame(tickPet);
 
   root.addEventListener("contextmenu", (event) => {
@@ -1427,7 +1817,6 @@ function bindPet() {
     event.stopPropagation();
     pet.guardContext = true;
     if (pet.mode === "held" || pet.dragging) return;
-    interruptPet("menu");
     openPetMenu();
   });
 
@@ -1439,7 +1828,20 @@ function bindPet() {
     event.stopPropagation();
     if (pet.dragged) return;
     closePetMenu();
+    closePetMood();
     onBubbleClick();
+  });
+
+  $("pet-mood").addEventListener("click", (event) => {
+    event.stopPropagation();
+    const moodBtn = event.target.closest("[data-mood]");
+    if (moodBtn) {
+      applyMood(moodBtn.dataset.mood);
+      return;
+    }
+    if (event.target.closest("#pet-follow-toggle")) {
+      setFollowing(!pet.following);
+    }
   });
 
   $("pet-menu").addEventListener("click", (event) => {
@@ -1450,11 +1852,17 @@ function bindPet() {
     if (act === "enter") enterZhiTan();
     else if (act === "replay") showView("entry");
     else if (act === "account") showView("account");
+    else if (act === "follow") setFollowing(!pet.following);
+    else if (act === "idle") {
+      pet.following = false;
+      syncFollowLabels();
+      settleIdle(performance.now());
+    }
   });
 
   body.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
-    if (event.target.closest("#pet-menu")) return;
+    if (event.target.closest("#pet-menu") || event.target.closest("#pet-mood")) return;
     event.preventDefault();
     const rect = root.getBoundingClientRect();
     pet.leftDown = true;
@@ -1520,7 +1928,17 @@ function bindPet() {
   });
 
   document.addEventListener("click", (event) => {
-    if (!event.target.closest("#pet")) closePetMenu();
+    if (pet.dragged || pet.dragging) return;
+    const onPet = event.target.closest("#pet");
+    if (!onPet) {
+      closePetMenu();
+      closePetMood();
+    }
+    if (onPet) return;
+    if (event.button !== 0) return;
+    if (!canRoam() || pet.following) return;
+    if (walkClickBlocked(event.target)) return;
+    startWalkTo(event.clientX, event.clientY);
   });
 
   window.addEventListener("resize", () => {
@@ -1529,10 +1947,11 @@ function bindPet() {
   });
 
   idleBlinkTimer = window.setInterval(() => {
-    if (pet.mode !== "idle" || pet.dragging) return;
+    if (pet.mode !== "idle" || pet.dragging || isPetMoodOpen()) return;
+    if (pet.mood === "sleep") return;
     drawFox("blink");
     window.setTimeout(() => {
-      if (pet.mode === "idle" && pet.pose === "blink") drawFox("idle");
+      if (pet.mode === "idle" && pet.pose === "blink") drawFox(restPose());
     }, 160);
   }, 4200);
 }
@@ -1569,6 +1988,7 @@ function bindChrome() {
     if (event.key === "Escape") {
       closeConnectDialog();
       closePetMenu();
+      closePetMood();
     }
   });
   document.querySelectorAll(".mode-pick").forEach((btn) => {
