@@ -972,6 +972,15 @@ function applyTheme(mode, persist) {
   document.querySelectorAll(".mode-pick").forEach((btn) => {
     btn.setAttribute("aria-pressed", btn.dataset.mode === next ? "true" : "false");
   });
+  syncArcadeDecor();
+}
+
+function syncArcadeDecor() {
+  const track = $("arcade-ticker-track");
+  if (!track) return;
+  const q = String(state.query || "知探").trim() || "知探";
+  const unit = `★ 知探 ★ ${q} ★ INSERT COIN  `;
+  track.textContent = unit.repeat(8);
 }
 
 function setSurface(view) {
@@ -985,6 +994,7 @@ function setSurface(view) {
     document.documentElement.setAttribute("data-theme", state.theme);
     $("search-submit").textContent = "筛选";
   }
+  syncArcadeDecor();
   syncChromeHeight();
 }
 
@@ -1234,6 +1244,7 @@ function renderResults() {
   renderCards();
   renderContrast();
   applyTheme(state.theme, false);
+  syncArcadeDecor();
 }
 
 function openWorkbench(post) {
