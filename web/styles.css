@@ -772,8 +772,8 @@ body.is-pet-drag {
 
 .pet-body {
   position: relative;
-  width: 120px;
-  height: 120px;
+  width: 96px;
+  height: 117px;
   cursor: pointer;
   animation: pet-bob 1.2s steps(2, end) infinite;
 }
@@ -833,16 +833,16 @@ body.is-pet-drag {
 
 #pet-canvas {
   display: block;
-  width: 120px;
-  height: 120px;
+  width: 96px;
+  height: 117px;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-  filter: drop-shadow(0 0 6px rgba(45, 226, 255, 0.65));
+  filter: drop-shadow(2px 3px 0 rgba(20, 20, 20, 0.28));
   pointer-events: none;
 }
 
 .pet.is-held #pet-canvas {
-  filter: drop-shadow(0 0 8px rgba(255, 61, 154, 0.75));
+  filter: drop-shadow(2px 3px 0 rgba(20, 20, 20, 0.4));
 }
 
 .pet-fallback {
