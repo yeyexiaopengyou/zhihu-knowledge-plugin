@@ -1114,31 +1114,28 @@ body.is-pet-drag {
 [data-theme="arcade"][data-surface="app"] .arcade-scan {
   background: repeating-linear-gradient(
     to bottom,
-    rgba(0, 0, 0, 0.85) 0,
-    rgba(0, 0, 0, 0.85) 1px,
+    rgba(0, 0, 0, 0.5) 0,
+    rgba(0, 0, 0, 0.5) 1px,
     transparent 1px,
-    transparent 3px
+    transparent 8px
   );
-  mix-blend-mode: multiply;
-  opacity: 0.7;
+  opacity: 0.1;
 }
 
 [data-theme="arcade"][data-surface="app"] .arcade-vignette {
-  background: radial-gradient(ellipse at center, transparent 38%, rgba(0, 0, 0, 0.62) 100%);
-  animation: arcade-flicker 7s steps(2, end) infinite;
+  background: radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.22) 100%);
 }
 
 [data-theme="arcade"][data-surface="app"] .arcade-noise {
-  opacity: 0.045;
+  opacity: 0.018;
   background-image: repeating-radial-gradient(
     circle at 1px 1px,
-    rgba(232, 240, 255, 0.7) 0,
-    rgba(232, 240, 255, 0.7) 1px,
+    rgba(232, 240, 255, 0.5) 0,
+    rgba(232, 240, 255, 0.5) 1px,
     transparent 1px,
-    transparent 3px
+    transparent 4px
   );
-  background-size: 3px 3px;
-  animation: arcade-noise 0.45s steps(2, end) infinite;
+  background-size: 4px 4px;
 }
 
 [data-theme="arcade"][data-surface="app"] .arcade-ticker {
@@ -1152,12 +1149,11 @@ body.is-pet-drag {
   overflow: hidden;
   pointer-events: none;
   background: #07080c;
-  border-top: 3px solid var(--line);
-  box-shadow: 0 -4px 0 var(--ink);
-  color: var(--yellow);
-  font-family: var(--font-pixel);
-  font-size: 8px;
-  letter-spacing: 0.18em;
+  border-top: 3px solid #1B2334;
+  color: #3E4C68;
+  font-family: var(--font-ui);
+  font-size: 10px;
+  letter-spacing: 0.22em;
   line-height: calc(var(--ticker-h) - 3px);
   white-space: nowrap;
 }
@@ -1165,7 +1161,7 @@ body.is-pet-drag {
 [data-theme="arcade"][data-surface="app"] .arcade-ticker-track {
   display: inline-block;
   padding-left: 100%;
-  animation: arcade-ticker 22s steps(80, end) infinite;
+  animation: arcade-ticker 40s steps(120, end) infinite;
 }
 
 [data-theme="arcade"][data-surface="app"] .chrome {
@@ -1452,17 +1448,6 @@ body.is-pet-drag {
   50%, 100% { opacity: 0; }
 }
 
-@keyframes arcade-flicker {
-  0%, 90%, 100% { opacity: 1; }
-  92% { opacity: 0.84; }
-  96% { opacity: 1; }
-}
-
-@keyframes arcade-noise {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(1px, -1px); }
-}
-
 @keyframes arcade-ticker {
   from { transform: translateX(0); }
   to { transform: translateX(-50%); }
@@ -1597,8 +1582,6 @@ html[data-surface="zhihu"] .arcade-ticker {
 
   [data-theme="arcade"][data-surface="app"] .brand::before,
   [data-theme="arcade"][data-surface="app"] .brand::after,
-  [data-theme="arcade"][data-surface="app"] .arcade-vignette,
-  [data-theme="arcade"][data-surface="app"] .arcade-noise,
   [data-theme="arcade"][data-surface="app"] .arcade-ticker-track {
     animation: none;
   }

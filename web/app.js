@@ -978,8 +978,8 @@ function applyTheme(mode, persist) {
 function syncArcadeDecor() {
   const track = $("arcade-ticker-track");
   if (!track) return;
-  const q = String(state.query || "知探").trim() || "知探";
-  const unit = `★ 知探 ★ ${q} ★ INSERT COIN  `;
+  const q = String(state.query || "").trim();
+  const unit = q ? `知探  ${q}    ` : "知探    ";
   track.textContent = unit.repeat(8);
 }
 
