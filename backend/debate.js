@@ -1,0 +1,610 @@
+// AI 辩驳引擎（零依赖 · ESM · 运行时不联网）
+//
+// 它解决的问题：把「同一主题下 3–5 个立场不同的人，在信息残缺下互相攻击」确定性地跑通，
+// 产出契约（docs/AI辩驳-契约.md）定义的 Debate / Round，且每个分身都绑定一篇真实来源帖。
+// 本模块不读上游 contrasts（接官方接口后会消失），自己用 tags + 摘要 + 热度分组。
+//
+// 三条设计底线：
+//   1. 碎片是对方原文的「子序列」——只许删字符（可跳删、不可新增/替换/换序），绝不改写措辞。
+//   2. completeness（残缺度）必须 ≤ 0.4，这是「人类吵架根本没在听」的产品内核。
+//   3. llm = null 时必须能跑出完整结果；模板只从 persona.quotes 取句，绝不编造事实。
+
+// ===================== 常量区（集中管理，禁止散落在函数里） =====================
+const PERSONA_NAMES = Object.freeze(["甲方", "乙方", "丙方", "丁方", "戊方"]); // 分身中文显示名
+const SENTENCE_ENDINGS = /[。！？]/; // 中文句末标点
+const NEVER_YIELD_SIGNALS = Object.freeze(["不要", "别", "必须", "只有"]); // 绝不退让信号词
+
+// cutFragments 三种截断正则，按优先级尝试（核心机制，禁止简化）
+const CUT_TURN = /不是(.{1,30}?)[，,；]?\s*而是/; // 转折截断：丢掉「而是…」之后
+const CUT_QUALIFIER = /在.{1,20}?(情况下|前提|时候|下)/; // 限定词截断：删掉条件状语
+const CUT_CONDITION = /如果(.{1,30}?)[，,](.+)/; // 条件截断：只留「，」之后
+
+// polishUtterance 软化词表（命中即删，连同其后一个「，」）；每个词必须是完整短语，长词在前避免误伤
+const SOFTENERS = Object.freeze([
+  "在某种程度上", "大家都不容易", "说句公道话", "你说的也有道理", "部分同意",
+  "也有道理", "我觉得", "其实", "可能", "也许", "或许", "当然", "理解", "尊重", "我们都",
+]);
+
+// detectFallacies 骂人词库（人身攻击前置触发）
+const INSULT_WORDS = Object.freeze([
+  "蠢", "傻", "笨", "废物", "垃圾", "脑残", "无知", "低能", "白痴",
+  "可笑", "幼稚", "弱智", "井底之蛙", "不配", "没资格", "水平差",
+]);
+
+// 其余谬误的前置触发正则（不命中就不浪费一次模型调用）
+const FALLACY_PATTERNS = Object.freeze({
+  虚假两难: [/要么.{1,20}要么/, /不是.{1,10}就是/],
+  滑坡: [/迟早/, /最终/, /接下来就会/, /一发不可收拾/],
+  以偏概全: [/所有人/, /都这样/, /我朋友/, /无一例外/],
+  诉诸情感: [/你忍心/, /换你/, /大家都不容易/],
+  稻草人: [/他认为/, /你无非是想说/, /他的意思是/],
+});
+
+// 契约第 5 节固定的 8 个谬误名，一字不改
+const FALLACY_NAMES = Object.freeze([
+  "人身攻击", "稻草人", "虚假两难", "滑坡", "以偏概全", "诉诸情感", "红鲱鱼", "德州神枪手",
+]);
+
+// ===================== 通用工具 =====================
+// 按中文句末标点切句，去空白与空句
+function splitSentences(text) {
+  if (typeof text !== "string") return [];
+  return text.split(SENTENCE_ENDINGS).map((part) => part.trim()).filter(Boolean);
+}
+
+// 子序列校验：b 能否按序（可跳过）拼出 a，用于 polishUtterance 的「只删不加」校验
+function isSubsequence(a, b) {
+  let index = 0;
+  for (const char of b) if (index < a.length && a[index] === char) index += 1;
+  return index === a.length;
+}
+
+function sumLength(list) {
+  return list.reduce((total, item) => total + item.length, 0);
+}
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// ===================== 4.1 clusterPersonas =====================
+// 它解决的问题：上游 contrasts 接官方接口后会整块消失；本模块自己用 tags + 摘要 + 热度
+// 把一批帖子确定性地分成 3–5 组立场，不依赖上游、不调用模型。
+export function clusterPersonas(posts, { maxGroups = 5 } = {}) {
+  const list = Array.isArray(posts) ? posts.filter((post) => post && post.contentId) : [];
+  if (list.length === 0) return [];
+  let groups = groupByTag(list); // 规则 1：相同主标签归一组
+  if (groups.length < 3) groups = groupBySummaryPrefix(list); // 规则 2：按摘要首句前缀
+  if (groups.length < 3) groups = groupByVote(list, maxGroups); // 规则 3：按热度等量切块
+  groups = mergeSmallGroups(groups, maxGroups); // 规则 4：单组过小则并入相邻组
+  return groups.slice(0, maxGroups).map((group, index) => ({
+    groupId: `g${index + 1}`,
+    label: group.label,
+    sourceIds: group.sourceIds.slice(0, 5), // 每组最多 5 人
+  }));
+}
+
+// 规则 1：按 tags[0] 聚类，label = 主标签 + 摘要首句概括
+function groupByTag(posts) {
+  const buckets = new Map();
+  for (const post of posts) {
+    const key = Array.isArray(post.tags) && post.tags.length ? post.tags[0] : "其他看法";
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(post);
+  }
+  return [...buckets.entries()].map(([tag, group]) => ({
+    label: makeLabel(tag, group[0]),
+    sourceIds: group.map((post) => post.contentId),
+  }));
+}
+
+// 规则 2：按摘要第一分句前缀（最长 12 字）聚类，用于标签过少时拉开立场
+function groupBySummaryPrefix(posts) {
+  const buckets = new Map();
+  for (const post of posts) {
+    const key = (splitSentences(post.summary)[0] || "其他看法").slice(0, 12);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(post);
+  }
+  return [...buckets.entries()].map(([prefix, group]) => ({
+    label: prefix.slice(0, 16),
+    sourceIds: group.map((post) => post.contentId),
+  }));
+}
+
+// 规则 3：按 voteUpCount 从高到低切等量块（兜底，保证至少能出 3 组）
+function groupByVote(posts, maxGroups) {
+  const sorted = [...posts].sort((a, b) => (b.voteUpCount || 0) - (a.voteUpCount || 0));
+  const target = Math.min(maxGroups, Math.max(3, Math.ceil(sorted.length / 2)));
+  const size = Math.ceil(sorted.length / target);
+  const groups = [];
+  for (let i = 0; i < sorted.length; i += size) {
+    const slice = sorted.slice(i, i + size);
+    groups.push({
+      label: makeLabel(slice[0].tags?.[0] || "热度立场", slice[0]),
+      sourceIds: slice.map((post) => post.contentId),
+    });
+  }
+  return groups;
+}
+
+// 规则 4：人数不足 2 的组并入相邻组，避免「一个人单独一派」的空对立
+function mergeSmallGroups(groups, maxGroups) {
+  const merged = [];
+  for (const group of groups) {
+    if (group.sourceIds.length < 2 && merged.length > 0 && merged.length >= maxGroups - 1) {
+      merged[merged.length - 1].sourceIds.push(...group.sourceIds);
+    } else {
+      merged.push({ label: group.label, sourceIds: [...group.sourceIds] });
+    }
+  }
+  return merged;
+}
+
+// 拼中文短标签：主标签 + 摘要首句概括，裁到 16 字内，绝不出现「组N」
+function makeLabel(tag, post) {
+  const gist = (splitSentences(post?.summary)[0] || "").slice(0, 10);
+  return (gist ? `${tag}·${gist}` : tag).slice(0, 16);
+}
+
+// ===================== 4.2 buildPersona =====================
+// 它解决的问题：把一篇真实帖子转成「有信念、有底线、有原话」的分身，source 四字段原样拷贝、
+// 所有引用句都是 summary 子串，保证随时能回答「你凭什么这么说」并跳回原帖。
+export function buildPersona(post, label, index = 0) {
+  if (!post || typeof post !== "object") throw new TypeError("buildPersona 需要一篇合法的 post");
+  const sentences = splitSentences(typeof post.summary === "string" ? post.summary : "");
+  return {
+    personaId: `p${index + 1}`,
+    name: PERSONA_NAMES[index] || `第${index + 1}位`,
+    source: { // 四字段原样拷贝，一个字都不改写（契约硬约束）
+      contentId: post.contentId, title: post.title, summary: post.summary, url: post.url,
+    },
+    stanceLabel: typeof label === "string" && label ? label : (post.tags?.[0] || "各执一词"),
+    belief: pickBelief(sentences), // 摘要第一句，超 40 字截断
+    neverYield: pickNeverYield(sentences), // 只许一条
+    quotes: pickQuotes(sentences), // 2–3 句，每句都是 summary 子串
+  };
+}
+
+function pickBelief(sentences) {
+  const first = sentences[0] || "";
+  return first.length > 40 ? `${first.slice(0, 40)}…` : first;
+}
+
+// 优先挑含「不要/别/必须/只有」的句子，没有则取最后一句；只返回一条
+function pickNeverYield(sentences) {
+  const hit = sentences.find((s) => NEVER_YIELD_SIGNALS.some((word) => s.includes(word)));
+  return hit || sentences[sentences.length - 1] || "";
+}
+
+// 挑 2–3 句、每句 10–40 字的原文子串；不足则退回前两句
+function pickQuotes(sentences) {
+  const picked = sentences.filter((s) => s.length >= 10 && s.length <= 40).slice(0, 3);
+  return (picked.length ? picked : sentences.slice(0, 2)).map((text) => ({ text, from: "summary" }));
+}
+
+// ===================== 4.3 cutFragments =====================
+// 它解决的问题：模拟「人类吵架根本没在听」——把对方发言切成残缺碎片。碎片是原文的「子序列」
+// （只靠删字符得到，可跳删，绝不改写），且要能独立读出「误读方向」。completeness ≤ 0.4。
+export function cutFragments(text, { maxFragments = 2, completeness = 0.08 } = {}) {
+  const source = typeof text === "string" ? text : "";
+  if (!source) return { fragments: [], completeness: 0 };
+  let fragments = (cutByTurn(source) || cutByQualifier(source) || cutByCondition(source) || cutByShortest(source))
+    .map((fragment) => fragment.trim())
+    .filter((fragment) => fragment.length >= 2 && isSubsequence(fragment, source)) // 子序列 + 长度 ≥ 2
+    .slice(0, maxFragments);
+
+  // completeness = 碎片字数和 ÷ 原文长度，上限 0.4（契约与返工单已同步）；丢弃时保留第一条
+  // （它承载「误读方向」）。这样既能切出「我反对创业」这种能成句的片段，又不至于把整句搬过来。
+  const limit = 0.4;
+  let ratio = sumLength(fragments) / source.length;
+  while (ratio > limit && fragments.length > 1) {
+    const tail = fragments.slice(1);
+    const longest = tail.reduce((a, b) => (a.length >= b.length ? a : b));
+    fragments = [fragments[0], ...tail.filter((f) => f !== longest)];
+    ratio = sumLength(fragments) / source.length;
+  }
+  return { fragments, completeness: Number(ratio.toFixed(2)) };
+}
+
+// 转折截断：命中「不是 X，而是 Y」时，删掉否定铺垫「的不是」与整个「而是 Y」，
+// 拼出「主语+动词+X」这种肯定误读片段（子序列）。例：我反对的不是创业，而是借钱创业 → 我反对创业。
+function cutByTurn(text) {
+  const match = CUT_TURN.exec(text);
+  if (!match) return null;
+  const before = text.slice(0, match.index).replace(/的$/u, ""); // 删结尾的「的」，如「我反对的」→「我反对」
+  const noun = match[1].trim().replace(/^[，,；、]|[，,；、]$/gu, ""); // 「不是」后的宾语，如「创业」
+  const fragment = `${before}${noun}`.trim();
+  return fragment ? [fragment] : null;
+}
+
+// 限定词截断：删掉整个「在…情况下/前提/时候/下」条件状语，只留其后的主句（子序列）。
+// 例：在没现金流的情况下创业很危险 → 创业很危险。
+function cutByQualifier(text) {
+  const match = CUT_QUALIFIER.exec(text);
+  if (!match) return null;
+  const after = text.slice(match.index + match[0].length).trim().replace(/^[，,；、]/u, "");
+  return after ? [after] : null;
+}
+
+// 条件截断：删掉「如果…，」整个条件分句，只留主句；再压到祈使核心，突出「去条件化」（子序列）。
+// 例：如果你没有退路，就别借 → 别借。
+function cutByCondition(text) {
+  const match = CUT_CONDITION.exec(text);
+  if (!match) return null;
+  let rest = match[2].trim();
+  if (!rest) return null;
+  const core = /(别|不要|不能|必须|只能)(.*)$/u.exec(rest); // 优先取否定/祈使核心
+  if (core) rest = rest.slice(core.index);
+  else { const after = /就(.+)$/u.exec(rest); if (after) rest = after[1]; } // 退一步删「就」字衔接
+  return rest ? [rest] : null;
+}
+
+// 兜底：三种截断都不命中时，按标点切句取最短的 1–2 句（整句本身即原文子序列）。
+function cutByShortest(text) {
+  const parts = text.split(/[。！？，,；]/).map((p) => p.trim()).filter((p) => p.length >= 2);
+  if (parts.length === 0) return [text.slice(0, Math.max(2, Math.floor(text.length * 0.2)))];
+  return [...parts].sort((a, b) => a.length - b.length).slice(0, 2);
+}
+
+// ===================== 4.4 polishUtterance =====================
+// 它解决的问题：吵到后面语气会变硬——删掉软化词让发言更冲，但只删不加，用子序列校验
+// 确保没有偷偷改写，防止「润色」滑向「编造」。
+export function polishUtterance(text) {
+  const source = typeof text === "string" ? text : "";
+  if (!source) return { text: "", removed: [], ok: false };
+  let result = source;
+  const removed = [];
+  for (const word of SOFTENERS) {
+    const pattern = new RegExp(`${escapeRegExp(word)}[，,]?`, "g"); // 连同其后一个「，」一起删
+    if (pattern.test(result)) {
+      result = result.replace(pattern, "");
+      removed.push(word);
+    }
+  }
+  result = result.trim();
+  // 删完为空 → 回退原文；子序列校验失败 → 判不可信，返回原文并置 ok=false
+  if (!result || !isSubsequence(result, source)) return { text: source, removed: [], ok: false };
+  return { text: result, removed, ok: true };
+}
+
+// ===================== 4.5 detectFallacies =====================
+// 它解决的问题：给发言盖逻辑谬误印章，但「规则先筛、模型后判、宁漏不错」；evidenceText 必须是
+// 发言原文子串，否则 UI 无法在正确位置盖章。confirm 为可选的「是否成立」回调（模型在引擎里注入）。
+export function detectFallacies(utterance, previousUtterance, { confirm = null } = {}) {
+  const text = utterance && typeof utterance.text === "string" ? utterance.text : "";
+  if (!text) return [];
+  const previousText = previousUtterance && typeof previousUtterance.text === "string" ? previousUtterance.text : "";
+  const candidates = [];
+
+  const insult = INSULT_WORDS.find((word) => text.includes(word)); // 人身攻击：骂人词库
+  if (insult) candidates.push({ fallacy: "人身攻击", evidenceText: evidenceAround(text, insult) });
+
+  for (const [fallacy, patterns] of Object.entries(FALLACY_PATTERNS)) { // 正则/关键词类
+    const evidence = firstPatternEvidence(text, patterns);
+    if (evidence) candidates.push({ fallacy, evidenceText: evidence });
+  }
+
+  if (previousText && isRedHerring(text, previousText)) { // 红鲱鱼：没在回应对方
+    candidates.push({ fallacy: "红鲱鱼", evidenceText: firstClause(text) });
+  }
+  return finalizeFallacies(candidates, text, confirm);
+}
+
+// 取命中词周边一小段作证据（确保是子串），上下文各留 6 字
+function evidenceAround(text, word) {
+  const index = text.indexOf(word);
+  return text.slice(Math.max(0, index - 6), Math.min(text.length, index + word.length + 6));
+}
+
+function firstPatternEvidence(text, patterns) {
+  for (const pattern of patterns) {
+    const match = pattern.exec(text);
+    if (match) return match[0];
+  }
+  return "";
+}
+
+// 红鲱鱼判定：对方发言的 2 字片段本句一个都没出现，视为没在回应对方
+function isRedHerring(text, previousText) {
+  const grams = new Set();
+  for (let i = 0; i < previousText.length - 1; i += 1) {
+    const gram = previousText.slice(i, i + 2);
+    if (/[\u4e00-\u9fa5]{2}/.test(gram)) grams.add(gram);
+  }
+  if (grams.size === 0) return false;
+  for (const gram of grams) if (text.includes(gram)) return false;
+  return true;
+}
+
+function firstClause(text) {
+  const parts = text.split(/[。！？，,；]/).map((p) => p.trim()).filter(Boolean);
+  return parts[0] || text;
+}
+
+// 规则命中后的确认：无模型则确定性盖章；有模型则由 confirm 回调决定（引擎里做两次独立确认）
+function finalizeFallacies(candidates, text, confirm) {
+  const results = [];
+  for (const candidate of candidates) {
+    if (!FALLACY_NAMES.includes(candidate.fallacy)) continue; // 只允许 8 个名字
+    if (!candidate.evidenceText || !text.includes(candidate.evidenceText)) continue; // 子串兜底
+    const confirmed = typeof confirm === "function" ? confirm(candidate.fallacy, text) : true;
+    if (confirmed) results.push({ ...candidate, confirmed: true });
+  }
+  return results;
+}
+
+// ===================== 4.6 createDebateEngine =====================
+// 它解决的问题：把前面所有能力组装成一台引擎。关键要求：llm = null 时也能跑出完整结果，
+// 模板降级只从 persona.quotes 取句拼装，绝不编造新事实。
+export function createDebateEngine({ llm = null } = {}) {
+  const mode = typeof llm === "function" ? "llm" : "template";
+
+  // 生成一场 Debate（rounds 为空），分身来自确定性分组，每人绑定真实来源帖
+  function createDebate({ posts, sourceContentId, maxGroups = 5 } = {}) {
+    const list = Array.isArray(posts) ? posts : [];
+    if (list.length === 0) throw new TypeError("createDebate 需要非空的 posts");
+    const personas = buildPersonas(list, clusterPersonas(list, { maxGroups }));
+    if (personas.length < 2) throw new RangeError("至少需要 2 个立场不同的分身才能辩驳");
+    const topic = list.find((post) => post.contentId === sourceContentId) || list[0];
+    return {
+      debateId: `d_${Date.now().toString(36)}`,
+      topicQuery: topic.title || "",
+      sourceContentId: sourceContentId || topic.contentId,
+      personas, rounds: [], state: "in_progress", createdAt: new Date().toISOString(),
+    };
+  }
+
+  // 跑一轮：attacker 攻击 target，先把 target 上轮「真实」发言切成碎片，再造发言、盖章
+  async function runRound(debate, index) {
+    if (!debate || !Array.isArray(debate.personas) || debate.personas.length < 2) {
+      throw new TypeError("runRound 需要一个含至少 2 个分身的 debate");
+    }
+    const count = debate.personas.length;
+    const attacker = debate.personas[(index - 1) % count];
+    const target = debate.personas[index % count];
+    // 返工 3：只接受 target 的「非模板」真实发言作为切碎片来源；取不到就退化成引用其 quote，
+    // 并用 receivedFrom 标注来源类型（utterance=真实发言 / quote=引用原回答），供 UI 区分「引用 ≠ 发言」。
+    const realText = lastRealUtteranceText(debate, target.personaId);
+    const receivedFrom = realText ? "utterance" : "quote";
+    const received = cutFragments(realText || firstQuote(target), { maxFragments: 2 });
+    received.from = receivedFrom;
+    const utterance = await makeUtterance({ attacker, target, received, index, llm });
+    const stamps = await stampFallacies(utterance, debate, target.personaId, llm);
+    return { index, attacker: attacker.personaId, target: target.personaId, received, utterance, stamps };
+  }
+
+  return { createDebate, runRound, mode };
+}
+
+// 把分组映射成分身：每组取第一篇可用帖子当代表
+function buildPersonas(posts, groups) {
+  const byId = new Map(posts.map((post) => [post.contentId, post]));
+  const personas = [];
+  for (const group of groups) {
+    const id = group.sourceIds.find((sourceId) => byId.has(sourceId));
+    if (id) personas.push(buildPersona(byId.get(id), group.label, personas.length));
+  }
+  return personas;
+}
+
+// 取某分身在已有轮次里最后一次发言文本（含模板句），用于红鲱鱼的「有没有回应对方」判定
+function lastUtteranceText(debate, personaId) {
+  for (let i = debate.rounds.length - 1; i >= 0; i -= 1) {
+    const round = debate.rounds[i];
+    if (round.attacker === personaId && round.utterance?.text) return round.utterance.text;
+  }
+  return "";
+}
+
+// 返工 3：取某分身最后一次「非模板」真实发言；模板生成的句子（synthetic）一律跳过，
+// 绝不把模板句当作「对方原话」再切一遍，从源头杜绝「你无非是想说你无非是想说…」的复读嵌套。
+function lastRealUtteranceText(debate, personaId) {
+  for (let i = debate.rounds.length - 1; i >= 0; i -= 1) {
+    const round = debate.rounds[i];
+    if (round.attacker === personaId && round.utterance?.text && !round.utterance.synthetic) {
+      return round.utterance.text;
+    }
+  }
+  return "";
+}
+
+// 分身还没发言时，用它自己的第一条原话当「上轮发言」，保证碎片仍是真实子串
+function firstQuote(persona) {
+  return persona.quotes?.[0]?.text || persona.belief || "";
+}
+
+// 造一句发言：有模型走模型，失败或无模型走模板；模板只拼 persona.quotes 里的原句
+async function makeUtterance({ attacker, target, received, index, llm }) {
+  const base = templateUtterance({ attacker, target, received, index });
+  if (typeof llm !== "function") return base;
+  try {
+    const text = await llm({
+      system: "你是尖锐但只用对方原话的辩手，只能基于给定材料，不许编造事实、数字或经历。",
+      user: buildLlmPrompt(attacker, received),
+    });
+    const clean = typeof text === "string" ? text.trim() : "";
+    if (!clean) return base; // 模型空返回 → 回退模板，保证永远有完整发言
+    const polished = polishUtterance(clean);
+    return { ...base, text: polished.ok ? polished.text : clean };
+  } catch {
+    return base; // 不吞异常：模型故障时明确降级到模板
+  }
+}
+
+// 模板发言：前两轮带「因为」解释，后期收紧为短硬的质问句。
+// 关键（返工 2）：绝不使用任何命中谬误检测器的句式（如「你无非是想说」会被稻草人误判），
+// 否则模板会给自己盖出一堆假印章。这里改用「这套说辞站不住」+ 反问，不触发任何前置规则。
+// 关键（返工 3）：发言标记 synthetic:true，供 runRound 判断——模板句绝不能再被当作「对方原话」切碎片。
+function templateUtterance({ attacker, target, received, index }) {
+  const sharp = pickSharpQuote(target);
+  const stand = toAffirmative(attacker.neverYield);
+  const fragmentHint = received.fragments[0] || sharp;
+  const text = index <= 2
+    ? `你口口声声${sharp}，这套说辞站不住，因为${stand}。`
+    : `${sharp}？站不住脚。${stand}。`;
+  return {
+    text,
+    guessedClaim: `他听成：${extremize(fragmentHint)}`,
+    restatement: `${stand}。`,
+    synthetic: true, // 模板生成，非真人原话；下一轮不得据此切碎片
+  };
+}
+
+// 挑对方「最刺眼」的一句：取最短 quote（越短越像口号，越好攻击）
+function pickSharpQuote(persona) {
+  const quotes = (persona.quotes || []).map((quote) => quote.text).filter(Boolean);
+  if (quotes.length === 0) return persona.belief || persona.stanceLabel || "这点";
+  return [...quotes].sort((a, b) => a.length - b.length)[0];
+}
+
+// 把 neverYield 改写成肯定语气重申；只去句末标点，不新增事实
+function toAffirmative(neverYield) {
+  const text = typeof neverYield === "string" ? neverYield.trim() : "";
+  return text.replace(/[。！？]$/u, "") || "这点不能退";
+}
+
+// 把碎片极端化成「他听成的版本」，模拟误读；只加语气词，不改碎片本体
+function extremize(fragment) {
+  const text = typeof fragment === "string" ? fragment.trim() : "";
+  return text ? `所有情况都${text}` : "你全盘否定";
+}
+
+// 组织给模型的提示词：喂进我方原话与听到的残缺碎片，强调只能用原话
+function buildLlmPrompt(attacker, received) {
+  const mine = (attacker.quotes || []).map((quote) => quote.text).join(" / ");
+  return [
+    `我的立场原话：${mine}`,
+    `我从对方那只听到这些残缺碎片：${received.fragments.join(" / ")}`,
+    `我的绝不退让：${attacker.neverYield}`,
+    "请只用我的原话，写一句不超过 40 字、尖锐、不解释的攻击。",
+  ].join("\n");
+}
+
+// 盖章：规则先筛；有模型则要求两次独立确认都「是」，无模型则规则命中即盖
+async function stampFallacies(utterance, debate, targetId, llm) {
+  const previous = { text: lastUtteranceText(debate, targetId) };
+  const candidates = detectFallacies(utterance, previous); // 先确定性拿到候选
+  if (typeof llm !== "function") return candidates;
+  const confirmed = [];
+  for (const candidate of candidates) {
+    if ((await askModelYes(llm, candidate, utterance.text)) && (await askModelYes(llm, candidate, utterance.text))) {
+      confirmed.push(candidate);
+    }
+  }
+  return confirmed;
+}
+
+// 向模型单独确认一次，只接受「是」；任何异常都按「否」处理，坚持宁漏不错
+async function askModelYes(llm, candidate, text) {
+  try {
+    const answer = await llm({
+      system: "你是逻辑谬误裁判，只回答 是 / 否 / 不确定。",
+      user: `这句话构成「${candidate.fallacy}」吗？\n句子：${text}`,
+    });
+    return typeof answer === "string" && answer.trim().startsWith("是");
+  } catch {
+    return false;
+  }
+}
+
+// ===================== 4.7 handleDebate =====================
+// 它解决的问题：给主 Agent 在 server.js 里接线用的 HTTP 入口。本文件只实现处理逻辑，绝不改
+// server.js。请求体 4KB 上限、15 秒超时、错误一律中文 { error: { code, message } }。
+const BODY_LIMIT = 4 * 1024; // 4KB
+const TIME_LIMIT_MS = 15 * 1000; // 15 秒
+const sharedEngine = createDebateEngine({ llm: null }); // 默认模板引擎，不联网
+
+export async function handleDebate(req, res, route) {
+  try {
+    const method = req.method || "GET";
+    if (method === "GET" && route === "/api/debate/health") {
+      return sendJson(res, 200, { status: "ok", mode: sharedEngine.mode });
+    }
+    if (method !== "POST") return sendError(res, 405, "method_not_allowed", "该接口只接受 POST 请求");
+    const payload = parseJson(await readBody(req)); // readBody 内含 4KB 上限
+    if (payload === undefined) return sendError(res, 400, "invalid_json", "请求体不是合法的 JSON");
+    const result = await withTimeout(dispatch(route, payload), TIME_LIMIT_MS);
+    return sendJson(res, 200, result);
+  } catch (error) {
+    return handleError(res, error);
+  }
+}
+
+// 按路由分发到 start / round，其余返回 404
+async function dispatch(route, payload) {
+  if (route === "/api/debate/start") {
+    const { posts, sourceContentId, maxGroups = 5 } = payload || {};
+    return sharedEngine.createDebate({ posts, sourceContentId, maxGroups });
+  }
+  if (route === "/api/debate/round") {
+    const { debate, index } = payload || {};
+    if (!debate || typeof index !== "number") throw new HttpError(400, "invalid_params", "缺少 debate 或 index 参数");
+    const round = await sharedEngine.runRound(debate, index);
+    return { round, debate: { ...debate, rounds: [...(debate.rounds || []), round] } };
+  }
+  throw new HttpError(404, "not_found", "未找到该辩驳接口");
+}
+
+// 读取请求体，超过 4KB 立即中止并抛 413
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > BODY_LIMIT) { reject(new HttpError(413, "payload_too_large", "请求体超过 4KB 上限")); req.destroy(); return; }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", () => reject(new HttpError(400, "bad_request", "读取请求体失败")));
+  });
+}
+
+// 解析 JSON；非法时返回 undefined 由上层转成 400，不抛裸异常
+function parseJson(body) {
+  if (!body) return {};
+  try {
+    return JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+}
+
+// 给任意 Promise 加 15 秒超时，超时抛 504
+function withTimeout(promise, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new HttpError(504, "timeout", "处理超时，请稍后重试")), ms);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error) => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
+// 统一错误处理：已知 HttpError 用其状态码；参数类异常 400；未知异常 500 且不泄漏细节
+function handleError(res, error) {
+  if (error instanceof HttpError) return sendError(res, error.status, error.code, error.message);
+  if (error instanceof TypeError || error instanceof RangeError) {
+    return sendError(res, 400, "invalid_params", error.message || "参数不合法");
+  }
+  return sendError(res, 500, "internal_error", "服务器内部错误");
+}
+
+// 带状态码的受控错误，message 全部中文
+class HttpError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function sendJson(res, status, data) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(data));
+}
+
+function sendError(res, status, code, message) {
+  sendJson(res, status, { error: { code, message } });
+}

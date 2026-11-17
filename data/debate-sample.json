@@ -1,0 +1,153 @@
+{
+  "debateId": "d_sample0001",
+  "topicQuery": "手里有 50 万，要不要辞职去开店？",
+  "sourceContentId": "sample-answer-001",
+  "personas": [
+    {
+      "personaId": "p1",
+      "name": "甲方",
+      "source": {
+        "contentId": "sample-answer-001",
+        "title": "手里有 50 万，要不要辞职去开店？",
+        "summary": "开门店的门槛不是 50 万本身，而是你能否连续撑过至少一个没有收入、还要正常吃饭的周期。建议先按房租、人工和备货，把这 50 万能撑几个月算清楚，再决定是否辞职。",
+        "url": "https://www.zhihu.com/"
+      },
+      "stanceLabel": "方法建议·开门店的门槛不是 5",
+      "belief": "开门店的门槛不是 50 万本身，而是你能否连续撑过至少一个没有收入、还要正常吃饭…",
+      "neverYield": "建议先按房租、人工和备货，把这 50 万能撑几个月算清楚，再决定是否辞职",
+      "quotes": [
+        {
+          "text": "建议先按房租、人工和备货，把这 50 万能撑几个月算清楚，再决定是否辞职",
+          "from": "summary"
+        }
+      ]
+    },
+    {
+      "personaId": "p2",
+      "name": "乙方",
+      "source": {
+        "contentId": "sample-answer-002",
+        "title": "手里有 50 万，要不要辞职去开店？",
+        "summary": "真正该问的不是「要不要开店」，而是「我能不能允许自己失败一次」。如果这 50 万是全部家底，且失败后没有退路，先不要 All in；可以先用业余时间试一个小摊或快闪，验证客流和自己是否适合这份工作。",
+        "url": "https://www.zhihu.com/"
+      },
+      "stanceLabel": "不同看法·真正该问的不是「要不",
+      "belief": "真正该问的不是「要不要开店」，而是「我能不能允许自己失败一次」",
+      "neverYield": "真正该问的不是「要不要开店」，而是「我能不能允许自己失败一次」",
+      "quotes": [
+        {
+          "text": "真正该问的不是「要不要开店」，而是「我能不能允许自己失败一次」",
+          "from": "summary"
+        }
+      ]
+    },
+    {
+      "personaId": "p3",
+      "name": "丙方",
+      "source": {
+        "contentId": "sample-answer-003",
+        "title": "手里有 50 万，要不要辞职去开店？",
+        "summary": "一线城市一间 30 平的店，押一付三加上装修和首批货，50 万经常只够走到开业。真正决定能不能辞职的，是开业后 6 个月的现金流，而不是启动资金够不够好看。",
+        "url": "https://www.zhihu.com/"
+      },
+      "stanceLabel": "风险与代价·一线城市一间 30 ",
+      "belief": "一线城市一间 30 平的店，押一付三加上装修和首批货，50 万经常只够走到开业",
+      "neverYield": "真正决定能不能辞职的，是开业后 6 个月的现金流，而不是启动资金够不够好看",
+      "quotes": [
+        {
+          "text": "一线城市一间 30 平的店，押一付三加上装修和首批货，50 万经常只够走到开业",
+          "from": "summary"
+        },
+        {
+          "text": "真正决定能不能辞职的，是开业后 6 个月的现金流，而不是启动资金够不够好看",
+          "from": "summary"
+        }
+      ]
+    }
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "attacker": "p1",
+      "target": "p2",
+      "received": {
+        "fragments": [
+          "真正该问「要不要开店」"
+        ],
+        "completeness": 0.35,
+        "from": "quote"
+      },
+      "utterance": {
+        "text": "你口口声声真正该问的不是「要不要开店」，而是「我能不能允许自己失败一次」，这套说辞站不住，因为建议先按房租、人工和备货，把这 50 万能撑几个月算清楚，再决定是否辞职。",
+        "guessedClaim": "他听成：所有情况都真正该问「要不要开店」",
+        "restatement": "建议先按房租、人工和备货，把这 50 万能撑几个月算清楚，再决定是否辞职。",
+        "synthetic": true
+      },
+      "stamps": []
+    },
+    {
+      "index": 2,
+      "attacker": "p2",
+      "target": "p3",
+      "received": {
+        "fragments": [
+          "押一付三加上装修和首批货"
+        ],
+        "completeness": 0.31,
+        "from": "quote"
+      },
+      "utterance": {
+        "text": "你口口声声真正决定能不能辞职的，是开业后 6 个月的现金流，而不是启动资金够不够好看，这套说辞站不住，因为真正该问的不是「要不要开店」，而是「我能不能允许自己失败一次」。",
+        "guessedClaim": "他听成：所有情况都押一付三加上装修和首批货",
+        "restatement": "真正该问的不是「要不要开店」，而是「我能不能允许自己失败一次」。",
+        "synthetic": true
+      },
+      "stamps": []
+    },
+    {
+      "index": 3,
+      "attacker": "p3",
+      "target": "p1",
+      "received": {
+        "fragments": [
+          "再决定是否辞职"
+        ],
+        "completeness": 0.19,
+        "from": "quote"
+      },
+      "utterance": {
+        "text": "要么辞职开店，要么回去打工，没有第三条路。",
+        "guessedClaim": "他听成：开店和打工只能二选一",
+        "restatement": "真正决定能不能辞职的，是开业后 6 个月的现金流，而不是启动资金够不够好看。"
+      },
+      "stamps": [
+        {
+          "fallacy": "虚假两难",
+          "evidenceText": "要么辞职开店，要么",
+          "confirmed": true
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "attacker": "p1",
+      "target": "p2",
+      "received": {
+        "fragments": [
+          "真正该问「要不要开店」"
+        ],
+        "completeness": 0.35,
+        "from": "quote"
+      },
+      "utterance": {
+        "text": "真正该问的不是「要不要开店」，而是「我能不能允许自己失败一次」？站不住脚。建议先按房租、人工和备货，把这 50 万能撑几个月算清楚，再决定是否辞职。",
+        "guessedClaim": "他听成：所有情况都真正该问「要不要开店」",
+        "restatement": "建议先按房租、人工和备货，把这 50 万能撑几个月算清楚，再决定是否辞职。",
+        "synthetic": true
+      },
+      "stamps": []
+    }
+  ],
+  "state": "in_progress",
+  "createdAt": "2026-12-05T10:00:00+08:00"
+}

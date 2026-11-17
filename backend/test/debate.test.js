@@ -1,0 +1,238 @@
+// AI 辩驳模块自测（node --test，零依赖，ESM）
+// 覆盖工作单第 6 节要求的至少 6 条断言，外加三个 cutFragments 自我示例与接口冒烟。
+// 运行：cd backend && node --test
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  clusterPersonas, buildPersona, cutFragments, polishUtterance,
+  detectFallacies, createDebateEngine, handleDebate,
+} from "../debate.js";
+
+// 读取真实样本帖，确保测试用的是契约里的真实字段而非编造数据
+const sample = JSON.parse(readFileSync(new URL("../../data/sample-posts.json", import.meta.url), "utf8"));
+const posts = sample.posts;
+
+// ---------- cutFragments：核心机制 ----------
+// 规则已更新（契约 3.3 + 返工单）：碎片由「删字符」得到，因此是**子序列**而非连续子串；
+// completeness 上限由 0.2 调整为 0.4（短句要能保留可独立成句的片段）。
+test("cutFragments 的每条碎片都是原文子序列", () => {
+  for (const post of posts) {
+    const { fragments } = cutFragments(post.summary);
+    for (const fragment of fragments) {
+      assert.ok(isSubsequence(fragment, post.summary), `碎片应是原文子序列：${fragment}`);
+    }
+  }
+});
+
+test("cutFragments 的 completeness 恒 ≤ 0.4", () => {
+  for (const post of posts) {
+    const { fragments, completeness } = cutFragments(post.summary);
+    assert.ok(completeness <= 0.4, `completeness 越界：${completeness}`);
+    // 二次核验：碎片字数和 ÷ 原文长度确实 ≤ 0.4
+    const ratio = fragments.reduce((sum, f) => sum + f.length, 0) / post.summary.length;
+    assert.ok(ratio <= 0.4 + 1e-9, `实际占比越界：${ratio}`);
+  }
+});
+
+// 三个自我示例（返工单第四节返工 1）：必须是可独立成句的片段，且都是子序列。
+test("cutFragments 三个自我示例：切出可成句片段且为子序列", () => {
+  const turnText = "我反对的不是创业，而是借钱创业";
+  const turn = cutFragments(turnText); // 极端化：删掉「的不是」与「而是…」
+  assert.ok(turn.fragments.includes("我反对创业"), `应切出「我反对创业」，实际：${turn.fragments}`);
+  assert.ok(turn.fragments.every((f) => isSubsequence(f, turnText)));
+  assert.ok(!turn.fragments.some((f) => f.includes("借钱")), "应丢掉「而是借钱」之后");
+
+  const qualifierText = "在没现金流的情况下创业很危险";
+  const qualifier = cutFragments(qualifierText); // 绝对化：删掉条件状语
+  assert.ok(qualifier.fragments.includes("创业很危险"), `应切出「创业很危险」，实际：${qualifier.fragments}`);
+  assert.ok(qualifier.fragments.every((f) => isSubsequence(f, qualifierText)));
+  assert.ok(!qualifier.fragments.some((f) => f.includes("情况下")), "应删掉条件状语");
+
+  const conditionText = "如果你没有退路，就别借";
+  const condition = cutFragments(conditionText); // 去条件化：只留结论
+  assert.ok(condition.fragments.includes("别借"), `应切出「别借」，实际：${condition.fragments}`);
+  assert.ok(condition.fragments.every((f) => isSubsequence(f, conditionText)));
+  assert.ok(!condition.fragments.some((f) => f.includes("如果")), "应丢掉「如果…」条件");
+});
+
+// ---------- polishUtterance：只删不加 ----------
+test("polishUtterance 的输出是输入的子序列", () => {
+  const cases = ["其实我觉得这件事可能有道理", "当然你说的也有，但必须算账", "也许我们都不容易，但别借"];
+  for (const input of cases) {
+    const { text } = polishUtterance(input);
+    assert.ok(isSubsequence(text, input), `输出应是输入子序列：${text}`);
+  }
+});
+
+test("polishUtterance 删完不为空；删空时回退原文并置 ok=false", () => {
+  const normal = polishUtterance("其实可能也许当然算清楚再决定");
+  assert.ok(normal.text.length > 0);
+  // 整句都是软化词：删完会空，必须回退原文
+  const allSoft = polishUtterance("其实可能也许");
+  assert.ok(allSoft.text.length > 0, "删空应回退原文");
+  assert.equal(allSoft.ok, false);
+});
+
+// ---------- detectFallacies：证据可定位 ----------
+test("detectFallacies 的 evidenceText 都能在 utterance 里找到", () => {
+  const samples = [
+    { text: "你就是个蠢货，根本不懂" },
+    { text: "要么辞职要么一辈子打工，没有别的" },
+    { text: "再这样下去迟早倾家荡产" },
+    { text: "你无非是想说开店稳赚，可现金流才是命门" },
+  ];
+  for (const utterance of samples) {
+    const stamps = detectFallacies(utterance, { text: "现金流决定能不能辞职" });
+    for (const stamp of stamps) {
+      assert.ok(utterance.text.includes(stamp.evidenceText), `证据应是子串：${stamp.evidenceText}`);
+      assert.ok([
+        "人身攻击", "稻草人", "虚假两难", "滑坡", "以偏概全", "诉诸情感", "红鲱鱼", "德州神枪手",
+      ].includes(stamp.fallacy), "谬误名必须在 8 个之内");
+    }
+  }
+});
+
+test("detectFallacies 规则命中各类谬误，无模型时确定性盖章", () => {
+  assert.ok(detectFallacies({ text: "你这个废物" }, { text: "" }).some((s) => s.fallacy === "人身攻击"));
+  assert.ok(detectFallacies({ text: "不是赢就是输" }, { text: "" }).some((s) => s.fallacy === "虚假两难"));
+  assert.ok(detectFallacies({ text: "所有人都会失败" }, { text: "" }).some((s) => s.fallacy === "以偏概全"));
+  assert.ok(detectFallacies({ text: "你无非是想说稳赚" }, { text: "现金流" }).some((s) => s.fallacy === "稻草人"));
+});
+
+// ---------- clusterPersonas / buildPersona ----------
+test("clusterPersonas 分出的组 label 为中文短语，不含「组N」，sourceIds 非空", () => {
+  const groups = clusterPersonas(posts, { maxGroups: 5 });
+  assert.ok(groups.length >= 2, "开店样本应至少分出 2 组");
+  for (const group of groups) {
+    assert.ok(group.label && group.label.length <= 16, "label 不超过 16 字");
+    assert.ok(!/组\s*\d/.test(group.label), "label 不许出现「组N」");
+    assert.ok(group.sourceIds.length >= 1 && group.sourceIds.length <= 5);
+  }
+});
+
+test("buildPersona 的 source 四字段原样拷贝，quotes 都是 summary 子串，neverYield 只一条", () => {
+  const persona = buildPersona(posts[0], "先把账算清", 0);
+  assert.equal(persona.source.contentId, posts[0].contentId);
+  assert.equal(persona.source.summary, posts[0].summary); // 一字不改
+  assert.equal(persona.source.url, posts[0].url);
+  assert.ok(persona.belief.length > 0);
+  assert.equal(typeof persona.neverYield, "string"); // 只一条（字符串）
+  for (const quote of persona.quotes) assert.ok(posts[0].summary.includes(quote.text), "quote 应是子串");
+});
+
+// ---------- 引擎：llm = null 的完整链路 ----------
+test("llm = null 时 createDebate + runRound 能跑出完整 Debate", async () => {
+  const engine = createDebateEngine({ llm: null });
+  assert.equal(engine.mode, "template");
+  const debate = engine.createDebate({ posts, sourceContentId: "sample-answer-001", maxGroups: 5 });
+  assert.ok(debate.personas.length >= 2);
+  assert.equal(debate.state, "in_progress");
+  assert.deepEqual(debate.rounds, []);
+  for (const persona of debate.personas) { // 每个分身都绑定真实来源帖
+    assert.ok(posts.some((p) => p.contentId === persona.source.contentId), "分身来源必须真实存在");
+  }
+
+  // 连跑 4 轮，逐轮校验契约 3.3 的硬规则
+  let state = debate;
+  for (let index = 1; index <= 4; index += 1) {
+    const round = await engine.runRound(state, index);
+    assert.equal(round.index, index);
+    assert.ok(round.received.completeness > 0 && round.received.completeness <= 0.4);
+    const target = state.personas.find((p) => p.personaId === round.target);
+    const previousText = lastAttack(state, round.target) || target.quotes[0]?.text || target.belief;
+    for (const fragment of round.received.fragments) {
+      assert.ok(isSubsequence(fragment, previousText), `碎片应是对方发言的子序列：${fragment}`);
+    }
+    assert.ok(round.utterance.text.length > 0);
+    assert.ok(round.utterance.guessedClaim.length > 0); // 必填
+    assert.ok(round.utterance.restatement.length > 0); // 必填
+    for (const stamp of round.stamps) {
+      assert.ok(round.utterance.text.includes(stamp.evidenceText), "印章证据必须在发言里");
+    }
+    state = { ...state, rounds: [...state.rounds, round] };
+  }
+  assert.equal(state.rounds.length, 4);
+});
+
+// ---------- handleDebate：HTTP 入口冒烟 ----------
+test("handleDebate health 返回 ok 与 template 模式", async () => {
+  const res = mockRes();
+  await handleDebate({ method: "GET" }, res, "/api/debate/health");
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(JSON.parse(res.body), { status: "ok", mode: "template" });
+});
+
+test("handleDebate start 返回含 personas 的 Debate；round 追加一轮", async () => {
+  const startRes = mockRes();
+  await handleDebate(mockReq({ posts, sourceContentId: "sample-answer-001" }), startRes, "/api/debate/start");
+  assert.equal(startRes.statusCode, 200);
+  const debate = JSON.parse(startRes.body);
+  assert.ok(debate.personas.length >= 2);
+
+  const roundRes = mockRes();
+  await handleDebate(mockReq({ debate, index: 1 }), roundRes, "/api/debate/round");
+  assert.equal(roundRes.statusCode, 200);
+  const result = JSON.parse(roundRes.body);
+  assert.equal(result.round.index, 1);
+  assert.equal(result.debate.rounds.length, 1);
+});
+
+test("handleDebate 非 POST 返回 405，未知路由 404，错误用中文 message", async () => {
+  const res405 = mockRes();
+  await handleDebate({ method: "GET" }, res405, "/api/debate/start");
+  assert.equal(res405.statusCode, 405);
+  assert.match(JSON.parse(res405.body).error.message, /POST/);
+
+  const res404 = mockRes();
+  await handleDebate(mockReq({}), res404, "/api/debate/unknown");
+  assert.equal(res404.statusCode, 404);
+  assert.ok(/[\u4e00-\u9fa5]/.test(JSON.parse(res404.body).error.message), "message 应为中文");
+});
+
+test("handleDebate 请求体超过 4KB 返回 413", async () => {
+  const huge = "x".repeat(5000);
+  const res = mockRes();
+  await handleDebate(mockReq(huge, { raw: true }), res, "/api/debate/start");
+  assert.equal(res.statusCode, 413);
+});
+
+// ---------- 测试辅助 ----------
+function isSubsequence(a, b) {
+  let index = 0;
+  for (const char of b) if (index < a.length && a[index] === char) index += 1;
+  return index === a.length;
+}
+
+function lastAttack(debate, personaId) {
+  for (let i = debate.rounds.length - 1; i >= 0; i -= 1) {
+    if (debate.rounds[i].attacker === personaId) return debate.rounds[i].utterance.text;
+  }
+  return "";
+}
+
+// 伪造 http.ServerResponse：只记录状态码与 body
+function mockRes() {
+  return {
+    statusCode: 0, body: "",
+    writeHead(status) { this.statusCode = status; },
+    end(chunk) { this.body = chunk || ""; },
+  };
+}
+
+// 伪造 http.IncomingMessage：把对象序列化成 data 事件推给 handleDebate
+function mockReq(payload, { raw = false } = {}) {
+  const body = raw ? payload : JSON.stringify(payload);
+  const handlers = {};
+  const req = {
+    method: "POST",
+    on(event, fn) { handlers[event] = fn; return req; },
+    destroy() {},
+  };
+  // handleDebate 注册完监听后，下一个微任务再推送数据与结束事件
+  queueMicrotask(() => {
+    handlers.data?.(Buffer.from(body, "utf8"));
+    handlers.end?.();
+  });
+  return req;
+}
