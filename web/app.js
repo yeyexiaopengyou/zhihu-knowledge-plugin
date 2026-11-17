@@ -1,5 +1,7 @@
 const THEME_KEY = "zhihu-knowledge-display-mode";
 const VIEW_MS = 420;
+const ARCADE_READ_MS = 520;
+const ARCADE_READ_RECENT_MS = 8000;
 const GENERAL_TAGS = ["事实与进展", "原因分析", "方法建议", "不同看法"];
 const SORTS = [
   { id: "mixed", label: "综合" },
@@ -909,6 +911,10 @@ const pet = {
 let viewTimer = 0;
 let flashTimer = 0;
 let slotFlashTimer = 0;
+let arcadeReadTimer = 0;
+let arcadeReadPending = false;
+let arcadeReadPostId = "";
+let arcadeReadAt = 0;
 let reactTimer = 0;
 let swayTimer = 0;
 let idleBlinkTimer = 0;
@@ -980,6 +986,7 @@ function applyTheme(mode, persist) {
   });
   syncArcadeDecor();
   drawFox(pet.pose || "idle");
+  if (next !== "arcade" && arcadeReadPending) finishArcadeRead(true);
 }
 
 function syncArcadeDecor() {
@@ -1452,8 +1459,7 @@ function renderResults() {
   syncArcadeDecor();
 }
 
-function openWorkbench(post) {
-  if (!post) return;
+function fillWorkbench(post) {
   $("post-card").innerHTML = `
     <h2>${escapeHtml(post.title)}</h2>
     <p>${escapeHtml(post.summary)}</p>
@@ -1464,7 +1470,68 @@ function openWorkbench(post) {
   $("post-card").querySelector(".open-origin").addEventListener("click", (event) => {
     openOriginal(post.url, event);
   });
-  showView("workbench");
+}
+
+function wantsArcadeReadFx() {
+  const root = document.documentElement;
+  return root.getAttribute("data-theme") === "arcade" && root.dataset.surface === "app";
+}
+
+function isArcadeReadPlaying() {
+  return arcadeReadPending;
+}
+
+function hideArcadeRead() {
+  const el = $("arcade-read");
+  if (!el) return;
+  el.classList.remove("is-on");
+  el.classList.add("hidden");
+  el.hidden = true;
+}
+
+function finishArcadeRead(enter) {
+  clearTimeout(arcadeReadTimer);
+  arcadeReadTimer = 0;
+  const shouldEnter = enter && arcadeReadPending;
+  arcadeReadPending = false;
+  hideArcadeRead();
+  if (shouldEnter && state.view !== "workbench") showView("workbench");
+}
+
+function skipArcadeRead() {
+  if (!arcadeReadPending) return;
+  finishArcadeRead(true);
+}
+
+function playArcadeRead() {
+  const el = $("arcade-read");
+  if (!el) {
+    finishArcadeRead(true);
+    return;
+  }
+  el.hidden = false;
+  el.classList.remove("hidden");
+  el.classList.remove("is-on");
+  void el.offsetWidth;
+  el.classList.add("is-on");
+  clearTimeout(arcadeReadTimer);
+  arcadeReadTimer = window.setTimeout(() => finishArcadeRead(true), ARCADE_READ_MS);
+}
+
+function openWorkbench(post) {
+  if (!post) return;
+  fillWorkbench(post);
+  const id = String(post.contentId || "");
+  const recent = id && id === arcadeReadPostId && Date.now() - arcadeReadAt < ARCADE_READ_RECENT_MS;
+  arcadeReadPostId = id;
+  arcadeReadAt = Date.now();
+  if (!wantsArcadeReadFx() || state.view !== "results" || recent) {
+    finishArcadeRead(false);
+    showView("workbench");
+    return;
+  }
+  arcadeReadPending = true;
+  playArcadeRead();
 }
 
 function openConnectDialog() {
@@ -2264,11 +2331,17 @@ function bindChrome() {
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
+      if (isArcadeReadPlaying()) {
+        skipArcadeRead();
+        return;
+      }
       closeConnectDialog();
       closePetMenu();
       closePetMood();
     }
   });
+  const arcadeRead = $("arcade-read");
+  if (arcadeRead) arcadeRead.addEventListener("click", skipArcadeRead);
   document.querySelectorAll(".mode-pick").forEach((btn) => {
     btn.addEventListener("click", () => applyTheme(btn.dataset.mode, true));
   });

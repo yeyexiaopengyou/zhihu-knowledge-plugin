@@ -289,6 +289,14 @@ body[data-view="results"]::-webkit-scrollbar {
   border-bottom: 1px solid var(--line);
 }
 
+/* stage 有 overflow:hidden 时，sticky 的包含块是 stage，再加 chrome 高度会把返回条压到标题上 */
+[data-theme="warm"] .page-bar {
+  top: 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  box-shadow: none;
+}
+
 .page-back {
   display: inline-flex;
   align-items: center;
@@ -1283,8 +1291,112 @@ html[data-theme="warm"][data-surface="app"] #view-results.is-active {
 }
 
 [data-theme="warm"] .arcade-fx,
-[data-theme="warm"] .arcade-ticker {
+[data-theme="warm"] .arcade-ticker,
+[data-theme="warm"] .arcade-read,
+html[data-surface="zhihu"] .arcade-fx,
+html[data-surface="zhihu"] .arcade-ticker,
+html[data-surface="zhihu"] .arcade-read {
   display: none !important;
+  visibility: hidden !important;
+}
+
+[data-theme="warm"] .brand::before,
+[data-theme="warm"] .brand::after,
+[data-theme="warm"] .chrome-nav::before,
+[data-theme="warm"] .pet::after {
+  content: none !important;
+  display: none !important;
+}
+
+.arcade-read {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 6, 10, 0.28);
+  cursor: pointer;
+}
+
+[data-theme="arcade"][data-surface="app"] .arcade-read.is-on {
+  display: flex;
+}
+
+.arcade-read-snow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.12;
+  background-image:
+    repeating-radial-gradient(
+      circle at 1px 1px,
+      rgba(232, 240, 255, 0.55) 0,
+      rgba(232, 240, 255, 0.55) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(232, 240, 255, 0.1) 0 1px,
+      transparent 1px 8px
+    );
+  background-size: 3px 3px, 100% 8px;
+}
+
+.arcade-read.is-on .arcade-read-snow {
+  animation: arcade-read-snow 520ms steps(5, end) forwards;
+}
+
+.arcade-read-panel {
+  position: relative;
+  z-index: 1;
+  width: 260px;
+  padding: 14px 16px;
+  border: 3px solid var(--line);
+  background: var(--panel);
+  box-shadow: 4px 4px 0 var(--ink);
+  pointer-events: none;
+}
+
+.arcade-read-label {
+  margin: 0 0 10px;
+  color: var(--white);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+.arcade-read-bar {
+  height: 10px;
+  border: 2px solid var(--cyan);
+  background: var(--ink);
+  padding: 1px;
+}
+
+.arcade-read-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: repeating-linear-gradient(
+    to right,
+    var(--cyan) 0 10px,
+    var(--ink) 10px 12px
+  );
+}
+
+.arcade-read.is-on .arcade-read-fill {
+  animation: arcade-read-bar 520ms steps(8, end) forwards;
+}
+
+@keyframes arcade-read-snow {
+  0% { background-position: 0 0, 0 0; opacity: 0.16; }
+  50% { background-position: 2px 1px, 0 3px; opacity: 0.11; }
+  100% { background-position: 1px 2px, 0 1px; opacity: 0.05; }
+}
+
+@keyframes arcade-read-bar {
+  from { width: 0%; }
+  to { width: 100%; }
 }
 
 [data-theme="arcade"][data-surface="app"] {
