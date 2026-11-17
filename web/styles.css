@@ -1401,7 +1401,7 @@ body.is-pet-drag {
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) minmax(420px, 46%);
   grid-template-rows: minmax(0, 1fr) auto;
   gap: 16px;
   align-items: stretch;
@@ -1416,8 +1416,8 @@ body.is-pet-drag {
   overflow-y: auto;
   align-content: start;
   padding-right: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: #1B2334 transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 [data-theme="arcade"][data-surface="app"] #view-results.is-active #empty-filter {
@@ -1436,8 +1436,23 @@ body.is-pet-drag {
   padding: 14px;
   border: 3px solid var(--cyan);
   box-shadow: 6px 6px 0 var(--ink), 0 0 18px rgba(0, 240, 255, 0.14);
-  scrollbar-width: thin;
-  scrollbar-color: #1B2334 transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+[data-theme="arcade"][data-surface="app"] #view-results.is-active,
+[data-theme="arcade"][data-surface="app"] #view-results.is-active #result-list,
+[data-theme="arcade"][data-surface="app"] #view-results.is-active #contrast {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+[data-theme="arcade"][data-surface="app"] #view-results.is-active::-webkit-scrollbar,
+[data-theme="arcade"][data-surface="app"] #view-results.is-active #result-list::-webkit-scrollbar,
+[data-theme="arcade"][data-surface="app"] #view-results.is-active #contrast::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 [data-theme="arcade"][data-surface="app"] #contrast-title {
@@ -1456,10 +1471,10 @@ body.is-pet-drag {
 }
 
 [data-theme="arcade"][data-surface="app"] #view-results.is-active .contrast-sides {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  grid-template-columns: unset;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px;
+  align-items: stretch;
 }
 
 [data-theme="arcade"][data-surface="app"] #view-results.is-active .contrast-side {
@@ -1479,16 +1494,17 @@ body.is-pet-drag {
 [data-theme="arcade"][data-surface="app"] #view-results.is-active .contrast-side:nth-child(1)::after {
   content: "VS";
   position: absolute;
-  left: 50%;
-  bottom: -16px;
-  transform: translateX(-50%);
+  top: 50%;
+  right: -22px;
+  transform: translate(50%, -50%);
   font-family: var(--font-pixel);
   font-size: 8px;
   letter-spacing: 0.2em;
   color: var(--dim);
   background: var(--panel);
-  padding: 0 6px;
+  padding: 4px 0;
   pointer-events: none;
+  z-index: 1;
 }
 
 [data-theme="arcade"][data-surface="app"] #view-results.is-active .contrast-side:nth-child(1) h3 {
@@ -1764,6 +1780,20 @@ html[data-surface="zhihu"] .arcade-ticker {
 
   [data-theme="arcade"][data-surface="app"] #view-results.is-active #contrast {
     margin-top: 8px;
+  }
+
+  [data-theme="arcade"][data-surface="app"] #view-results.is-active .contrast-sides {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  [data-theme="arcade"][data-surface="app"] #view-results.is-active .contrast-side:nth-child(1)::after {
+    top: auto;
+    right: auto;
+    left: 50%;
+    bottom: -16px;
+    transform: translateX(-50%);
+    padding: 0 6px;
   }
 }
 
