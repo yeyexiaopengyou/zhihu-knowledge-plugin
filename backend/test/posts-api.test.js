@@ -207,7 +207,7 @@ test("sample search filters keywords, title phrases, tags and unmatched queries"
   const service = createPostsService({ hasCredentials: false });
   assert.equal((await service.search("完全不相关的天文学关键词", 10)).posts.length, 0);
   assert.equal((await service.search("手里有50万，要不要辞职去开店？", 10)).posts.length, 6);
-  assert.equal((await service.search("个人经历", 10)).posts.length, 3);
+  assert.equal((await service.search("不同看法", 10)).posts.length, 3);
   assert.equal((await service.search("开店 风险", 10)).posts.length, 3);
   assert.equal((await service.search("！！！", 10)).posts.length, 0);
 });

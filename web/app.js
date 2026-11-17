@@ -1,6 +1,6 @@
 const THEME_KEY = "zhihu-knowledge-display-mode";
 const VIEW_MS = 420;
-const FILTER_TAGS = ["个人经历", "风险计算", "说法不同"];
+const GENERAL_TAGS = ["事实与进展", "原因分析", "方法建议", "不同看法"];
 const SORTS = [
   { id: "mixed", label: "综合" },
   { id: "votes", label: "按赞同" },
@@ -851,8 +851,13 @@ const state = {
   note: "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。",
   posts: [],
   contrasts: [],
+  topics: [],
+  topicId: "",
+  topicKind: "",
+  filterPlan: null,
   selectedTags: new Set(),
   sort: "mixed",
+  preferLived: false,
   view: "entry",
   theme: "warm",
 };
@@ -942,7 +947,9 @@ function mixedScore(post) {
   const comments = Number(post.commentCount) || 0;
   const ageDays = Math.max(0, (Date.now() - postTime(post)) / 86400000);
   const recency = Math.max(0, 180 - ageDays);
-  return votes + comments * 12 + recency * 20;
+  let score = votes + comments * 12 + recency * 20;
+  if (state.preferLived) score += (Number(post.experienceWeight) || 0) * 8000;
+  return score;
 }
 
 function avatarColor(name) {
@@ -1073,6 +1080,118 @@ function openOriginal(url, event) {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
+function tagCounts(posts) {
+  const counts = new Map();
+  (posts || []).forEach((post) => {
+    (post.tags || []).forEach((tag) => {
+      counts.set(tag, (counts.get(tag) || 0) + 1);
+    });
+  });
+  return counts;
+}
+
+function deriveFiltersFromQuery(query, kind, posts) {
+  const q = String(query || "");
+  const counts = tagCounts(posts);
+  const has = (tag) => (counts.get(tag) || 0) > 0;
+  const isNews = kind === "news" || /进展|停运|暴雨|新闻|通报|最新/.test(q);
+  const isFood = kind === "food" || /美食|探店|小笼|排队|避坑/.test(q);
+  const isAdvice = kind === "advice" || /开店|转专业|辞职|建议/.test(q);
+  const general = GENERAL_TAGS.filter((tag) => {
+    if (!has(tag)) return false;
+    if (tag === "事实与进展" && !isNews) return false;
+    return true;
+  });
+  const extra = [];
+  if (isNews && has("最新进展")) extra.push("最新进展");
+  if (isFood && has("亲身探店")) extra.push("亲身探店");
+  if (isFood && has("避坑")) extra.push("避坑");
+  if (isAdvice && has("风险与代价")) extra.push("风险与代价");
+  return { general, extra };
+}
+
+function planFiltersForTopic(topic) {
+  if (topic && topic.filterPlan && (topic.filterPlan.general || topic.filterPlan.extra)) {
+    return {
+      general: Array.isArray(topic.filterPlan.general) ? topic.filterPlan.general.slice() : [],
+      extra: Array.isArray(topic.filterPlan.extra) ? topic.filterPlan.extra.slice() : [],
+    };
+  }
+  return deriveFiltersFromQuery(topic?.query || state.query, topic?.kind || state.topicKind, topic?.posts || state.posts);
+}
+
+function visibleFilterLayers() {
+  const counts = tagCounts(state.posts);
+  const plan = planFiltersForTopic({
+    query: state.query,
+    kind: state.topicKind,
+    posts: state.posts,
+    filterPlan: state.filterPlan,
+  });
+  const used = new Set();
+  const take = (list) =>
+    (list || []).filter((tag) => {
+      if (!tag || used.has(tag) || !(counts.get(tag) > 0)) return false;
+      used.add(tag);
+      return true;
+    });
+  const general = take(plan.general);
+  const extra = take(plan.extra);
+  return { general, extra, all: general.concat(extra) };
+}
+
+function topicHasLivedSignal() {
+  return (state.posts || []).some((post) => Number(post.experienceWeight) > 0);
+}
+
+function applyTopic(id, opts) {
+  const topics = state.topics || [];
+  const topic = topics.find((item) => item.id === id) || topics[0];
+  if (!topic) return;
+  state.topicId = topic.id;
+  state.topicKind = topic.kind || "";
+  state.query = topic.query || state.query;
+  state.note = topic.note || state.note;
+  state.filterPlan = topic.filterPlan || null;
+  state.posts = Array.isArray(topic.posts) ? topic.posts : [];
+  state.contrasts = Array.isArray(topic.contrasts) ? topic.contrasts : [];
+  state.selectedTags.clear();
+  state.preferLived = false;
+  if (opts && opts.render === false) return;
+  renderEntry();
+  renderResults();
+}
+
+function normalizeTopic(raw, fallback) {
+  const base = raw && typeof raw === "object" ? raw : {};
+  const fb = fallback && typeof fallback === "object" ? fallback : {};
+  return {
+    id: String(base.id || fb.id || "topic"),
+    kind: String(base.kind || fb.kind || ""),
+    query: String(base.query || fb.query || ""),
+    note: String(base.note || fb.note || ""),
+    filterPlan: base.filterPlan || fb.filterPlan || null,
+    contrasts: Array.isArray(base.contrasts) ? base.contrasts : Array.isArray(fb.contrasts) ? fb.contrasts : [],
+    posts: Array.isArray(base.posts) ? base.posts : Array.isArray(fb.posts) ? fb.posts : [],
+  };
+}
+
+function normalizeTopics(data) {
+  const root = {
+    id: "shop",
+    kind: "advice",
+    query: data.query,
+    note: data.note,
+    filterPlan: data.filterPlan,
+    contrasts: data.contrasts,
+    posts: data.posts,
+  };
+  if (Array.isArray(data.topics) && data.topics.length) {
+    return data.topics.map((item) => normalizeTopic(item, root));
+  }
+  return [normalizeTopic(root)];
+}
+
 function visiblePosts() {
   let list = state.posts.slice();
   if (state.selectedTags.size) {
@@ -1089,6 +1208,8 @@ function visiblePosts() {
 }
 
 function toggleTag(tag) {
+  const allowed = new Set(visibleFilterLayers().all);
+  if (!allowed.has(tag)) return;
   if (state.selectedTags.has(tag)) state.selectedTags.delete(tag);
   else state.selectedTags.add(tag);
   renderResults();
@@ -1115,12 +1236,54 @@ function renderEntry() {
     .join("");
 }
 
+function renderTagButtons(tags) {
+  return tags
+    .map((tag) => {
+      const on = state.selectedTags.has(tag);
+      return `<button type="button" class="bubble" data-tag="${escapeHtml(tag)}" aria-pressed="${on}">${escapeHtml(tag)}</button>`;
+    })
+    .join("");
+}
+
+function renderDemoTopics() {
+  const box = $("demo-topics");
+  if (!box) return;
+  const topics = state.topics || [];
+  if (topics.length < 2) {
+    box.innerHTML = "";
+    box.hidden = true;
+    box.classList.add("hidden");
+    return;
+  }
+  box.hidden = false;
+  box.classList.remove("hidden");
+  box.innerHTML = `<p class="demo-topics-label">示意问题</p>${topics
+    .map((topic) => {
+      const on = topic.id === state.topicId;
+      return `<button type="button" class="demo-topic" data-id="${escapeHtml(topic.id)}" aria-pressed="${on}">${escapeHtml(topic.query)}</button>`;
+    })
+    .join("")}`;
+  box.querySelectorAll(".demo-topic").forEach((btn) => {
+    btn.addEventListener("click", () => applyTopic(btn.dataset.id));
+  });
+}
+
 function renderFilters() {
+  const layers = visibleFilterLayers();
+  const allowed = new Set(layers.all);
+  [...state.selectedTags].forEach((tag) => {
+    if (!allowed.has(tag)) state.selectedTags.delete(tag);
+  });
   const tagBox = $("tag-filters");
-  tagBox.innerHTML = FILTER_TAGS.map((tag) => {
-    const on = state.selectedTags.has(tag);
-    return `<button type="button" class="bubble" data-tag="${escapeHtml(tag)}" aria-pressed="${on}">${escapeHtml(tag)}</button>`;
-  }).join("");
+  const parts = [];
+  if (layers.general.length) {
+    parts.push(`<div class="bubble-row tag-layer" data-layer="general">${renderTagButtons(layers.general)}</div>`);
+  }
+  if (layers.extra.length) {
+    parts.push(`<div class="bubble-row tag-layer" data-layer="extra">${renderTagButtons(layers.extra)}</div>`);
+  }
+  tagBox.innerHTML = parts.join("");
+  tagBox.classList.toggle("is-empty", !parts.length);
   tagBox.querySelectorAll(".bubble").forEach((btn) => {
     btn.addEventListener("click", () => toggleTag(btn.dataset.tag));
   });
@@ -1136,6 +1299,19 @@ function renderFilters() {
       renderResults();
     });
   });
+
+  const livedBox = $("lived-toggle");
+  if (livedBox) {
+    if (topicHasLivedSignal()) {
+      livedBox.innerHTML = `<button type="button" class="chip" data-lived="1" aria-pressed="${state.preferLived}">更像真实经历</button>`;
+      livedBox.querySelector("button").addEventListener("click", () => {
+        state.preferLived = !state.preferLived;
+        renderResults();
+      });
+    } else {
+      livedBox.innerHTML = "";
+    }
+  }
 }
 
 function renderCards() {
@@ -1144,7 +1320,9 @@ function renderCards() {
   $("empty-filter").classList.toggle("hidden", posts.length > 0);
   list.innerHTML = posts
     .map((post) => {
+      const allowed = new Set(visibleFilterLayers().all);
       const tags = (post.tags || [])
+        .filter((tag) => allowed.has(tag))
         .map((tag) => {
           const on = state.selectedTags.has(tag);
           return `<button type="button" class="bubble" data-tag="${escapeHtml(tag)}" aria-pressed="${on}">${escapeHtml(tag)}</button>`;
@@ -1234,6 +1412,7 @@ function cycleHighlight() {
 function renderResults() {
   $("results-query").textContent = state.query;
   $("sample-note").textContent = state.note;
+  renderDemoTopics();
   renderFilters();
   renderCards();
   renderContrast();
@@ -2038,10 +2217,8 @@ async function loadSamples() {
   const res = await fetch("../data/sample-posts.json");
   if (!res.ok) throw new Error("sample-posts.json 读取失败");
   const data = await res.json();
-  state.query = data.query || state.query;
-  state.note = data.note || state.note;
-  state.posts = Array.isArray(data.posts) ? data.posts : [];
-  state.contrasts = Array.isArray(data.contrasts) ? data.contrasts : [];
+  state.topics = normalizeTopics(data);
+  applyTopic(state.topics[0]?.id, { render: false });
 }
 
 async function init() {
