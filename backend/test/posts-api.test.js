@@ -3,8 +3,11 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { once } from "node:events";
-import { POST_FIELDS, normalizeOfficialPost, normalizeOfficialResponse, normalizeSamplePost } from "../normalizer.js";
-import { createOfficialClient, OfficialSearchError, OFFICIAL_SEARCH_URL } from "../official-client.js";
+import {
+  POST_FIELDS, normalizeOfficialPost, normalizeOfficialResponse, normalizeSamplePost,
+  normalizeQuestionAnswer, normalizeQuestionAnswersResponse, questionUrlFromSource,
+} from "../normalizer.js";
+import { createOfficialClient, OfficialSearchError, OFFICIAL_SEARCH_URL, OFFICIAL_ANSWERS_URL } from "../official-client.js";
 import { createPostsService, loadSamplePosts } from "../posts-service.js";
 import { createApiServer } from "../server.js";
 import { readConfig } from "../config.js";
@@ -162,6 +165,9 @@ test("missing credentials cause no official request", async () => {
 });
 
 for (const [reason, fetchImpl] of [
+  ["quota_exhausted", async () => Response.json({ Code: 30002 })],
+  ["rate_or_quota_limited", async () => Response.json({ Code: 30001 })],
+  ["rate_or_quota_limited", async () => new Response("limited", { status: 429 })],
   ["http_error", async () => new Response(testSecret, { status: 401 })],
   ["api_error", async () => Response.json({ Code: 20001, Message: testSecret })],
   ["network_error", async () => { throw new Error(testSecret); }],
@@ -406,13 +412,237 @@ test("timeout applies while reading official response body after headers arrive"
   assert.equal((await service.search("开店", 1)).meta.fallbackReason, "timeout");
 });
 
+const questionUrl = "https://www.zhihu.com/question/123";
+function answerItem(token = "456") {
+  return { ContentType: "answer", ContentToken: token, Url: `${questionUrl}/answer/${token}`, Summary: "官方<em>回答摘要</em>" };
+}
+function answersPayload(items = [answerItem()]) { return { Code: 0, Data: { Items: items, Paging: { IsEnd: false, NextOffset: 2 } } }; }
+
+test("question answers map documented fields only, keeping unknown metadata empty", () => {
+  const post = normalizeQuestionAnswer(answerItem(), { questionTitle: "问题标题" });
+  assertSchema(post, false);
+  assert.equal(post.contentId, "456");
+  assert.equal(post.title, "问题标题");
+  assert.equal(post.summary, "官方回答摘要");
+  assert.equal(post.authorName, "");
+  assert.equal(post.voteUpCount, 0);
+  assert.equal(post.createTime, "");
+  assert.deepEqual(normalizeQuestionAnswersResponse(answersPayload([])), []);
+  assert.throws(() => normalizeQuestionAnswer({ ...answerItem(), Summary: "" }));
+});
+
+test("answer tokens reconcile to search ContentID by source URL and retain public metadata", () => {
+  const known = normalizeOfficialPost(item("-5492477500316978090", { Url: `${questionUrl}/answer/456?utm_source=openapi` }));
+  const post = normalizeQuestionAnswer(answerItem(), { knownPosts: [known], questionTitle: "标题" });
+  assertSchema(post, false);
+  assert.equal(post.contentId, known.contentId);
+  assert.equal(post.authorName, known.authorName);
+  assert.equal(post.url, known.url);
+  assert.equal(post.summary, "官方回答摘要");
+});
+
+test("question URL validation rejects external hosts, credentials and non-question paths", () => {
+  assert.equal(questionUrlFromSource(`${questionUrl}/answer/456?x=1`), questionUrl);
+  for (const url of ["https://evil.example/question/123", "https://www.zhihu.com.evil.example/question/123", "https://u:p@www.zhihu.com/question/123", "https://www.zhihu.com/people/user", "javascript:alert(1)"]) {
+    assert.equal(questionUrlFromSource(url), "");
+  }
+});
+
+test("official HTTP question answers uses canonical QuestionUrl, Offset and Limit", async () => {
+  let requested;
+  const client = createOfficialClient({ accessSecret: testSecret, fetchImpl: async (url) => {
+    requested = url;
+    return Response.json(answersPayload());
+  } });
+  const posts = await client.answers(questionUrl, 99, { questionTitle: "标题" });
+  assert.equal(requested.origin + requested.pathname, OFFICIAL_ANSWERS_URL);
+  assert.equal(requested.searchParams.get("QuestionUrl"), questionUrl);
+  assert.equal(requested.searchParams.get("Offset"), "0");
+  assert.equal(requested.searchParams.get("Limit"), "50");
+  posts.forEach((post) => assertSchema(post, false));
+  await assert.rejects(client.answers("https://evil.example/question/123", 1), { reason: "invalid_question_url" });
+});
+
+test("CLI bridge uses argument arrays and process-only env credentials for both abilities", async () => {
+  const calls = [];
+  const client = createOfficialClient({ accessSecret: testSecret, cliPath: "C:/mock/zhihu-cli.exe", transport: "cli",
+    execFileImpl: (file, args, options, callback) => {
+      calls.push({ file, args, options });
+      callback(null, JSON.stringify(args[0] === "search" ? payload() : answersPayload()));
+    },
+  });
+  await client.search("开店 & $(do-not-execute)", 2);
+  await client.answers(questionUrl, 2);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].args.slice(0, 3), ["search", "zhihu", "--query"]);
+  assert.deepEqual(calls[1].args.slice(0, 3), ["question", "answers", "--question-url"]);
+  for (const call of calls) {
+    assert.equal(call.options.shell, false);
+    assert.equal(call.options.env.ZHIHU_ACCESS_SECRET, testSecret);
+    assert.ok(!JSON.stringify(call.args).includes(testSecret));
+    assert.equal(call.options.maxBuffer, 2 * 1024 * 1024);
+  }
+});
+
+test("no .env credentials never spawn CLI even when a keychain may exist", async () => {
+  let called = false;
+  const client = createOfficialClient({ accessSecret: "", transport: "cli", cliPath: "C:/mock/cli.exe", execFileImpl: () => { called = true; } });
+  await assert.rejects(client.search("开店", 2), { reason: "missing_credentials" });
+  const service = createPostsService({ officialClient: client, hasCredentials: false });
+  const result = await service.related("开店", 5, samples[0].contentId);
+  assert.equal(result.posts.length, 5);
+  assert.equal(called, false);
+  result.posts.forEach((post) => assertSchema(post, true));
+});
+
+for (const [reason, error, output] of [
+  ["quota_exhausted", { code: 4 }, { Code: 30002 }],
+  ["rate_or_quota_limited", { code: 4 }, { Code: 30001 }],
+  ["cli_unavailable", { code: "ENOENT" }, null],
+  ["timeout", { killed: true }, null],
+  ["invalid_response", null, "not JSON"],
+]) test(`CLI failure produces safe sample fallback: ${reason}`, async () => {
+  const client = createOfficialClient({ accessSecret: testSecret, transport: "cli", cliPath: "C:/mock/cli.exe",
+    execFileImpl: (_file, _args, _options, callback) => callback(error, typeof output === "string" ? output : JSON.stringify(output)),
+  });
+  const service = createPostsService({ officialClient: client, hasCredentials: true });
+  const result = await service.search("开店", 1);
+  assert.equal(result.meta.mode, "sample");
+  assert.equal(result.meta.fallbackReason, reason);
+  assert.ok(!JSON.stringify(result).includes(testSecret));
+});
+
+test("related uses cached question, excludes both opaque ID and source token and preserves cache", async () => {
+  const known = normalizeOfficialPost(item("opaque-id", { Url: `${questionUrl}/answer/456?utm_source=test` }));
+  let searches = 0;
+  const client = {
+    search: async () => { searches++; return [known]; },
+    answers: async (_url, _limit, context) => normalizeQuestionAnswersResponse(answersPayload([answerItem(), answerItem("789")]), context),
+  };
+  const service = createPostsService({ officialClient: client, hasCredentials: true });
+  await service.search("开店", 1);
+  const result = await service.related("开店", 5, known.contentId);
+  assert.equal(searches, 1);
+  assert.equal(result.posts.length, 1);
+  assert.equal(result.posts[0].contentId, "789");
+  assertSchema(service.getPost("789").post, false);
+  assertSchema(service.getPost(known.contentId).post, false);
+});
+
+test("legacy related title discovers question and article-only related still returns search results", async () => {
+  let answers = 0;
+  const known = normalizeOfficialPost(item("opaque-id", { Url: `${questionUrl}/answer/456` }));
+  const service = createPostsService({ hasCredentials: true, officialClient: {
+    search: async () => [known],
+    answers: async (_url, _limit, context) => { answers++; return normalizeQuestionAnswersResponse(answersPayload(), context); },
+  } });
+  const result = await service.related("开店", 5);
+  assert.equal(answers, 1);
+  assert.equal(result.meta.mode, "official");
+  assert.equal(result.posts[0].contentId, known.contentId);
+  const article = normalizeOfficialPost(item("article", { ContentType: "Article", Url: "https://zhuanlan.zhihu.com/p/1" }));
+  const articles = createPostsService({ hasCredentials: true, officialClient: { search: async () => [article] } });
+  assert.equal((await articles.related("文章", 5)).posts[0].contentId, "article");
+});
+
+test("answer API failure falls back without mixing official and sample data; cooldown avoids repeat quota calls", async () => {
+  let time = 1000;
+  let calls = 0;
+  const service = createPostsService({ hasCredentials: true, now: () => time, officialClient: {
+    search: async () => [normalizeOfficialPost(item("x", { Url: `${questionUrl}/answer/456` }))],
+    answers: async () => { calls++; throw new OfficialSearchError("rate_or_quota_limited"); },
+  } });
+  const first = await service.related("开店", 5);
+  assert.equal(first.meta.mode, "sample");
+  first.posts.forEach((post) => assertSchema(post, true));
+  await service.related("开店", 5);
+  assert.equal(calls, 1);
+  time += 30001;
+  await service.related("开店", 5);
+  assert.equal(calls, 2);
+});
+
+test("existing related HTTP route accepts optional questionUrl without changing envelope", async (t) => {
+  const service = createPostsService({ hasCredentials: true, officialClient: {
+    answers: async (_url, _count, context) => normalizeQuestionAnswersResponse(answersPayload(), context),
+  } });
+  const base = await startServer(t, service);
+  const response = await fetch(`${base}/api/posts/related?q=${encodeURIComponent("开店")}&questionUrl=${encodeURIComponent(questionUrl)}&excludeContentId=456`);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.meta.mode, "official");
+  assert.deepEqual(result.posts, []);
+  assert.equal((await fetch(`${base}/api/posts/related?q=x&questionUrl=https://evil.example/question/123`)).status, 400);
+});
+
+test("numeric opaque search IDs do not collide with unrelated answer tokens", async () => {
+  const unrelated = normalizeOfficialPost(item("unrelated-id", { Url: "https://www.zhihu.com/question/321/answer/456" }));
+  const actual = normalizeOfficialPost(item("456", { Url: `${questionUrl}/answer/999` }));
+  let searched = 0;
+  let requestedUrl;
+  const service = createPostsService({ hasCredentials: true, officialClient: {
+    search: async () => { searched++; return searched === 1 ? [unrelated] : [actual]; },
+    answers: async (url, _count, context) => { requestedUrl = url; return normalizeQuestionAnswersResponse(answersPayload([answerItem("999"), answerItem("888")]), context); },
+  } });
+  await service.search("其他", 1);
+  const result = await service.related("开店", 5, "456");
+  assert.equal(searched, 2);
+  assert.equal(requestedUrl, questionUrl);
+  assert.equal(result.posts.length, 1);
+  assert.equal(result.posts[0].contentId, "888");
+});
+
+test("cold related chooses current ContentID even when another question ranks first", async () => {
+  let requestedUrl;
+  const wrong = normalizeOfficialPost(item("other", { Url: "https://www.zhihu.com/question/321/answer/555" }));
+  const current = normalizeOfficialPost(item("current", { Url: `${questionUrl}/answer/456` }));
+  const service = createPostsService({ hasCredentials: true, officialClient: {
+    search: async () => [wrong, current],
+    answers: async (url, _count, context) => { requestedUrl = url; return normalizeQuestionAnswersResponse(answersPayload(), context); },
+  } });
+  const result = await service.related("开店", 5, "current");
+  assert.equal(requestedUrl, questionUrl);
+  assert.deepEqual(result.posts, []);
+});
+
+test("explicit question URL never reuses a title from another cached question", async () => {
+  const current = normalizeOfficialPost(item("current", { Title: "问题A", Url: `${questionUrl}/answer/456` }));
+  const otherUrl = "https://www.zhihu.com/question/321";
+  const service = createPostsService({ hasCredentials: true, officialClient: {
+    search: async () => [current],
+    answers: async (_url, _count, context) => normalizeQuestionAnswersResponse(answersPayload([
+      { ...answerItem("789"), Url: `${otherUrl}/answer/789` },
+    ]), context),
+  } });
+  await service.search("问题A", 1);
+  const result = await service.related("问题B", 5, "current", otherUrl);
+  assert.notEqual(result.posts[0].title, current.title);
+  assert.equal(result.posts[0].url, `${otherUrl}/answer/789`);
+});
+
+test("auto missing CLI uses official HTTP; auth/quota errors do not cross-transport retry", async () => {
+  let httpCalls = 0;
+  let missing = true;
+  const client = createOfficialClient({ accessSecret: testSecret, transport: "auto", cliPath: "C:/mock/missing.exe",
+    execFileImpl: (_file, _args, _options, callback) => missing
+      ? callback({ code: "ENOENT" }, "") : callback({ code: 4 }, JSON.stringify({ Code: 30001 })),
+    fetchImpl: async () => { httpCalls++; return Response.json(payload()); },
+  });
+  assertSchema((await client.search("开店", 1))[0], false);
+  assert.equal(httpCalls, 1);
+  missing = false;
+  await assert.rejects(client.search("开店", 1), { reason: "rate_or_quota_limited" });
+  assert.equal(httpCalls, 1);
+});
+
 test("configuration keeps established secret naming and validates tunable limits", () => {
   assert.equal(config.port, 3000);
   assert.equal(config.host, "127.0.0.1");
   assert.equal(config.accessSecret, "");
   assert.deepEqual(config.corsOrigins, ["*"]);
   assert.equal(readConfig({ ZHIHU_ACCESS_SECRET: ` ${testSecret} ` }).accessSecret, testSecret);
-  for (const env of [{ PORT: "abc" }, { PORT: "0" }, { ZHIHU_TIMEOUT_MS: "-1" }, { POST_CACHE_MAX_ENTRIES: "0" }]) {
+  for (const env of [{ PORT: "abc" }, { PORT: "0" }, { ZHIHU_TIMEOUT_MS: "-1" }, { POST_CACHE_MAX_ENTRIES: "0" },
+    { ZHIHU_TRANSPORT: "unknown" }, { ZHIHU_CLI_PATH: "relative.exe" }]) {
     assert.throws(() => readConfig(env));
   }
 });

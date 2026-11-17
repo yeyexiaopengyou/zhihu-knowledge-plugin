@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ROOT_DIR } from "./config.js";
-import { normalizeSamplePost } from "./normalizer.js";
+import { normalizeSamplePost, questionUrlFromSource, sourceKey } from "./normalizer.js";
 import { OfficialSearchError } from "./official-client.js";
 
 export function loadSamplePosts(filePath = path.join(ROOT_DIR, "data", "sample-posts.json")) {
@@ -36,6 +36,8 @@ export function createPostsService({
   const cache = new Map();
   let mode = hasCredentials ? "official" : "sample";
   let fallbackReason = hasCredentials ? null : "missing_credentials";
+  let limitedUntil = 0;
+  let limitedReason = null;
 
   function pruneCache() {
     const time = now();
@@ -53,20 +55,28 @@ export function createPostsService({
     }
   }
 
-  async function search(query, limit, excludeContentId = "") {
+  async function execute(query, limit, excludeContentId, producer) {
+    pruneCache();
+    const excluded = cache.get(excludeContentId)?.post;
+    // Search IDs are opaque even when numeric; never infer an answer token.
+    const excludedKey = excluded && !excluded.isSample ? sourceKey(excluded.url) : "";
     let posts;
     let requestMode;
     let requestReason;
     if (hasCredentials) {
       try {
-        // Fetch one additional candidate before excluding the current source.
-        posts = await officialClient.search(query, Math.min(10, limit + (excludeContentId ? 1 : 0)));
+        if (now() < limitedUntil) throw new OfficialSearchError(limitedReason);
+        posts = await producer();
         requestMode = "official";
         requestReason = null;
       } catch (error) {
         posts = filterSamplePosts(samples, query);
         requestMode = "sample";
         requestReason = error instanceof OfficialSearchError ? error.reason : "official_unavailable";
+        if (["quota_exhausted", "rate_or_quota_limited"].includes(requestReason) && now() >= limitedUntil) {
+          limitedUntil = now() + 30000; // Stop repeated upstream calls after a quota/rate error.
+          limitedReason = requestReason;
+        }
       }
     } else {
       posts = filterSamplePosts(samples, query);
@@ -75,7 +85,11 @@ export function createPostsService({
     }
     mode = requestMode;
     fallbackReason = requestReason;
-    const result = posts.filter((post) => post.contentId !== excludeContentId).slice(0, limit);
+    const unique = [...new Map(posts.map((post) => [sourceKey(post.url) || post.contentId, post])).values()];
+    // Sample URLs intentionally all point to the Zhihu home page, so use their IDs.
+    const candidates = requestMode === "sample" ? posts : unique;
+    const result = candidates.filter((post) => post.contentId !== excludeContentId &&
+      (!excludedKey || sourceKey(post.url) !== excludedKey)).slice(0, limit);
     // Prioritize returned entries so extra/excluded candidates cannot evict them.
     const returnedIds = new Set(result.map((post) => post.contentId));
     remember([...posts.filter((post) => !returnedIds.has(post.contentId)), ...result]);
@@ -83,6 +97,38 @@ export function createPostsService({
       posts: structuredClone(result),
       meta: { mode: requestMode, query, limit, returned: result.length, fallbackReason: requestReason },
     };
+  }
+
+  async function search(query, limit, excludeContentId = "") {
+    return execute(query, limit, excludeContentId, () =>
+      officialClient.search(query, Math.min(10, limit + (excludeContentId ? 1 : 0))));
+  }
+
+  async function related(query, limit, excludeContentId = "", explicitQuestionUrl = "") {
+    pruneCache();
+    const known = [...cache.values()].map((entry) => entry.post).filter((post) => !post.isSample);
+    const current = cache.get(excludeContentId)?.post ||
+      (!excludeContentId ? known.find((post) => post.title === query) : null);
+    const suppliedUrl = explicitQuestionUrl || questionUrlFromSource(query);
+    const contextualUrl = questionUrlFromSource(suppliedUrl || current?.url || "");
+    return execute(query, limit, excludeContentId, async () => {
+      // A known source avoids a second search; title-only callers remain compatible.
+      const discovered = contextualUrl ? [] : await officialClient.search(query, Math.min(10, limit + 1));
+      const discoveredCurrent = discovered.find((post) => post.contentId === excludeContentId);
+      const source = contextualUrl
+        ? (questionUrlFromSource(current?.url || "") === contextualUrl ? current : null)
+        : (discoveredCurrent || discovered.find((post) => questionUrlFromSource(post.url)));
+      const questionUrl = contextualUrl || questionUrlFromSource(source?.url || "");
+      if (!questionUrl) return discovered; // Article-only results have no question to expand.
+      const context = {
+        questionTitle: source?.title || (suppliedUrl ? "" : query),
+        knownPosts: [...known, ...discovered],
+      };
+      const answers = await officialClient.answers(questionUrl, limit + (excludeContentId ? 1 : 0), context);
+      // Cache real discovery sources as well, so their opaque ContentIDs stay resolvable.
+      remember(discovered);
+      return answers;
+    });
   }
 
   function getPost(contentId) {
@@ -97,5 +143,5 @@ export function createPostsService({
     return { status: "ok", mode, fallbackReason };
   }
 
-  return { search, getPost, health };
+  return { search, related, getPost, health };
 }

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { loadBackendEnv, readConfig } from "./config.js";
 import { createOfficialClient } from "./official-client.js";
 import { createPostsService } from "./posts-service.js";
+import { questionUrlFromSource } from "./normalizer.js";
 
 class RequestError extends Error {}
 
@@ -90,7 +91,13 @@ export function createApiServer({ config = readConfig(), service } = {}) {
         const { query, limit } = searchParameters(url.searchParams, related ? 5 : 10);
         const exclude = related ? singleParameter(url.searchParams, "excludeContentId") : null;
         if (exclude !== null) validateId(exclude);
-        json(res, 200, await postsService.search(query, limit, exclude || ""));
+        const questionUrl = related ? singleParameter(url.searchParams, "questionUrl") : null;
+        if (questionUrl !== null && !questionUrlFromSource(questionUrl)) {
+          throw new RequestError("questionUrl must be a valid Zhihu question URL");
+        }
+        json(res, 200, related
+          ? await postsService.related(query, limit, exclude || "", questionUrl || "")
+          : await postsService.search(query, limit));
       } else if (route.startsWith("/api/posts/") && !route.slice(11).includes("/")) {
         let id;
         try { id = decodeURIComponent(route.slice(11)); }

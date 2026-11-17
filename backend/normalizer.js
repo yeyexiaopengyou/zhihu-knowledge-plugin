@@ -106,6 +106,63 @@ export function normalizeOfficialPost(item) {
   }, false);
 }
 
+// Compare actual source URLs, not opaque search ContentID values (which can be
+// different from answer tokens). Strip tracking only for comparison, never output.
+export function sourceKey(value) {
+  try {
+    const url = new URL(value);
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return "";
+    const answer = url.hostname === "www.zhihu.com" || url.hostname === "zhihu.com"
+      ? url.pathname.match(/\/(?:question\/\d+\/)?answer\/(\d+)\/?$/) : null;
+    if (answer) return `answer:${answer[1]}`;
+    return `${url.hostname}${url.pathname.replace(/\/$/, "")}`;
+  } catch { return ""; }
+}
+
+export function questionUrlFromSource(value) {
+  try {
+    const url = new URL(value);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port ||
+        !["www.zhihu.com", "zhihu.com"].includes(url.hostname)) return "";
+    const match = url.pathname.match(/^\/question\/(\d+)(?:\/answer\/\d+)?\/?$/);
+    return match ? `https://www.zhihu.com/question/${match[1]}` : "";
+  } catch { return ""; }
+}
+
+export function normalizeQuestionAnswer(item, { questionTitle = "", knownPosts = [] } = {}) {
+  if (!item || typeof item !== "object" || Array.isArray(item)) throw new TypeError("Invalid answer item");
+  const token = contentId(item.ContentToken);
+  const url = safeUrl(item.Url);
+  if (!token || text(item.ContentType).toLowerCase() !== "answer" || !plainText(item.Summary) || !url) {
+    throw new TypeError("Invalid answer identity or summary");
+  }
+  const key = sourceKey(url);
+  const known = knownPosts.find((post) => !post.isSample && sourceKey(post.url) === key);
+  return packagePost({
+    contentId: known?.contentId || token,
+    contentType: "answer",
+    title: known?.title || questionTitle,
+    headline: known?.headline || "",
+    summary: item.Summary,
+    url: known?.url || url,
+    authorName: known?.authorName || "",
+    authorAvatar: known?.authorAvatar || "",
+    voteUpCount: known?.voteUpCount || 0,
+    commentCount: known?.commentCount || 0,
+    createTime: known?.createTime || "",
+    editTime: known?.editTime || "",
+    tags: [],
+  }, false);
+}
+
+export function normalizeQuestionAnswersResponse(payload, context) {
+  if (!payload || payload.Code !== 0 || !Array.isArray(payload.Data?.Items)) {
+    throw new TypeError("Invalid question answers response");
+  }
+  const posts = payload.Data.Items.map((item) => normalizeQuestionAnswer(item, context));
+  return [...new Map(posts.map((post) => [sourceKey(post.url), post])).values()];
+}
+
 export function normalizeOfficialResponse(payload) {
   if (!payload || payload.Code !== 0 || !Array.isArray(payload.Data?.Items)) {
     throw new TypeError("Invalid official search response");

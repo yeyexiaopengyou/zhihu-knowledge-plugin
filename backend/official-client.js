@@ -1,14 +1,26 @@
-import { normalizeOfficialResponse } from "./normalizer.js";
+import { execFile } from "node:child_process";
+import {
+  normalizeOfficialResponse, normalizeQuestionAnswersResponse, questionUrlFromSource,
+} from "./normalizer.js";
 
-// Fixed official endpoint; frontend query parameters cannot redirect credentials.
 export const OFFICIAL_SEARCH_URL = "https://developer.zhihu.com/api/v1/content/zhihu_search";
+export const OFFICIAL_ANSWERS_URL = "https://developer.zhihu.com/api/v1/content/question_answers";
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 export class OfficialSearchError extends Error {
-  constructor(reason) {
-    super(reason);
-    this.reason = reason;
-  }
+  constructor(reason) { super(reason); this.reason = reason; }
+}
+
+function responseError(payload) {
+  if (payload?.Code === 30002) return "quota_exhausted";
+  // The question discovery API also uses 30001 for exhausted daily quota.
+  if (payload?.Code === 30001) return "rate_or_quota_limited";
+  const code = payload?.error?.code;
+  if (code === "AUTH_REQUIRED") return "missing_credentials";
+  if (["AUTH_INVALID", "ENV_SHADOWS_KEYCHAIN"].includes(code)) return "auth_error";
+  if (code === "TIMEOUT") return "timeout";
+  if (code === "NETWORK_ERROR") return "network_error";
+  return "api_error";
 }
 
 async function readJson(response) {
@@ -32,48 +44,108 @@ async function readJson(response) {
       chunks.push(Buffer.from(value));
     }
     return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  } finally {
-    reader.releaseLock();
-  }
+  } finally { reader.releaseLock(); }
 }
 
-export function createOfficialClient({ accessSecret, timeoutMs = 5000, fetchImpl = globalThis.fetch }) {
+// No shell, no key in process arguments, and no reliance on a teammate's keychain.
+// The server requires .env/explicit process credentials BEFORE any CLI execution.
+export function createOfficialClient({
+  accessSecret, timeoutMs = 5000, fetchImpl = globalThis.fetch,
+  cliPath = "", transport = "auto", execFileImpl = execFile,
+}) {
+  const useCli = transport === "cli" || (transport === "auto" && Boolean(cliPath));
+
+  async function cliRequest(args) {
+    if (!cliPath) throw new OfficialSearchError("cli_unavailable");
+    return new Promise((resolve, reject) => {
+      execFileImpl(cliPath, [...args, "--timeout", `${timeoutMs}ms`], {
+        windowsHide: true,
+        shell: false,
+        timeout: timeoutMs + 1000,
+        maxBuffer: MAX_RESPONSE_BYTES,
+        encoding: "utf8",
+        env: { ...process.env, ZHIHU_ACCESS_SECRET: accessSecret },
+      }, (error, stdout) => {
+        // Never log stdout/stderr or Error objects: only sanitized reason codes.
+        if (error?.code === "ENOENT" || error?.code === "EACCES") {
+          reject(new OfficialSearchError("cli_unavailable")); return;
+        }
+        if (error?.killed || error?.signal || error?.code === "ETIMEDOUT") {
+          reject(new OfficialSearchError("timeout")); return;
+        }
+        if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+          reject(new OfficialSearchError("invalid_response")); return;
+        }
+        let payload;
+        try { payload = JSON.parse(stdout); }
+        catch { reject(new OfficialSearchError("invalid_response")); return; }
+        if (error || payload?.Code !== 0) {
+          reject(new OfficialSearchError(responseError(payload))); return;
+        }
+        resolve(payload);
+      });
+    });
+  }
+
+  async function httpRequest(endpoint, params) {
+    const url = new URL(endpoint);
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+    const signal = AbortSignal.timeout(timeoutMs);
+    try {
+      const response = await fetchImpl(url, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${accessSecret}`,
+          "X-Request-Timestamp": String(Math.floor(Date.now() / 1000)),
+          "Content-Type": "application/json",
+        },
+        signal,
+        redirect: "error",
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new OfficialSearchError(response.status === 429 ? "rate_or_quota_limited" : "http_error");
+      }
+      const payload = await readJson(response);
+      if (payload?.Code !== 0) throw new OfficialSearchError(responseError(payload));
+      return payload;
+    } catch (error) {
+      if (signal.aborted) throw new OfficialSearchError("timeout");
+      if (error instanceof OfficialSearchError) throw error;
+      if (error instanceof SyntaxError) throw new OfficialSearchError("invalid_response");
+      throw new OfficialSearchError("network_error");
+    }
+  }
+
+  async function request(endpoint, params, args, normalize) {
+    if (!accessSecret) throw new OfficialSearchError("missing_credentials");
+    let payload;
+    if (useCli) {
+      try { payload = await cliRequest(args); }
+      catch (error) {
+        // Only a missing/unusable executable allows auto transport fallback.
+        // Never retry an auth, quota or upstream error through another transport.
+        if (transport !== "auto" || error.reason !== "cli_unavailable") throw error;
+        payload = await httpRequest(endpoint, params);
+      }
+    } else payload = await httpRequest(endpoint, params);
+    try { return normalize(payload); }
+    catch { throw new OfficialSearchError("invalid_response"); }
+  }
+
   return {
     async search(query, limit) {
-      if (!accessSecret) throw new OfficialSearchError("missing_credentials");
-      const url = new URL(OFFICIAL_SEARCH_URL);
-      url.searchParams.set("Query", query);
-      url.searchParams.set("Count", String(Math.min(10, Math.max(1, limit))));
-      const signal = AbortSignal.timeout(timeoutMs);
-      try {
-        const response = await fetchImpl(url, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${accessSecret}`,
-            "X-Request-Timestamp": String(Math.floor(Date.now() / 1000)),
-            "Content-Type": "application/json",
-          },
-          signal,
-          redirect: "error", // Never follow a redirect with credentials.
-        });
-        if (!response.ok) {
-          await response.body?.cancel();
-          throw new OfficialSearchError("http_error");
-        }
-        const payload = await readJson(response);
-        if (payload?.Code !== 0) throw new OfficialSearchError("api_error");
-        try {
-          return normalizeOfficialResponse(payload);
-        } catch {
-          throw new OfficialSearchError("invalid_response");
-        }
-      } catch (error) {
-        // Never return/log upstream bodies, headers or credential-bearing errors.
-        if (signal.aborted) throw new OfficialSearchError("timeout");
-        if (error instanceof OfficialSearchError) throw error;
-        if (error instanceof SyntaxError) throw new OfficialSearchError("invalid_response");
-        throw new OfficialSearchError("network_error");
-      }
+      const count = Math.min(10, Math.max(1, limit));
+      return request(OFFICIAL_SEARCH_URL, { Query: query, Count: count },
+        ["search", "zhihu", "--query", query, "--count", String(count)], normalizeOfficialResponse);
+    },
+    async answers(questionUrl, limit, context = {}) {
+      const canonicalUrl = questionUrlFromSource(questionUrl);
+      if (!canonicalUrl) throw new OfficialSearchError("invalid_question_url");
+      const count = Math.min(50, Math.max(1, limit));
+      return request(OFFICIAL_ANSWERS_URL, { QuestionUrl: canonicalUrl, Offset: 0, Limit: count },
+        ["question", "answers", "--question-url", canonicalUrl, "--offset", "0", "--limit", String(count)],
+        (payload) => normalizeQuestionAnswersResponse(payload, context));
     },
   };
 }

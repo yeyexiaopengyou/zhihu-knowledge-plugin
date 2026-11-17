@@ -25,7 +25,15 @@ function integer(env, name, defaultValue, minimum, maximum) {
 }
 
 export function readConfig(env = process.env) {
+  const transport = env.ZHIHU_TRANSPORT?.trim() || "auto";
+  if (!["auto", "cli", "http"].includes(transport)) throw new Error("Invalid ZHIHU_TRANSPORT configuration");
+  const defaultCli = process.platform === "win32" && env.LOCALAPPDATA
+    ? path.join(env.LOCALAPPDATA, "ZhihuCLI", "current", "zhihu-cli.exe") : "";
+  const cliPath = env.ZHIHU_CLI_PATH?.trim() || (defaultCli && existsSync(defaultCli) ? defaultCli : "");
+  if (cliPath && !path.isAbsolute(cliPath)) throw new Error("ZHIHU_CLI_PATH must be an absolute path");
   return {
+    transport,
+    cliPath,
     accessSecret: env.ZHIHU_ACCESS_SECRET?.trim() || "",
     host: env.HOST?.trim() || "127.0.0.1",
     port: integer(env, "PORT", 3000, 1, 65535),
