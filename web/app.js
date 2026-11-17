@@ -1,10 +1,16 @@
 const THEME_KEY = "zhihu-knowledge-display-mode";
+const PROGRESS_KEY = "zhihu-knowledge-arcade-progress";
+const HUD_LEVEL_CAP = 30;
 const VIEW_MS = 420;
 const ARCADE_READ_MS = 520;
 const ARCADE_READ_RECENT_MS = 8000;
 const GATEWAY_ORIGIN = "http://127.0.0.1:3000";
 const GATEWAY_TIMEOUT_MS = 8000;
 const SAMPLE_NOTE = "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。";
+const QUERY_STOP_WORDS = new Set(["的", "了", "吗", "呢", "是", "在", "有", "和", "与", "或", "啊", "吧", "么", "呀", "嘛"]);
+const SNIPPET_MIN = 80;
+const SNIPPET_MAX = 110;
+const POINT_MAX_LEN = 28;
 const GENERAL_TAGS = ["事实与进展", "原因分析", "方法建议", "不同看法"];
 const TAG_HINTS = [
   { tag: "事实与进展", keys: ["进展", "通报", "恢复通车", "目前已", "最新消息"] },
@@ -872,11 +878,14 @@ const state = {
   note: SAMPLE_NOTE,
   posts: [],
   contrasts: [],
+  contrastDim: "",
   topics: [],
   topicId: "",
   topicKind: "",
   filterPlan: null,
   dataMode: "sample",
+  loadedQuery: "",
+  searching: false,
   activePostId: "",
   selectedTags: new Set(),
   sort: "mixed",
@@ -927,6 +936,7 @@ let viewTimer = 0;
 let flashTimer = 0;
 let slotFlashTimer = 0;
 let searchSeq = 0;
+let searchJob = Promise.resolve();
 let workbenchSeq = 0;
 let arcadeReadTimer = 0;
 let arcadeReadPending = false;
@@ -967,6 +977,187 @@ function escapeHtml(value) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function compactText(value) {
+  return String(value || "").replace(/\s+/g, " ").trim();
+}
+
+function queryKeywords(query) {
+  const parts = String(query || "")
+    .split(/[\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》\/\\|]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const seen = new Set();
+  const keys = [];
+  const add = (word) => {
+    const token = String(word || "").trim();
+    if (!token || token.length < 2 || QUERY_STOP_WORDS.has(token)) return;
+    const id = token.toLocaleLowerCase();
+    if (seen.has(id)) return;
+    seen.add(id);
+    keys.push(token);
+  };
+  parts.forEach((part) => {
+    add(part);
+    if (/^[\u4e00-\u9fff]+$/.test(part) && part.length >= 4) {
+      for (let i = 0; i + 2 <= part.length; i += 2) add(part.slice(i, i + 2));
+      if (part.length % 2 === 1) add(part.slice(-2));
+    }
+  });
+  return keys;
+}
+
+function countKeywordHits(text, keywords) {
+  const hay = String(text || "").toLocaleLowerCase();
+  let score = 0;
+  (keywords || []).forEach((word) => {
+    const needle = String(word || "").toLocaleLowerCase();
+    if (needle && hay.includes(needle)) score += 1;
+  });
+  return score;
+}
+
+function splitSentences(text) {
+  const raw = compactText(text);
+  if (!raw) return [];
+  const out = [];
+  let buf = "";
+  for (const ch of raw) {
+    buf += ch;
+    if ("。！？!?；;".includes(ch)) {
+      const piece = buf.trim();
+      if (piece) out.push(piece);
+      buf = "";
+    }
+  }
+  if (buf.trim()) out.push(buf.trim());
+  return out;
+}
+
+function clipWithEllipsis(text, maxLen) {
+  const raw = compactText(text);
+  if (raw.length <= maxLen) return raw;
+  return `${raw.slice(0, Math.max(1, maxLen - 1)).replace(/[。！？!?；;,.，、\s]+$/, "")}…`;
+}
+
+function pickSnippet(text, keywords) {
+  const raw = compactText(text);
+  if (!raw) return "";
+  if (raw.length <= SNIPPET_MAX) return raw;
+  let bestStart = 0;
+  let bestScore = -1;
+  for (let start = 0; start < raw.length; start += 3) {
+    const slice = raw.slice(start, Math.min(raw.length, start + SNIPPET_MAX));
+    if (slice.length < Math.min(SNIPPET_MIN, raw.length)) break;
+    const score = countKeywordHits(slice, keywords) + (start === 0 ? 0.05 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestStart = start;
+    }
+    if (start + SNIPPET_MAX >= raw.length) break;
+  }
+  if (bestScore < 1) {
+    const lead = splitSentences(raw).slice(0, 2).join("");
+    return clipWithEllipsis(lead || raw, SNIPPET_MAX);
+  }
+  let start = bestStart;
+  const pause = raw.lastIndexOf("。", start);
+  if (pause >= 0 && start - pause < 22) start = pause + 1;
+  const end = Math.min(raw.length, start + SNIPPET_MAX);
+  let snippet = raw.slice(start, end).trim();
+  if (start > 0) snippet = `…${snippet}`;
+  if (end < raw.length) snippet = `${snippet.replace(/[。！？!?；;,.，、\s]+$/, "")}…`;
+  return snippet;
+}
+
+function pickPoints(text, keywords) {
+  const raw = compactText(text);
+  if (raw.length < 40) return [];
+  const sentences = splitSentences(raw);
+  if (!sentences.length) return [];
+  const shorten = (sentence) => {
+    const t = compactText(sentence);
+    if (t.length <= POINT_MAX_LEN) return t;
+    return `${t.slice(0, POINT_MAX_LEN - 1)}…`;
+  };
+  const ranked = sentences.map((sentence, index) => ({
+    index,
+    text: shorten(sentence),
+    score: countKeywordHits(sentence, keywords),
+  }));
+  const preferred = ranked.filter((item) => item.score > 0);
+  const pool = preferred.length ? preferred : ranked.slice(0, 3);
+  pool.sort((a, b) => a.index - b.index);
+  const out = [];
+  const seen = new Set();
+  pool.forEach((item) => {
+    if (out.length >= 3 || !item.text || seen.has(item.text)) return;
+    seen.add(item.text);
+    out.push(item.text);
+  });
+  return out;
+}
+
+function extractHighlights(query, post) {
+  const keywords = queryKeywords(query);
+  const headline = compactText(post && post.headline);
+  const summary = compactText(post && post.summary);
+  const body = summary.length >= 24 ? summary : compactText(`${headline} ${summary}`);
+  return {
+    keywords,
+    snippet: pickSnippet(body, keywords),
+    points: pickPoints(body, keywords),
+  };
+}
+
+function setHighlighted(el, text, keywords) {
+  const raw = String(text ?? "");
+  if (!el) return;
+  if (!raw) {
+    el.textContent = "";
+    return;
+  }
+  const keys = [...new Set((keywords || []).map((word) => String(word || "").trim()).filter(Boolean))].sort(
+    (a, b) => b.length - a.length,
+  );
+  if (!keys.length) {
+    el.textContent = raw;
+    return;
+  }
+  const escaped = escapeHtml(raw);
+  const pattern = keys.map((word) => escapeRegExp(escapeHtml(word))).filter(Boolean).join("|");
+  if (!pattern) {
+    el.textContent = raw;
+    return;
+  }
+  el.innerHTML = escaped.replace(new RegExp(`(${pattern})`, "gi"), '<mark class="kw">$1</mark>');
+}
+
+function setEntrySearching(on) {
+  state.searching = !!on;
+  const follow = $("entry-follow");
+  const hits = $("entry-hits");
+  const submit = $("search-submit");
+  if (on && follow) setText(follow, "搜索中…");
+  if (hits) hits.classList.toggle("is-searching", !!on);
+  if (submit) submit.disabled = !!on;
+}
+
+function renderEntryFollow() {
+  const el = $("entry-follow");
+  if (!el) return;
+  if (state.searching) {
+    setText(el, "搜索中…");
+    return;
+  }
+  const n = (state.posts || []).length;
+  if (state.dataMode === "official") setText(el, `${n} 个结果 · 经本地中转站检索`);
+  else setText(el, `${n} 个示意回答 · 未请求到官方结果`);
 }
 
 async function gatewayGet(pathAndQuery) {
@@ -1029,24 +1220,215 @@ function topicKindFromQuery(query) {
   return "";
 }
 
-function buildContrastsFromPosts(posts) {
-  const list = Array.isArray(posts) ? posts : [];
-  if (!list.length) return [];
-  if (list.length === 1) {
-    return [{ id: "side-a", label: "一侧说法", sourceIds: [list[0].contentId] }];
-  }
-  const mid = Math.ceil(list.length / 2);
-  return [
-    { id: "side-a", label: "一侧说法", sourceIds: list.slice(0, mid).map((post) => post.contentId) },
-    { id: "side-b", label: "另一侧说法", sourceIds: list.slice(mid).map((post) => post.contentId) },
-  ];
+function postPlainText(post) {
+  return compactText(`${post && post.title ? post.title : ""} ${post && post.headline ? post.headline : ""} ${post && post.summary ? post.summary : ""}`);
 }
 
-function contrastsForPosts(posts, topic) {
+function collectCues(text, cues) {
+  const hay = String(text || "");
+  const hits = [];
+  const sorted = [...(cues || [])].sort((a, b) => String(b).length - String(a).length);
+  let rest = hay;
+  sorted.forEach((cue) => {
+    const word = String(cue || "");
+    if (word && rest.includes(word)) {
+      hits.push(word);
+      rest = rest.split(word).join(" ");
+    }
+  });
+  return hits;
+}
+
+function uniqueJoin(words, max) {
+  return [...new Set((words || []).filter(Boolean))].slice(0, max || 3).join("、");
+}
+
+function dateRangeLabel(posts) {
+  const times = (posts || []).map((post) => postTime(post)).filter(Boolean).sort((a, b) => a - b);
+  if (!times.length) return "";
+  const a = formatDate(new Date(times[0]).toISOString());
+  const b = formatDate(new Date(times[times.length - 1]).toISOString());
+  if (a && b && a !== b) return `${a} 至 ${b}`;
+  return a || b;
+}
+
+function yearSpan(posts) {
+  const years = [...new Set((posts || []).map((post) => {
+    const t = postTime(post);
+    return t ? new Date(t).getFullYear() : null;
+  }).filter(Boolean))].sort((a, b) => a - b);
+  if (!years.length) return "";
+  if (years[0] === years[years.length - 1]) return `${years[0]} 年`;
+  return `${years[0]}–${years[years.length - 1]} 年`;
+}
+
+function makeContrastDim(id, label, reason, left, right) {
+  if (!left || !right || !(left.sourceIds || []).length || !(right.sourceIds || []).length) return null;
+  return { id, label, reason, sides: [left, right] };
+}
+
+const STANCE_POS = ["值得一去", "强烈推荐", "推荐", "值得", "好吃", "喜欢", "可以去", "支持", "赞同", "好评", "顺利", "没问题", "很棒", "不错", "安利", "必吃", "满意", "恢复"];
+const STANCE_NEG = ["不推荐", "不值得", "避坑", "踩坑", "失望", "难吃", "反对", "不该", "风险", "亏损", "不行", "难预约", "后悔", "踩雷", "排队太久"];
+const LIVED_CUES = ["亲身", "探店", "去过", "吃过", "排队", "到店", "我去了", "我去", "点了", "店里", "打卡"];
+const PROMO_CUES = ["安利", "推荐清单", "种草", "合集", "盘点", "听说", "官方", "收藏夹"];
+
+function stanceLabels(kind) {
+  if (kind === "food") return ["更推荐", "更谨慎"];
+  if (kind === "news") return ["较乐观", "较谨慎"];
+  if (kind === "advice") return ["更支持", "更谨慎"];
+  return ["一种看法", "另一种看法"];
+}
+
+function buildTimeContrast(posts) {
+  const dated = (posts || []).filter((post) => postTime(post));
+  if (dated.length < 2) return null;
+  const sorted = dated.slice().sort((a, b) => postTime(a) - postTime(b));
+  const span = postTime(sorted[sorted.length - 1]) - postTime(sorted[0]);
+  if (span < 7 * 86400000) return null;
+  const midTime = postTime(sorted[Math.floor((sorted.length - 1) / 2)]);
+  let left = sorted.filter((post) => postTime(post) <= midTime);
+  let right = sorted.filter((post) => postTime(post) > midTime);
+  if (!left.length || !right.length) {
+    const mid = Math.ceil(sorted.length / 2);
+    left = sorted.slice(0, mid);
+    right = sorted.slice(mid);
+  }
+  if (!left.length || !right.length) return null;
+  if (postTime(left[left.length - 1]) === postTime(right[0])) return null;
+  const ly = yearSpan(left) || "较早";
+  const ry = yearSpan(right) || "较新";
+  return makeContrastDim("time", "新旧对照", `这两侧按发布时间对照。左侧多是${ly}的说法，右侧多是${ry}的说法。`, {
+    id: "time-old",
+    label: "较早的说法",
+    sourceIds: left.map((post) => post.contentId),
+    cue: dateRangeLabel(left),
+  }, {
+    id: "time-new",
+    label: "较新的说法",
+    sourceIds: right.map((post) => post.contentId),
+    cue: dateRangeLabel(right),
+  });
+}
+
+function buildStanceContrast(posts, kind) {
+  const leftHits = [];
+  const rightHits = [];
+  const leftIds = [];
+  const rightIds = [];
+  (posts || []).forEach((post) => {
+    const text = postPlainText(post);
+    const neg = collectCues(text, STANCE_NEG);
+    let rest = text;
+    neg.forEach((cue) => {
+      rest = rest.split(cue).join(" ");
+    });
+    const pos = collectCues(rest, STANCE_POS);
+    if (pos.length === neg.length) return;
+    if (pos.length > neg.length) {
+      leftIds.push(post.contentId);
+      leftHits.push(...pos);
+    } else {
+      rightIds.push(post.contentId);
+      rightHits.push(...neg);
+    }
+  });
+  if (!leftIds.length || !rightIds.length) return null;
+  const [leftLabel, rightLabel] = stanceLabels(kind);
+  const leftCue = uniqueJoin(leftHits);
+  const rightCue = uniqueJoin(rightHits);
+  const reason = leftCue && rightCue
+    ? `这两侧的倾向不同。左侧较多提到「${leftCue}」，右侧较多提到「${rightCue}」。`
+    : "这两侧从标题和摘要里看出了不同倾向。";
+  return makeContrastDim("stance", "不同看法", reason, {
+    id: "stance-pos",
+    label: leftLabel,
+    sourceIds: leftIds,
+    cue: leftCue ? `提到：${leftCue}` : "",
+  }, {
+    id: "stance-neg",
+    label: rightLabel,
+    sourceIds: rightIds,
+    cue: rightCue ? `提到：${rightCue}` : "",
+  });
+}
+
+function buildExperienceContrast(posts) {
+  const livedIds = [];
+  const promoIds = [];
+  const livedHits = [];
+  const promoHits = [];
+  (posts || []).forEach((post) => {
+    const text = postPlainText(post);
+    const lived = collectCues(text, LIVED_CUES);
+    const promo = collectCues(text, PROMO_CUES);
+    const livedScore = lived.length + (Number(post.experienceWeight) > 0 ? 1 : 0);
+    if (livedScore && livedScore > promo.length) {
+      livedIds.push(post.contentId);
+      livedHits.push(...lived);
+    } else if (promo.length > livedScore) {
+      promoIds.push(post.contentId);
+      promoHits.push(...promo);
+    }
+  });
+  if (!livedIds.length || !promoIds.length) return null;
+  const a = uniqueJoin(livedHits);
+  const b = uniqueJoin(promoHits);
+  const reason = a && b
+    ? `这两侧的叙述方式不同。左侧更像亲身经历（提到「${a}」），右侧更像安利或盘点（提到「${b}」）。`
+    : "这两侧分别更像亲身经历和安利盘点。";
+  return makeContrastDim("experience", "经历对照", reason, {
+    id: "exp-lived",
+    label: "更像亲身经历",
+    sourceIds: livedIds,
+    cue: a ? `提到：${a}` : "",
+  }, {
+    id: "exp-promo",
+    label: "更像安利盘点",
+    sourceIds: promoIds,
+    cue: b ? `提到：${b}` : "",
+  });
+}
+
+function buildPlannedContrast(posts) {
+  if (state.dataMode === "official") return null;
+  const topic = (state.topics || []).find((item) => item.id === state.topicId);
   const ids = new Set((posts || []).map((post) => post.contentId));
-  const planned = topic && Array.isArray(topic.contrasts) ? topic.contrasts : [];
-  const usable = planned.filter((side) => (side.sourceIds || []).some((id) => ids.has(id)));
-  return usable.length ? usable : buildContrastsFromPosts(posts);
+  const planned = ((topic && topic.contrasts) || [])
+    .map((side) => ({
+      id: side.id,
+      label: side.label,
+      sourceIds: (side.sourceIds || []).filter((id) => ids.has(id)),
+    }))
+    .filter((side) => side.sourceIds.length);
+  if (planned.length < 2) return null;
+  const left = planned[0];
+  const right = planned[1];
+  return makeContrastDim("planned", "题目对照", "这是这条示意问题预先整理的对照，两侧有明确不同的主张。", {
+    id: left.id || "planned-a",
+    label: left.label || "一侧说法",
+    sourceIds: left.sourceIds,
+    cue: left.label || "",
+  }, {
+    id: right.id || "planned-b",
+    label: right.label || "另一侧说法",
+    sourceIds: right.sourceIds,
+    cue: right.label || "",
+  });
+}
+
+function availableContrastDims(posts) {
+  const list = (posts || []).filter(Boolean);
+  const kind = state.topicKind || topicKindFromQuery(state.query);
+  return [buildTimeContrast(list), buildStanceContrast(list, kind), buildExperienceContrast(list), buildPlannedContrast(list)].filter(Boolean);
+}
+
+function selectedContrastDim(dims) {
+  const found = (dims || []).find((dim) => dim.id === state.contrastDim);
+  if (found) return found;
+  const prefer = ["time", "stance", "experience", "planned"];
+  const pick = prefer.map((id) => (dims || []).find((dim) => dim.id === id)).find(Boolean) || (dims || [])[0] || null;
+  state.contrastDim = pick ? pick.id : "";
+  return pick;
 }
 
 function applySearchPayload(query, json, queryChanged) {
@@ -1060,10 +1442,12 @@ function applySearchPayload(query, json, queryChanged) {
     return;
   }
   state.query = query;
+  state.loadedQuery = query;
   state.posts = posts;
   if (queryChanged) {
     state.selectedTags.clear();
     state.preferLived = false;
+    state.contrastDim = "";
   }
   if (official) {
     state.dataMode = "official";
@@ -1071,7 +1455,7 @@ function applySearchPayload(query, json, queryChanged) {
     state.topicId = "";
     state.topicKind = topicKindFromQuery(query);
     state.filterPlan = null;
-    state.contrasts = buildContrastsFromPosts(posts);
+    state.contrasts = [];
     return;
   }
   const topic = matchTopicByQuery(query);
@@ -1080,16 +1464,18 @@ function applySearchPayload(query, json, queryChanged) {
   state.topicId = topic ? topic.id : "";
   state.topicKind = (topic && topic.kind) || topicKindFromQuery(query);
   state.filterPlan = topic ? topic.filterPlan || null : null;
-  state.contrasts = contrastsForPosts(posts, topic);
+  state.contrasts = (topic && Array.isArray(topic.contrasts)) ? topic.contrasts : [];
 }
 
 function applyLocalFallback(query, queryChanged) {
   const topic = matchTopicByQuery(query) || (state.topics || [])[0] || null;
   state.dataMode = "sample";
   state.query = query;
+  state.loadedQuery = query;
   if (queryChanged) {
     state.selectedTags.clear();
     state.preferLived = false;
+    state.contrastDim = "";
   }
   if (!topic) {
     state.note = SAMPLE_NOTE;
@@ -1118,6 +1504,7 @@ function commitCurrentQuestion(raw) {
   if (queryChanged) {
     state.selectedTags.clear();
     state.preferLived = false;
+    state.contrastDim = "";
   }
   const title = $("results-query");
   if (title) title.textContent = next;
@@ -1126,21 +1513,28 @@ function commitCurrentQuestion(raw) {
 }
 
 async function runSearch(raw, opts) {
-  const { next, queryChanged } = commitCurrentQuestion(raw);
-  if (!next) return;
-  const seq = ++searchSeq;
-  try {
-    const json = await gatewayGet(`/api/posts/search?q=${encodeURIComponent(next)}&limit=10`);
+  const job = (async () => {
+    const { next, queryChanged } = commitCurrentQuestion(raw);
+    if (!next) return;
+    const seq = ++searchSeq;
+    const onEntry = state.view === "entry";
+    if (onEntry) setEntrySearching(true);
+    try {
+      const json = await gatewayGet(`/api/posts/search?q=${encodeURIComponent(next)}&limit=10`);
+      if (seq !== searchSeq) return;
+      applySearchPayload(next, json, queryChanged);
+    } catch (err) {
+      if (seq !== searchSeq) return;
+      applyLocalFallback(next, queryChanged);
+    }
     if (seq !== searchSeq) return;
-    applySearchPayload(next, json, queryChanged);
-  } catch (err) {
-    if (seq !== searchSeq) return;
-    applyLocalFallback(next, queryChanged);
-  }
-  if (seq !== searchSeq) return;
-  renderEntry();
-  renderResults();
-  if (!opts || opts.enterResults !== false) showView("results");
+    if (onEntry) setEntrySearching(false);
+    renderEntry();
+    renderResults();
+    if (!opts || opts.enterResults !== false) showView("results");
+  })();
+  searchJob = job.catch(() => {});
+  return job;
 }
 
 function formatCount(n) {
@@ -1199,6 +1593,7 @@ function applyTheme(mode, persist) {
   syncArcadeDecor();
   drawFox(pet.pose || "idle");
   if (next !== "arcade" && arcadeReadPending) finishArcadeRead(true);
+  renderArcadeHud();
 }
 
 function syncArcadeDecor() {
@@ -1223,6 +1618,7 @@ function setSurface(view) {
   syncArcadeDecor();
   syncChromeHeight();
   drawFox(pet.pose || "idle");
+  renderArcadeHud();
 }
 
 function syncChromeHeight() {
@@ -1261,6 +1657,122 @@ function bubbleForView(name) {
   return BUBBLE_TEXT[name] || BUBBLE_TEXT.entry;
 }
 
+
+let arcadeProgress = { xp: 0, coins: 0, posts: [], tools: [] };
+let hudLevelUpTimer = 0;
+
+function xpToNext(level) {
+  return 12 + level * 8;
+}
+
+function levelFromXp(total) {
+  let level = 1;
+  let remain = Math.max(0, Number(total) || 0);
+  while (level < HUD_LEVEL_CAP) {
+    const need = xpToNext(level);
+    if (remain < need) return { level, into: remain, need };
+    remain -= need;
+    level += 1;
+  }
+  const need = xpToNext(HUD_LEVEL_CAP - 1);
+  return { level: HUD_LEVEL_CAP, into: need, need };
+}
+
+function loadArcadeProgress() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+    if (raw && typeof raw === "object") {
+      arcadeProgress = {
+        xp: Math.max(0, Number(raw.xp) || 0),
+        coins: Math.max(0, Number(raw.coins) || 0),
+        posts: Array.isArray(raw.posts) ? raw.posts.map(String).slice(-400) : [],
+        tools: Array.isArray(raw.tools) ? raw.tools.map(String).slice(-400) : [],
+      };
+    }
+  } catch (err) {
+    arcadeProgress = { xp: 0, coins: 0, posts: [], tools: [] };
+  }
+}
+
+function saveArcadeProgress() {
+  try {
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify(arcadeProgress));
+  } catch (err) {
+    /* ignore quota */
+  }
+}
+
+function renderArcadeHud(opts) {
+  const hud = $("arcade-hud");
+  const stats = $("account-arcade-stats");
+  const info = levelFromXp(arcadeProgress.xp);
+  const maxed = info.level >= HUD_LEVEL_CAP;
+  const ratio = maxed ? 1 : info.need ? info.into / info.need : 0;
+  const arcadeOn = state.theme === "arcade" && document.documentElement.dataset.surface === "app";
+  if (hud) {
+    hud.hidden = !arcadeOn;
+    const levelEl = $("hud-level");
+    const fill = $("hud-xp-fill");
+    const bar = $("hud-xp-bar");
+    const coins = $("hud-coins");
+    if (levelEl) levelEl.textContent = String(info.level);
+    if (fill) fill.style.width = `${Math.round(Math.max(0, Math.min(1, ratio)) * 100)}%`;
+    if (coins) coins.textContent = String(arcadeProgress.coins);
+    if (bar) {
+      bar.setAttribute("aria-valuenow", String(maxed ? info.need : info.into));
+      bar.setAttribute("aria-valuemax", String(info.need));
+      bar.setAttribute("aria-label", maxed ? "阅历已满级" : `阅历 ${info.into} / ${info.need}`);
+    }
+    hud.setAttribute("aria-label", `阅历等级 ${info.level}，打开账户`);
+    if (opts && opts.levelUp) {
+      const flag = $("hud-levelup");
+      if (flag) {
+        flag.hidden = false;
+        hud.classList.add("is-levelup");
+        clearTimeout(hudLevelUpTimer);
+        hudLevelUpTimer = window.setTimeout(() => {
+          flag.hidden = true;
+          hud.classList.remove("is-levelup");
+        }, 1400);
+      }
+    }
+  }
+  if (stats) {
+    stats.hidden = !arcadeOn;
+    const xpLine = maxed ? "MAX" : `${info.into}/${info.need}`;
+    stats.textContent = `阅历 LV ${info.level} · ${xpLine} · 金币 ${arcadeProgress.coins}`;
+  }
+  if (arcadeOn) syncChromeHeight();
+}
+
+function grantArcadeProgress(kind, key, xp, coins) {
+  if (!key) return false;
+  const bucket = kind === "tool" ? "tools" : "posts";
+  if (arcadeProgress[bucket].includes(key)) return false;
+  const before = levelFromXp(arcadeProgress.xp).level;
+  arcadeProgress[bucket].push(key);
+  if (arcadeProgress[bucket].length > 400) arcadeProgress[bucket] = arcadeProgress[bucket].slice(-400);
+  arcadeProgress.xp += Math.max(0, xp);
+  arcadeProgress.coins += Math.max(0, coins);
+  saveArcadeProgress();
+  const after = levelFromXp(arcadeProgress.xp).level;
+  renderArcadeHud({ levelUp: after > before });
+  return true;
+}
+
+function grantArcadeRead(post) {
+  const id = String((post && post.contentId) || state.activePostId || "").trim();
+  if (!id) return;
+  grantArcadeProgress("post", id, 25, 8);
+}
+
+function grantArcadeTool(slot) {
+  const id = String(state.activePostId || "").trim();
+  const tool = String(slot || "").trim();
+  if (!id || !tool) return;
+  grantArcadeProgress("tool", `${id}:${tool}`, 12, 5);
+}
+
 function showView(name) {
   if (name === state.view) {
     setSurface(name);
@@ -1294,13 +1806,29 @@ function showView(name) {
   }, VIEW_MS);
 }
 
-function enterZhiTan() {
+async function enterZhiTan() {
   if (state.view !== "entry") {
     showView("results");
     return;
   }
   const input = $("search-input");
-  void runSearch(input ? input.value : state.query);
+  const typed = String(input ? input.value : "").trim();
+  const next = typed || String(state.query || "").trim();
+  if (!next) return;
+  const loaded = String(state.loadedQuery || "").trim();
+  if (next === loaded && (state.posts || []).length && !state.searching) {
+    renderResults();
+    showView("results");
+    return;
+  }
+  if (state.searching && next === String(state.query || "").trim()) {
+    await searchJob;
+    renderResults();
+    showView("results");
+    return;
+  }
+  await runSearch(next, { enterResults: false });
+  showView("results");
 }
 
 function openOriginal(url, event) {
@@ -1385,8 +1913,10 @@ function applyTopic(id, opts) {
   state.note = topic.note || state.note;
   state.filterPlan = topic.filterPlan || null;
   state.dataMode = "sample";
+  state.loadedQuery = state.query;
   state.posts = Array.isArray(topic.posts) ? topic.posts.map(decoratePostTags) : [];
   state.contrasts = Array.isArray(topic.contrasts) ? topic.contrasts : [];
+  state.contrastDim = "";
   state.selectedTags.clear();
   state.preferLived = false;
   if (opts && opts.render === false) return;
@@ -1450,10 +1980,19 @@ function toggleTag(tag) {
 function renderEntry() {
   $("entry-query").textContent = state.query;
   const input = $("search-input");
-  if (input) input.value = state.query;
+  if (input && !state.searching) input.value = state.query;
+  renderEntryFollow();
   const hits = $("entry-hits");
   hits.replaceChildren();
+  hits.classList.toggle("is-searching", !!state.searching);
+  if (!(state.posts || []).length) {
+    const empty = makeEl("p", "zhihu-empty");
+    setText(empty, state.dataMode === "official" ? "没有找到相关结果。" : "没有找到示意回答。");
+    hits.append(empty);
+    return;
+  }
   state.posts.forEach((post) => {
+    const hi = extractHighlights(state.query, post);
     const article = makeEl("article", "zhihu-card");
     const author = makeEl("div", "zhihu-author");
     const avatar = makeEl("span", "zhihu-avatar");
@@ -1463,7 +2002,7 @@ function renderEntry() {
     setText(name, post.authorName || "");
     author.append(avatar, name);
     const excerpt = makeEl("p", "zhihu-excerpt");
-    setText(excerpt, post.summary || "");
+    setHighlighted(excerpt, hi.snippet || post.headline || post.title || "", hi.keywords);
     const meta = makeEl("p", "zhihu-meta");
     setText(meta, `${formatCount(post.voteUpCount)} 赞同 · ${formatCount(post.commentCount)} 条评论`);
     article.append(author, excerpt, meta);
@@ -1569,10 +2108,21 @@ function renderCards() {
     const article = makeEl("article", "post-preview");
     article.id = `post-${post.contentId}`;
     article.dataset.id = String(post.contentId);
+    const hi = extractHighlights(state.query, post);
     const title = makeEl("h3");
-    setText(title, post.title || "");
-    const summary = makeEl("p", "summary");
-    setText(summary, post.summary || "");
+    setHighlighted(title, post.title || "", hi.keywords);
+    const summary = makeEl("p", "summary snippet");
+    setHighlighted(summary, hi.snippet, hi.keywords);
+    article.append(title, summary);
+    if (hi.points.length) {
+      const listEl = makeEl("ul", "summary-points");
+      hi.points.forEach((point) => {
+        const item = makeEl("li");
+        setHighlighted(item, point, hi.keywords);
+        listEl.append(item);
+      });
+      article.append(listEl);
+    }
     const when = formatDate(post.editTime || post.createTime);
     const meta = makeEl("p", "post-meta");
     setText(
@@ -1594,7 +2144,7 @@ function renderCards() {
         });
         tagRow.append(btn);
       });
-    article.append(title, summary, meta, tagRow);
+    article.append(meta, tagRow);
     const href = safeHttpUrl(post.url);
     if (href) {
       const link = makeEl("a", "open-origin");
@@ -1612,23 +2162,65 @@ function renderCards() {
 
 function renderContrast() {
   const box = $("contrast-sides");
+  const tags = $("contrast-dims");
+  const reasonEl = $("contrast-reason");
+  const posts = visiblePosts().length >= 2 ? visiblePosts() : state.posts || [];
+  const dims = availableContrastDims(posts);
+  const current = selectedContrastDim(dims);
+  const byId = Object.fromEntries((state.posts || []).map((post) => [post.contentId, post]));
+
+  if (tags) {
+    tags.replaceChildren();
+    dims.forEach((dim) => {
+      const btn = makeEl("button", "bubble");
+      btn.type = "button";
+      btn.dataset.dim = dim.id;
+      btn.setAttribute("aria-pressed", current && current.id === dim.id ? "true" : "false");
+      setText(btn, dim.label);
+      btn.addEventListener("click", () => {
+        state.contrastDim = dim.id;
+        renderContrast();
+      });
+      tags.append(btn);
+    });
+    tags.hidden = !dims.length;
+    tags.classList.toggle("is-empty", !dims.length);
+  }
+
+  if (reasonEl) {
+    setText(reasonEl, current ? current.reason : "这批结果里还没有足够清楚的对照点，所以没有硬切成两侧。");
+  }
+
   box.replaceChildren();
-  const byId = Object.fromEntries(state.posts.map((post) => [post.contentId, post]));
-  (state.contrasts || []).forEach((side) => {
+  if (!current) return;
+  current.sides.forEach((side) => {
     const col = makeEl("div", "contrast-side");
     const heading = makeEl("h3");
     setText(heading, side.label || "");
     col.append(heading);
+    if (side.cue) {
+      const cue = makeEl("p", "contrast-cue");
+      setText(cue, side.cue);
+      col.append(cue);
+    }
     (side.sourceIds || []).forEach((id) => {
       const post = byId[id];
       if (!post) return;
-      const snippet = String(post.summary || "");
+      const hi = extractHighlights(state.query, post);
       const btn = makeEl("button", "source-btn");
       btn.type = "button";
       btn.dataset.id = post.contentId;
-      setText(btn, post.authorName || post.title || "");
+      const name = makeEl("span", "source-name");
+      setText(name, post.authorName || post.title || "");
+      btn.append(name);
+      const when = formatDate(post.editTime || post.createTime);
+      if (when) {
+        const timeEl = makeEl("span", "source-date");
+        setText(timeEl, when);
+        btn.append(timeEl);
+      }
       const small = makeEl("small");
-      setText(small, snippet.length > 42 ? `${snippet.slice(0, 42)}…` : snippet);
+      setHighlighted(small, hi.snippet, hi.keywords);
       btn.append(small);
       btn.addEventListener("click", () => highlightPost(post.contentId));
       col.append(btn);
@@ -1715,6 +2307,10 @@ function fillWorkbench(post) {
     );
   }
   card.append(hint);
+  const back = makeEl("button", "text-link post-end-back js-back-results");
+  back.type = "button";
+  setText(back, "返回结果页");
+  card.append(back);
 }
 
 function resetDebateSlot() {
@@ -1839,6 +2435,7 @@ function openWorkbench(post) {
   if (!post) return;
   state.activePostId = String(post.contentId || "");
   fillWorkbench(post);
+  grantArcadeRead(post);
   resetDebateSlot();
   const seq = ++workbenchSeq;
   void hydrateWorkbench(post, seq);
@@ -2095,6 +2692,7 @@ function flashWorkbenchSlot(el) {
 function openWorkbenchSlot(key) {
   const id = PET_WORKBENCH_SLOTS[key];
   if (!id) return;
+  grantArcadeTool(key);
   closePetMood();
   closePetMenu();
   const reveal = () => {
@@ -2631,17 +3229,29 @@ function bindChrome() {
     else showView("results");
   });
   $("nav-account").addEventListener("click", () => showView("account"));
+  const hud = $("arcade-hud");
+  if (hud) {
+    const openAccount = () => showView("account");
+    hud.addEventListener("click", openAccount);
+    hud.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openAccount();
+      }
+    });
+  }
   $("search-form").addEventListener("submit", (event) => {
     event.preventDefault();
     if (state.view !== "entry") return;
-    enterZhiTan();
+    const input = $("search-input");
+    void runSearch(input ? input.value : state.query, { enterResults: false });
   });
   $("enter-from-zhihu").addEventListener("click", () => enterZhiTan());
-  document.querySelectorAll(".js-back-results").forEach((btn) => {
-    btn.addEventListener("click", (event) => {
-      event.preventDefault();
-      showView("results");
-    });
+  document.addEventListener("click", (event) => {
+    const back = event.target.closest(".js-back-results");
+    if (!back) return;
+    event.preventDefault();
+    showView("results");
   });
   $("replay-entry").addEventListener("click", () => showView("entry"));
   document.querySelectorAll(".js-connect-zhihu").forEach((btn) => {
@@ -2680,6 +3290,7 @@ async function loadSamples() {
 async function init() {
   const saved = localStorage.getItem(THEME_KEY);
   state.theme = saved === "arcade" ? "arcade" : "warm";
+  loadArcadeProgress();
   setSurface("entry");
   document.querySelectorAll(".view").forEach((el) => {
     el.inert = el.dataset.view !== "entry";

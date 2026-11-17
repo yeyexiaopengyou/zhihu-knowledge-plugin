@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=20261117e" />
 </head>
 <body data-view="entry">
   <header class="chrome">
@@ -27,6 +27,20 @@
       <button type="submit" id="search-submit" class="search-submit">搜索</button>
     </form>
     <nav class="chrome-nav">
+      <div id="arcade-hud" class="arcade-hud" hidden role="button" tabindex="0" aria-label="阅历等级，打开账户">
+        <div class="arcade-hud-lv">LV <strong id="hud-level">1</strong></div>
+        <div class="arcade-hud-meter">
+          <span class="arcade-hud-meter-label">阅历</span>
+          <div class="arcade-hud-bar" id="hud-xp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0" aria-label="阅历进度">
+            <i id="hud-xp-fill"></i>
+          </div>
+        </div>
+        <div class="arcade-hud-coins" title="金币">
+          <span class="arcade-hud-coin" aria-hidden="true"></span>
+          <span id="hud-coins">0</span>
+        </div>
+        <span id="hud-levelup" class="arcade-hud-levelup" hidden>LEVEL UP</span>
+      </div>
       <button type="button" id="nav-account" class="account-entry">账户</button>
     </nav>
   </header>
@@ -41,7 +55,7 @@
           <span>话题</span>
         </div>
         <h1 class="zhihu-question" id="entry-query">手里有 50 万，要不要辞职去开店？</h1>
-        <p class="zhihu-follow" aria-hidden="true">6 个示意回答 · 未请求 zhihu.com</p>
+        <p class="zhihu-follow" id="entry-follow">6 个示意回答 · 未请求到官方结果</p>
 
         <div class="entry-cta" id="entry-cta">
           <button type="button" id="enter-from-zhihu" class="entry-cta-btn">用知探筛选这批结果</button>
@@ -89,7 +103,9 @@
 
           <section id="contrast" class="contrast" aria-labelledby="contrast-title">
             <h2 id="contrast-title">对照说法</h2>
-            <p class="contrast-lead">把不同观点分成两侧。点来源会滚到并高亮对应结果卡片。</p>
+            <p class="contrast-lead">先选一个对照点。两侧会列出依据，点来源会滚到并高亮对应结果卡片。</p>
+            <div id="contrast-dims" class="bubble-row contrast-dims" hidden></div>
+            <p id="contrast-reason" class="contrast-reason"></p>
             <div id="contrast-sides" class="contrast-sides"></div>
           </section>
         </div>
@@ -97,7 +113,7 @@
     </section>
 
     <section id="view-workbench" class="view" data-view="workbench">
-      <div class="page-bar">
+      <div class="page-bar" id="workbench-page-bar">
         <button type="button" class="page-back js-back-results" aria-label="返回结果页">
           <svg class="page-back-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
             <path d="M10.2 3.2 4.8 8l5.4 4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
@@ -133,6 +149,7 @@
           <h2>用户</h2>
           <p class="user-name">演示访客</p>
           <p class="user-status">示意账户 · 未连接知乎</p>
+          <p id="account-arcade-stats" class="account-arcade-stats" hidden></p>
           <button type="button" class="btn-primary js-connect-zhihu">连接知乎账户</button>
           <p class="user-hint">正式版需要你在知乎开放平台完成授权后，才能读取公开账户信息。本演示不会打开真实授权页，也不会收集账号或密码。</p>
         </article>
@@ -211,6 +228,6 @@
     </div>
   </div>
 
-  <script src="./app.js"></script>
+  <script src="./app.js?v=20261117e"></script>
 </body>
 </html>
