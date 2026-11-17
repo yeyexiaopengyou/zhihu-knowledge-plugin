@@ -160,7 +160,11 @@ test("handleDebate health 返回 ok 与 template 模式", async () => {
   const res = mockRes();
   await handleDebate({ method: "GET" }, res, "/api/debate/health");
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(JSON.parse(res.body), { status: "ok", mode: "template" });
+  const body = JSON.parse(res.body);
+  assert.equal(body.status, "ok");
+  assert.equal(body.mode, "template");
+  // health 还要暴露 LLM 调用计数（成本防线要可观测），但字段会随实现演进，不整体比对
+  assert.ok(body.llm && typeof body.llm.calls === "number", "health 应暴露 LLM 调用计数");
 });
 
 test("handleDebate start 返回含 personas 的 Debate；round 追加一轮", async () => {

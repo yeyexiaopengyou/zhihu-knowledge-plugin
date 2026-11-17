@@ -557,16 +557,62 @@ function getEngine() {
   return sharedEngine;
 }
 
+// LLM 调用计数器：给运营看，防止被脚本刷爆额度。只在进程内累计，不落盘、不含任何密钥。
+export const llmStats = { calls: 0, failures: 0, truncated: 0, rejected: 0, lastStatus: "idle" };
+
+// 从环境变量读正整数，非法值退回兜底（不允许 0 或负数把功能意外关死）
+function positiveInt(value, fallback) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) : fallback;
+}
+
 // 把 .env 里的 LLM_* 变成一个可注入的 llm 函数；没有 key 就返回 null（走模板降级）。
-// OpenAI 兼容：POST {baseUrl}/chat/completions，8 秒超时，失败重试 1 次，仍失败返回 null。
+// OpenAI 兼容：POST {baseUrl}/chat/completions。
+// 成本防线（任何一层触发都直接返回 null → 上层静默降级到模板，绝不抛错）：
+//   ① 总闸      LLM_ENABLED=false            一键关掉所有模型调用
+//   ② 单次输出  LLM_MAX_TOKENS        默认 200
+//   ③ 输入上限  LLM_MAX_PROMPT_CHARS  默认 4000（超长正文截断，防超大 prompt 烧 token）
+//   ④ 每分钟    LLM_MAX_CALLS_PER_MINUTE 默认 30
+//   ⑤ 进程总量  LLM_MAX_CALLS         默认 300
+//   ⑥ 单次超时  LLM_TIMEOUT_MS        默认 8000，abort 后重试 1 次
 export function createLlmFromEnv(env = process.env) {
   const apiKey = (env.LLM_API_KEY || "").trim();
   const baseUrl = (env.LLM_BASE_URL || "").trim().replace(/\/+$/u, "");
   const model = (env.LLM_MODEL || "").trim();
   if (!apiKey || !baseUrl || !model) return null;
-  const timeoutMs = Number(env.LLM_TIMEOUT_MS) > 0 ? Number(env.LLM_TIMEOUT_MS) : 8000;
+  if ((env.LLM_ENABLED || "true").trim().toLowerCase() === "false") return null; // ① 总闸
+  const timeoutMs = positiveInt(env.LLM_TIMEOUT_MS, 8000);
+  const maxTokens = positiveInt(env.LLM_MAX_TOKENS, 200);
+  const maxPromptChars = positiveInt(env.LLM_MAX_PROMPT_CHARS, 4000);
+  const maxCallsPerMinute = positiveInt(env.LLM_MAX_CALLS_PER_MINUTE, 30);
+  const maxCalls = positiveInt(env.LLM_MAX_CALLS, 300);
+  const recent = []; // 最近一分钟的调用时间戳，用于限流
 
   return async function callLlm({ system, user }) {
+    // ⑤ 进程总量上限
+    if (llmStats.calls >= maxCalls) {
+      llmStats.lastStatus = "budget_exhausted";
+      llmStats.rejected += 1;
+      return null;
+    }
+    // ④ 每分钟限流
+    const now = Date.now();
+    while (recent.length > 0 && now - recent[0] > 60000) recent.shift();
+    if (recent.length >= maxCallsPerMinute) {
+      llmStats.lastStatus = "rate_limited";
+      llmStats.rejected += 1;
+      return null;
+    }
+    // ③ 输入截断：真实帖子正文可达上千字，若被塞进超长文本会放大 token 消耗
+    const safeSystem = String(system || "").slice(0, 1200);
+    let safeUser = String(user || "");
+    if (safeUser.length > maxPromptChars) {
+      safeUser = safeUser.slice(0, maxPromptChars);
+      llmStats.truncated += 1;
+    }
+    llmStats.calls += 1;
+    recent.push(now);
+
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -577,36 +623,48 @@ export function createLlmFromEnv(env = process.env) {
           body: JSON.stringify({
             model,
             temperature: 0.9, // 分身要"吵"，不要平稳
-            max_tokens: 200,
+            max_tokens: maxTokens, // ② 单次输出上限
             messages: [
-              { role: "system", content: system },
-              { role: "user", content: user },
+              { role: "system", content: safeSystem },
+              { role: "user", content: safeUser },
             ],
           }),
           signal: controller.signal,
         });
         if (!response.ok) {
+          llmStats.lastStatus = `http_${response.status}`;
           await response.body?.cancel();
           continue; // 4xx/5xx 重试一次
         }
         const payload = await response.json();
         const text = payload?.choices?.[0]?.message?.content;
-        if (typeof text === "string" && text.trim()) return text.trim();
+        if (typeof text === "string" && text.trim()) {
+          llmStats.lastStatus = "ok";
+          return text.trim();
+        }
       } catch {
         // 超时或网络异常：重试一次后放弃，由调用方降级到模板；不吞掉上层逻辑
       } finally {
         clearTimeout(timer);
       }
     }
-    return null;
+    return failClosed();
   };
+}
+
+// 调用彻底失败时收尾：记失败数，并把状态标成可读的原因（不抛错，交给上层降级模板）
+function failClosed() {
+  llmStats.failures += 1;
+  if (llmStats.lastStatus === "idle" || llmStats.lastStatus === "ok") llmStats.lastStatus = "call_failed";
+  return null;
 }
 
 export async function handleDebate(req, res, route) {
   try {
     const method = req.method || "GET";
     if (method === "GET" && route === "/api/debate/health") {
-      return sendJson(res, 200, { status: "ok", mode: getEngine().mode });
+      // llm 是调用计数与最近状态：budget_exhausted / rate_limited / http_401 / ok …
+      return sendJson(res, 200, { status: "ok", mode: getEngine().mode, llm: { ...llmStats } });
     }
     if (method !== "POST") return sendError(res, 405, "method_not_allowed", "该接口只接受 POST 请求");
     const payload = parseJson(await readBody(req));
@@ -622,11 +680,17 @@ export async function handleDebate(req, res, route) {
 async function dispatch(route, payload) {
   if (route === "/api/debate/start") {
     const { posts, sourceContentId, maxGroups = 5 } = payload || {};
-    return getEngine().createDebate({ posts, sourceContentId, maxGroups });
+    // 入参设上限：防止有人传 1000 组把聚类和后续轮次撑爆
+    const groups = Math.min(Math.max(Number(maxGroups) || 3, 2), 6);
+    return getEngine().createDebate({ posts, sourceContentId, maxGroups: groups });
   }
   if (route === "/api/debate/round") {
     const { debate, index } = payload || {};
     if (!debate || typeof index !== "number") throw new HttpError(400, "invalid_params", "缺少 debate 或 index 参数");
+    // 轮次上限：每轮都可能触发模型调用，不限制就等于给了无限刷额度的入口
+    if (!Number.isInteger(index) || index < 1 || index > 20) {
+      throw new HttpError(400, "invalid_params", "index 必须是 1–20 的整数");
+    }
     const round = await getEngine().runRound(debate, index);
     return { round, debate: { ...debate, rounds: [...(debate.rounds || []), round] } };
   }
