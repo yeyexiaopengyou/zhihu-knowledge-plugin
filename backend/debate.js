@@ -461,12 +461,22 @@ async function makeUtterance({ attacker, target, received, index, llm }) {
 // 否则模板会给自己盖出一堆假印章。这里改用「这套说辞站不住」+ 反问，不触发任何前置规则。
 // 关键（返工 3）：发言标记 synthetic:true，供 runRound 判断——模板句绝不能再被当作「对方原话」切碎片。
 function templateUtterance({ attacker, target, received, index }) {
-  const sharp = pickSharpQuote(target);
-  const stand = toAffirmative(attacker.neverYield);
+  // 反重复：按轮次轮换「我的立场句」与「对方的靶子句」，并轮换三种句式。
+  // 否则只有 2 个分身时，轮 1/3/5/7 会一模一样。
+  const mine = (attacker.quotes || []).map((quote) => quote.text).filter(Boolean);
+  const theirs = (target.quotes || []).map((quote) => quote.text).filter(Boolean);
+  // 真实正文里很多句子以「：」「，」结尾或者是列表项，直接嵌进模板会出现「：。」这种残句
+  const stripTail = (value) => String(value || "").replace(/[：:，,、；;。！？\s]+$/u, "");
+  const stand = stripTail(toAffirmative(mine.length ? mine[(index - 1) % mine.length] : attacker.neverYield));
+  const rawSharp = theirs.length ? theirs[index % theirs.length] : pickSharpQuote(target);
+  const sharp = stripTail(rawSharp);
   const fragmentHint = received.fragments[0] || sharp;
-  const text = index <= 2
-    ? `你口口声声${sharp}，这套说辞站不住，因为${stand}。`
-    : `${sharp}？站不住脚。${stand}。`;
+  const patterns = [
+    `你口口声声${sharp}，这套说辞站不住，因为${stand}。`,
+    `${sharp}？站不住脚。${stand}。`,
+    `别拿「${sharp}」当理由，${stand}。`,
+  ];
+  const text = patterns[(index - 1) % patterns.length];
   return {
     text,
     guessedClaim: `他听成：${extremize(fragmentHint)}`,
@@ -539,16 +549,67 @@ async function askModelYes(llm, candidate, text) {
 //     5 篇帖子随 POST 传过来约 18KB，4KB 会直接把正常请求打成 413。
 const BODY_LIMIT = 256 * 1024; // 256KB
 const TIME_LIMIT_MS = 15 * 1000; // 15 秒
-const sharedEngine = createDebateEngine({ llm: null }); // 默认模板引擎，不联网
+// 引擎延迟创建：server.js 先 import 本模块、之后才 loadBackendEnv()，
+// 所以模块顶层读环境变量一定是空的。这里改成第一次请求时才读。
+let sharedEngine = null;
+function getEngine() {
+  if (!sharedEngine) sharedEngine = createDebateEngine({ llm: createLlmFromEnv() });
+  return sharedEngine;
+}
+
+// 把 .env 里的 LLM_* 变成一个可注入的 llm 函数；没有 key 就返回 null（走模板降级）。
+// OpenAI 兼容：POST {baseUrl}/chat/completions，8 秒超时，失败重试 1 次，仍失败返回 null。
+export function createLlmFromEnv(env = process.env) {
+  const apiKey = (env.LLM_API_KEY || "").trim();
+  const baseUrl = (env.LLM_BASE_URL || "").trim().replace(/\/+$/u, "");
+  const model = (env.LLM_MODEL || "").trim();
+  if (!apiKey || !baseUrl || !model) return null;
+  const timeoutMs = Number(env.LLM_TIMEOUT_MS) > 0 ? Number(env.LLM_TIMEOUT_MS) : 8000;
+
+  return async function callLlm({ system, user }) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(`${baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({
+            model,
+            temperature: 0.9, // 分身要"吵"，不要平稳
+            max_tokens: 200,
+            messages: [
+              { role: "system", content: system },
+              { role: "user", content: user },
+            ],
+          }),
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          await response.body?.cancel();
+          continue; // 4xx/5xx 重试一次
+        }
+        const payload = await response.json();
+        const text = payload?.choices?.[0]?.message?.content;
+        if (typeof text === "string" && text.trim()) return text.trim();
+      } catch {
+        // 超时或网络异常：重试一次后放弃，由调用方降级到模板；不吞掉上层逻辑
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return null;
+  };
+}
 
 export async function handleDebate(req, res, route) {
   try {
     const method = req.method || "GET";
     if (method === "GET" && route === "/api/debate/health") {
-      return sendJson(res, 200, { status: "ok", mode: sharedEngine.mode });
+      return sendJson(res, 200, { status: "ok", mode: getEngine().mode });
     }
     if (method !== "POST") return sendError(res, 405, "method_not_allowed", "该接口只接受 POST 请求");
-    const payload = parseJson(await readBody(req)); // readBody 内含 4KB 上限
+    const payload = parseJson(await readBody(req));
     if (payload === undefined) return sendError(res, 400, "invalid_json", "请求体不是合法的 JSON");
     const result = await withTimeout(dispatch(route, payload), TIME_LIMIT_MS);
     return sendJson(res, 200, result);
@@ -561,12 +622,12 @@ export async function handleDebate(req, res, route) {
 async function dispatch(route, payload) {
   if (route === "/api/debate/start") {
     const { posts, sourceContentId, maxGroups = 5 } = payload || {};
-    return sharedEngine.createDebate({ posts, sourceContentId, maxGroups });
+    return getEngine().createDebate({ posts, sourceContentId, maxGroups });
   }
   if (route === "/api/debate/round") {
     const { debate, index } = payload || {};
     if (!debate || typeof index !== "number") throw new HttpError(400, "invalid_params", "缺少 debate 或 index 参数");
-    const round = await sharedEngine.runRound(debate, index);
+    const round = await getEngine().runRound(debate, index);
     return { round, debate: { ...debate, rounds: [...(debate.rounds || []), round] } };
   }
   throw new HttpError(404, "not_found", "未找到该辩驳接口");
