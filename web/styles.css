@@ -816,7 +816,7 @@ body.is-pet-drag {
   position: fixed;
   right: 18px;
   bottom: 12px;
-  z-index: 30;
+  z-index: 36;
   width: 168px;
   display: flex;
   flex-direction: column;
@@ -867,8 +867,7 @@ body.is-pet-drag {
 .pet.is-falling .pet-body,
 .pet.is-tumble .pet-body,
 .pet.is-rub .pet-body,
-.pet.is-running .pet-body,
-.pet.is-hiding .pet-body {
+.pet.is-running .pet-body {
   animation: none;
 }
 
@@ -893,19 +892,8 @@ body.is-pet-drag {
   animation: pet-trot 180ms steps(2, end) infinite;
 }
 
-.pet.is-hiding {
-  z-index: 28;
-  pointer-events: none;
-}
-
 .pet.is-following {
   z-index: 36;
-}
-
-.pet.is-hiding .pet-bubble,
-.pet.is-hiding .pet-mood,
-.pet.is-hiding .pet-menu {
-  display: none !important;
 }
 
 .pet.is-flip #pet-canvas {
@@ -1594,7 +1582,7 @@ body.is-pet-drag {
 [data-theme="arcade"][data-surface="app"] .pet {
   right: 18px;
   bottom: calc(var(--ticker-h) + 8px);
-  z-index: 30;
+  z-index: 36;
 }
 
 [data-theme="arcade"][data-surface="app"] .pet-body,
