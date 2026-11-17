@@ -2,7 +2,20 @@ const THEME_KEY = "zhihu-knowledge-display-mode";
 const VIEW_MS = 420;
 const ARCADE_READ_MS = 520;
 const ARCADE_READ_RECENT_MS = 8000;
+const GATEWAY_ORIGIN = "http://127.0.0.1:3000";
+const GATEWAY_TIMEOUT_MS = 8000;
+const SAMPLE_NOTE = "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。";
 const GENERAL_TAGS = ["事实与进展", "原因分析", "方法建议", "不同看法"];
+const TAG_HINTS = [
+  { tag: "事实与进展", keys: ["进展", "通报", "恢复通车", "目前已", "最新消息"] },
+  { tag: "原因分析", keys: ["原因", "为何", "导致", "因为"] },
+  { tag: "方法建议", keys: ["建议", "教程", "方法", "步骤", "可以先"] },
+  { tag: "不同看法", keys: ["不一定", "另一种", "其实不然", "不同看法"] },
+  { tag: "最新进展", keys: ["最新进展", "刚刚恢复"] },
+  { tag: "亲身探店", keys: ["探店", "排队", "店里"] },
+  { tag: "避坑", keys: ["避坑", "踩坑"] },
+  { tag: "风险与代价", keys: ["风险", "代价", "亏损", "撑过"] },
+];
 const SORTS = [
   { id: "mixed", label: "综合" },
   { id: "votes", label: "按赞同" },
@@ -856,13 +869,15 @@ const FALL_VY_MAX = 240;
 
 const state = {
   query: "手里有 50 万，要不要辞职去开店？",
-  note: "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。",
+  note: SAMPLE_NOTE,
   posts: [],
   contrasts: [],
   topics: [],
   topicId: "",
   topicKind: "",
   filterPlan: null,
+  dataMode: "sample",
+  activePostId: "",
   selectedTags: new Set(),
   sort: "mixed",
   preferLived: false,
@@ -911,6 +926,8 @@ const pet = {
 let viewTimer = 0;
 let flashTimer = 0;
 let slotFlashTimer = 0;
+let searchSeq = 0;
+let workbenchSeq = 0;
 let arcadeReadTimer = 0;
 let arcadeReadPending = false;
 let arcadeReadPostId = "";
@@ -923,12 +940,207 @@ function $(id) {
   return document.getElementById(id);
 }
 
+function makeEl(tag, className) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  return el;
+}
+
+function setText(el, value) {
+  el.textContent = value == null ? "" : String(value);
+  return el;
+}
+
+function safeHttpUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    if (url.protocol === "http:" || url.protocol === "https:") return url.href;
+  } catch (err) {
+    /* ignore */
+  }
+  return "";
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+async function gatewayGet(pathAndQuery) {
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), GATEWAY_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${GATEWAY_ORIGIN}${pathAndQuery}`, { signal: ctrl.signal });
+    if (!res.ok) throw new Error("gateway");
+    return await res.json();
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+function normalizeGatewayPost(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const contentId = String(raw.contentId || "").trim();
+  if (!contentId) return null;
+  const tags = Array.isArray(raw.tags) ? raw.tags.map((tag) => String(tag || "").trim()).filter(Boolean) : [];
+  return {
+    contentId,
+    contentType: String(raw.contentType || ""),
+    title: String(raw.title || ""),
+    headline: String(raw.headline || ""),
+    summary: String(raw.summary || ""),
+    url: String(raw.url || ""),
+    authorName: String(raw.authorName || ""),
+    authorAvatar: String(raw.authorAvatar || ""),
+    voteUpCount: Number(raw.voteUpCount) || 0,
+    commentCount: Number(raw.commentCount) || 0,
+    createTime: String(raw.createTime || ""),
+    editTime: String(raw.editTime || ""),
+    tags,
+    isSample: Boolean(raw.isSample),
+    experienceWeight: Number(raw.experienceWeight) || 0,
+  };
+}
+
+function decoratePostTags(post) {
+  const tags = Array.isArray(post.tags) ? post.tags.filter(Boolean) : [];
+  if (tags.length) return { ...post, tags };
+  const text = `${post.title || ""} ${post.headline || ""} ${post.summary || ""}`;
+  const inferred = [];
+  TAG_HINTS.forEach((item) => {
+    if (item.keys.some((key) => text.includes(key))) inferred.push(item.tag);
+  });
+  return { ...post, tags: inferred };
+}
+
+function matchTopicByQuery(query) {
+  const next = String(query || "").trim();
+  return (state.topics || []).find((item) => String(item.query || "").trim() === next) || null;
+}
+
+function topicKindFromQuery(query) {
+  const q = String(query || "");
+  if (/进展|停运|暴雨|新闻|通报|最新/.test(q)) return "news";
+  if (/美食|探店|小笼|排队|避坑/.test(q)) return "food";
+  if (/开店|转专业|辞职|建议/.test(q)) return "advice";
+  return "";
+}
+
+function buildContrastsFromPosts(posts) {
+  const list = Array.isArray(posts) ? posts : [];
+  if (!list.length) return [];
+  if (list.length === 1) {
+    return [{ id: "side-a", label: "一侧说法", sourceIds: [list[0].contentId] }];
+  }
+  const mid = Math.ceil(list.length / 2);
+  return [
+    { id: "side-a", label: "一侧说法", sourceIds: list.slice(0, mid).map((post) => post.contentId) },
+    { id: "side-b", label: "另一侧说法", sourceIds: list.slice(mid).map((post) => post.contentId) },
+  ];
+}
+
+function contrastsForPosts(posts, topic) {
+  const ids = new Set((posts || []).map((post) => post.contentId));
+  const planned = topic && Array.isArray(topic.contrasts) ? topic.contrasts : [];
+  const usable = planned.filter((side) => (side.sourceIds || []).some((id) => ids.has(id)));
+  return usable.length ? usable : buildContrastsFromPosts(posts);
+}
+
+function applySearchPayload(query, json, queryChanged) {
+  const posts = (Array.isArray(json && json.posts) ? json.posts : [])
+    .map(normalizeGatewayPost)
+    .filter(Boolean)
+    .map(decoratePostTags);
+  const official = json && json.meta && json.meta.mode === "official" && posts.every((post) => !post.isSample);
+  if (!official && !posts.length) {
+    applyLocalFallback(query, queryChanged);
+    return;
+  }
+  state.query = query;
+  state.posts = posts;
+  if (queryChanged) {
+    state.selectedTags.clear();
+    state.preferLived = false;
+  }
+  if (official) {
+    state.dataMode = "official";
+    state.note = "";
+    state.topicId = "";
+    state.topicKind = topicKindFromQuery(query);
+    state.filterPlan = null;
+    state.contrasts = buildContrastsFromPosts(posts);
+    return;
+  }
+  const topic = matchTopicByQuery(query);
+  state.dataMode = "sample";
+  state.note = (topic && topic.note) || SAMPLE_NOTE;
+  state.topicId = topic ? topic.id : "";
+  state.topicKind = (topic && topic.kind) || topicKindFromQuery(query);
+  state.filterPlan = topic ? topic.filterPlan || null : null;
+  state.contrasts = contrastsForPosts(posts, topic);
+}
+
+function applyLocalFallback(query, queryChanged) {
+  const topic = matchTopicByQuery(query) || (state.topics || [])[0] || null;
+  state.dataMode = "sample";
+  state.query = query;
+  if (queryChanged) {
+    state.selectedTags.clear();
+    state.preferLived = false;
+  }
+  if (!topic) {
+    state.note = SAMPLE_NOTE;
+    state.topicId = "";
+    state.topicKind = topicKindFromQuery(query);
+    state.filterPlan = null;
+    state.posts = [];
+    state.contrasts = [];
+    return;
+  }
+  state.topicId = topic.id;
+  state.topicKind = topic.kind || topicKindFromQuery(query);
+  state.note = topic.note || SAMPLE_NOTE;
+  state.filterPlan = topic.filterPlan || null;
+  state.posts = Array.isArray(topic.posts) ? topic.posts.map(decoratePostTags) : [];
+  state.contrasts = Array.isArray(topic.contrasts) ? topic.contrasts : [];
+}
+
+function commitCurrentQuestion(raw) {
+  const typed = String(raw == null ? "" : raw).trim();
+  const current = String(state.query || "").trim();
+  const next = typed || current;
+  if (!next) return { next: "", queryChanged: false };
+  const queryChanged = next !== current;
+  state.query = next;
+  if (queryChanged) {
+    state.selectedTags.clear();
+    state.preferLived = false;
+  }
+  const title = $("results-query");
+  if (title) title.textContent = next;
+  syncArcadeDecor();
+  return { next, queryChanged };
+}
+
+async function runSearch(raw, opts) {
+  const { next, queryChanged } = commitCurrentQuestion(raw);
+  if (!next) return;
+  const seq = ++searchSeq;
+  try {
+    const json = await gatewayGet(`/api/posts/search?q=${encodeURIComponent(next)}&limit=10`);
+    if (seq !== searchSeq) return;
+    applySearchPayload(next, json, queryChanged);
+  } catch (err) {
+    if (seq !== searchSeq) return;
+    applyLocalFallback(next, queryChanged);
+  }
+  if (seq !== searchSeq) return;
+  renderEntry();
+  renderResults();
+  if (!opts || opts.enterResults !== false) showView("results");
 }
 
 function formatCount(n) {
@@ -1082,33 +1294,13 @@ function showView(name) {
   }, VIEW_MS);
 }
 
-function applySearchQuery(raw) {
-  const typed = String(raw == null ? "" : raw).trim();
-  const current = String(state.query || "").trim();
-  const next = typed || current;
-  if (!next) return;
-  const topic = (state.topics || []).find((item) => String(item.query || "").trim() === next);
-  if (topic) {
-    if (topic.id !== state.topicId || next !== current) applyTopic(topic.id);
-    else {
-      renderEntry();
-      renderResults();
-    }
+function enterZhiTan() {
+  if (state.view !== "entry") {
+    showView("results");
     return;
   }
-  state.query = next;
-  if (next !== current) {
-    state.selectedTags.clear();
-    state.preferLived = false;
-  }
-  renderEntry();
-  renderResults();
-}
-
-function enterZhiTan() {
   const input = $("search-input");
-  applySearchQuery(input ? input.value : state.query);
-  showView("results");
+  void runSearch(input ? input.value : state.query);
 }
 
 function openOriginal(url, event) {
@@ -1192,7 +1384,8 @@ function applyTopic(id, opts) {
   state.query = topic.query || state.query;
   state.note = topic.note || state.note;
   state.filterPlan = topic.filterPlan || null;
-  state.posts = Array.isArray(topic.posts) ? topic.posts : [];
+  state.dataMode = "sample";
+  state.posts = Array.isArray(topic.posts) ? topic.posts.map(decoratePostTags) : [];
   state.contrasts = Array.isArray(topic.contrasts) ? topic.contrasts : [];
   state.selectedTags.clear();
   state.preferLived = false;
@@ -1256,54 +1449,54 @@ function toggleTag(tag) {
 
 function renderEntry() {
   $("entry-query").textContent = state.query;
-  $("search-input").value = state.query;
+  const input = $("search-input");
+  if (input) input.value = state.query;
   const hits = $("entry-hits");
-  hits.innerHTML = state.posts
-    .map((post) => {
-      const letter = String(post.authorName || "示").slice(-1);
-      const color = avatarColor(post.authorName);
-      return `
-      <article class="zhihu-card">
-        <div class="zhihu-author">
-          <span class="zhihu-avatar" style="background:${color}">${escapeHtml(letter)}</span>
-          <span>${escapeHtml(post.authorName)}</span>
-        </div>
-        <p class="zhihu-excerpt">${escapeHtml(post.summary)}</p>
-        <p class="zhihu-meta">${formatCount(post.voteUpCount)} 赞同 · ${formatCount(post.commentCount)} 条评论</p>
-      </article>`;
-    })
-    .join("");
-}
-
-function renderTagButtons(tags) {
-  return tags
-    .map((tag) => {
-      const on = state.selectedTags.has(tag);
-      return `<button type="button" class="bubble" data-tag="${escapeHtml(tag)}" aria-pressed="${on}">${escapeHtml(tag)}</button>`;
-    })
-    .join("");
+  hits.replaceChildren();
+  state.posts.forEach((post) => {
+    const article = makeEl("article", "zhihu-card");
+    const author = makeEl("div", "zhihu-author");
+    const avatar = makeEl("span", "zhihu-avatar");
+    avatar.style.background = avatarColor(post.authorName);
+    setText(avatar, String(post.authorName || "示").slice(-1));
+    const name = makeEl("span");
+    setText(name, post.authorName || "");
+    author.append(avatar, name);
+    const excerpt = makeEl("p", "zhihu-excerpt");
+    setText(excerpt, post.summary || "");
+    const meta = makeEl("p", "zhihu-meta");
+    setText(meta, `${formatCount(post.voteUpCount)} 赞同 · ${formatCount(post.commentCount)} 条评论`);
+    article.append(author, excerpt, meta);
+    hits.append(article);
+  });
 }
 
 function renderDemoTopics() {
   const box = $("demo-topics");
   if (!box) return;
   const topics = state.topics || [];
-  if (topics.length < 2) {
-    box.innerHTML = "";
+  if (state.dataMode === "official" || topics.length < 2) {
+    box.replaceChildren();
     box.hidden = true;
     box.classList.add("hidden");
     return;
   }
   box.hidden = false;
   box.classList.remove("hidden");
-  box.innerHTML = `<p class="demo-topics-label">示意问题</p>${topics
-    .map((topic) => {
-      const on = topic.id === state.topicId;
-      return `<button type="button" class="demo-topic" data-id="${escapeHtml(topic.id)}" aria-pressed="${on}">${escapeHtml(topic.query)}</button>`;
-    })
-    .join("")}`;
-  box.querySelectorAll(".demo-topic").forEach((btn) => {
-    btn.addEventListener("click", () => applyTopic(btn.dataset.id));
+  box.replaceChildren();
+  const label = makeEl("p", "demo-topics-label");
+  setText(label, "示意问题");
+  box.append(label);
+  topics.forEach((topic) => {
+    const btn = makeEl("button", "demo-topic");
+    btn.type = "button";
+    btn.dataset.id = topic.id;
+    btn.setAttribute("aria-pressed", topic.id === state.topicId ? "true" : "false");
+    setText(btn, topic.query || "");
+    btn.addEventListener("click", () => {
+      void runSearch(topic.query);
+    });
+    box.append(btn);
   });
 }
 
@@ -1314,18 +1507,25 @@ function renderFilters() {
     if (!allowed.has(tag)) state.selectedTags.delete(tag);
   });
   const tagBox = $("tag-filters");
-  const parts = [];
-  if (layers.general.length) {
-    parts.push(`<div class="bubble-row tag-layer" data-layer="general">${renderTagButtons(layers.general)}</div>`);
-  }
-  if (layers.extra.length) {
-    parts.push(`<div class="bubble-row tag-layer" data-layer="extra">${renderTagButtons(layers.extra)}</div>`);
-  }
-  tagBox.innerHTML = parts.join("");
-  tagBox.classList.toggle("is-empty", !parts.length);
-  tagBox.querySelectorAll(".bubble").forEach((btn) => {
-    btn.addEventListener("click", () => toggleTag(btn.dataset.tag));
-  });
+  tagBox.replaceChildren();
+  const appendLayer = (tags, layer) => {
+    if (!tags.length) return;
+    const row = makeEl("div", "bubble-row tag-layer");
+    row.dataset.layer = layer;
+    tags.forEach((tag) => {
+      const btn = makeEl("button", "bubble");
+      btn.type = "button";
+      btn.dataset.tag = tag;
+      btn.setAttribute("aria-pressed", state.selectedTags.has(tag) ? "true" : "false");
+      setText(btn, tag);
+      btn.addEventListener("click", () => toggleTag(tag));
+      row.append(btn);
+    });
+    tagBox.append(row);
+  };
+  appendLayer(layers.general, "general");
+  appendLayer(layers.extra, "extra");
+  tagBox.classList.toggle("is-empty", !layers.all.length);
 
   const sortBox = $("sort-options");
   sortBox.innerHTML = SORTS.map((item) => {
@@ -1356,71 +1556,84 @@ function renderFilters() {
 function renderCards() {
   const list = $("result-list");
   const posts = visiblePosts();
-  $("empty-filter").classList.toggle("hidden", posts.length > 0);
-  list.innerHTML = posts
-    .map((post) => {
-      const allowed = new Set(visibleFilterLayers().all);
-      const tags = (post.tags || [])
-        .filter((tag) => allowed.has(tag))
-        .map((tag) => {
-          const on = state.selectedTags.has(tag);
-          return `<button type="button" class="bubble" data-tag="${escapeHtml(tag)}" aria-pressed="${on}">${escapeHtml(tag)}</button>`;
-        })
-        .join("");
-      const when = formatDate(post.editTime || post.createTime);
-      return `
-        <article class="post-preview" id="post-${escapeHtml(post.contentId)}" data-id="${escapeHtml(post.contentId)}">
-          <h3>${escapeHtml(post.title)}</h3>
-          <p class="summary">${escapeHtml(post.summary)}</p>
-          <p class="post-meta">${escapeHtml(post.authorName)} · ${formatCount(post.voteUpCount)} 赞同 · ${formatCount(post.commentCount)} 评论${when ? ` · ${when}` : ""}</p>
-          <p class="post-tags">${tags}</p>
-          <a class="open-origin" href="${escapeHtml(post.url)}" target="_blank" rel="noopener noreferrer">打开原帖</a>
-        </article>`;
-    })
-    .join("");
-
-  list.querySelectorAll(".post-preview").forEach((card) => {
-    const post = state.posts.find((item) => item.contentId === card.dataset.id);
-    card.addEventListener("click", () => openWorkbench(post));
-  });
-  list.querySelectorAll(".open-origin").forEach((link) => {
-    link.addEventListener("click", (event) => event.stopPropagation());
-  });
-  list.querySelectorAll(".post-tags .bubble").forEach((btn) => {
-    btn.addEventListener("click", (event) => {
-      event.stopPropagation();
-      toggleTag(btn.dataset.tag);
-    });
+  const empty = $("empty-filter");
+  empty.classList.toggle("hidden", posts.length > 0);
+  if (!state.posts.length) {
+    empty.textContent = state.dataMode === "official" ? "没有找到相关帖子。" : "没有符合当前筛选的示意问答。";
+  } else {
+    empty.textContent = state.dataMode === "official" ? "没有符合当前筛选的问答。" : "没有符合当前筛选的示意问答。";
+  }
+  list.replaceChildren();
+  const allowed = new Set(visibleFilterLayers().all);
+  posts.forEach((post) => {
+    const article = makeEl("article", "post-preview");
+    article.id = `post-${post.contentId}`;
+    article.dataset.id = String(post.contentId);
+    const title = makeEl("h3");
+    setText(title, post.title || "");
+    const summary = makeEl("p", "summary");
+    setText(summary, post.summary || "");
+    const when = formatDate(post.editTime || post.createTime);
+    const meta = makeEl("p", "post-meta");
+    setText(
+      meta,
+      `${post.authorName || ""} · ${formatCount(post.voteUpCount)} 赞同 · ${formatCount(post.commentCount)} 评论${when ? ` · ${when}` : ""}`,
+    );
+    const tagRow = makeEl("p", "post-tags");
+    (post.tags || [])
+      .filter((tag) => allowed.has(tag))
+      .forEach((tag) => {
+        const btn = makeEl("button", "bubble");
+        btn.type = "button";
+        btn.dataset.tag = tag;
+        btn.setAttribute("aria-pressed", state.selectedTags.has(tag) ? "true" : "false");
+        setText(btn, tag);
+        btn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          toggleTag(tag);
+        });
+        tagRow.append(btn);
+      });
+    article.append(title, summary, meta, tagRow);
+    const href = safeHttpUrl(post.url);
+    if (href) {
+      const link = makeEl("a", "open-origin");
+      link.href = href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      setText(link, "打开原帖");
+      link.addEventListener("click", (event) => event.stopPropagation());
+      article.append(link);
+    }
+    article.addEventListener("click", () => openWorkbench(post));
+    list.append(article);
   });
 }
 
 function renderContrast() {
   const box = $("contrast-sides");
+  box.replaceChildren();
   const byId = Object.fromEntries(state.posts.map((post) => [post.contentId, post]));
-  box.innerHTML = state.contrasts
-    .map((side) => {
-      const sources = (side.sourceIds || [])
-        .map((id) => byId[id])
-        .filter(Boolean)
-        .map((post) => {
-          const snippet = post.summary.length > 42 ? `${post.summary.slice(0, 42)}…` : post.summary;
-          return `
-            <button type="button" class="source-btn" data-id="${escapeHtml(post.contentId)}">
-              ${escapeHtml(post.authorName)}
-              <small>${escapeHtml(snippet)}</small>
-            </button>`;
-        })
-        .join("");
-      return `
-        <div class="contrast-side">
-          <h3>${escapeHtml(side.label)}</h3>
-          ${sources}
-        </div>`;
-    })
-    .join("");
-
-  box.querySelectorAll(".source-btn").forEach((btn) => {
-    btn.addEventListener("click", () => highlightPost(btn.dataset.id));
+  (state.contrasts || []).forEach((side) => {
+    const col = makeEl("div", "contrast-side");
+    const heading = makeEl("h3");
+    setText(heading, side.label || "");
+    col.append(heading);
+    (side.sourceIds || []).forEach((id) => {
+      const post = byId[id];
+      if (!post) return;
+      const snippet = String(post.summary || "");
+      const btn = makeEl("button", "source-btn");
+      btn.type = "button";
+      btn.dataset.id = post.contentId;
+      setText(btn, post.authorName || post.title || "");
+      const small = makeEl("small");
+      setText(small, snippet.length > 42 ? `${snippet.slice(0, 42)}…` : snippet);
+      btn.append(small);
+      btn.addEventListener("click", () => highlightPost(post.contentId));
+      col.append(btn);
+    });
+    box.append(col);
   });
 }
 
@@ -1450,7 +1663,14 @@ function cycleHighlight() {
 
 function renderResults() {
   $("results-query").textContent = state.query;
-  $("sample-note").textContent = state.note;
+  const note = $("sample-note");
+  if (state.dataMode === "official") {
+    note.textContent = "";
+    note.hidden = true;
+  } else {
+    note.hidden = false;
+    note.textContent = state.note || SAMPLE_NOTE;
+  }
   renderDemoTopics();
   renderFilters();
   renderCards();
@@ -1460,16 +1680,113 @@ function renderResults() {
 }
 
 function fillWorkbench(post) {
-  $("post-card").innerHTML = `
-    <h2>${escapeHtml(post.title)}</h2>
-    <p>${escapeHtml(post.summary)}</p>
-    <p><strong>${escapeHtml(post.authorName)}</strong></p>
-    <p><a class="open-origin" href="${escapeHtml(post.url)}" target="_blank" rel="noopener noreferrer">打开原帖</a></p>
-    <p class="hint">示意数据 · ${escapeHtml(post.contentId)}</p>
-  `;
-  $("post-card").querySelector(".open-origin").addEventListener("click", (event) => {
-    openOriginal(post.url, event);
+  const card = $("post-card");
+  card.replaceChildren();
+  if (!post) return;
+  const title = makeEl("h2");
+  setText(title, post.title || "");
+  const summary = makeEl("p");
+  setText(summary, post.summary || "");
+  const authorWrap = makeEl("p");
+  const author = makeEl("strong");
+  setText(author, post.authorName || "");
+  authorWrap.append(author);
+  card.append(title, summary, authorWrap);
+  const href = safeHttpUrl(post.url);
+  if (href) {
+    const linkP = makeEl("p");
+    const link = makeEl("a", "open-origin");
+    link.href = href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    setText(link, "打开原帖");
+    link.addEventListener("click", (event) => openOriginal(href, event));
+    linkP.append(link);
+    card.append(linkP);
+  }
+  const hint = makeEl("p", "hint");
+  if (post.isSample || state.dataMode === "sample") {
+    setText(hint, `示意数据 · ${post.contentId || ""}`);
+  } else {
+    const when = formatDate(post.editTime || post.createTime);
+    setText(
+      hint,
+      `${formatCount(post.voteUpCount)} 赞同 · ${formatCount(post.commentCount)} 评论${when ? ` · ${when}` : ""}`,
+    );
+  }
+  card.append(hint);
+}
+
+function resetDebateSlot() {
+  const slot = $("debate-slot");
+  if (!slot) return;
+  slot.classList.remove("is-filled");
+  slot.replaceChildren();
+  setText(slot, "AI 辩驳");
+}
+
+function fillDebateSlot(posts) {
+  const slot = $("debate-slot");
+  if (!slot) return;
+  slot.replaceChildren();
+  const label = makeEl("span");
+  setText(label, "AI 辩驳");
+  slot.append(label);
+  if (!posts || !posts.length) {
+    slot.classList.remove("is-filled");
+    return;
+  }
+  slot.classList.add("is-filled");
+  posts.forEach((post) => {
+    const item = makeEl("article", "related-post");
+    const heading = makeEl("strong");
+    setText(heading, post.title || "");
+    const meta = makeEl("p");
+    setText(meta, post.authorName || "");
+    const summary = makeEl("p");
+    const snippet = String(post.summary || "");
+    setText(summary, snippet.length > 72 ? `${snippet.slice(0, 72)}…` : snippet);
+    item.append(heading, meta, summary);
+    const href = safeHttpUrl(post.url);
+    if (href) {
+      const link = makeEl("a", "open-origin");
+      link.href = href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      setText(link, "打开原帖");
+      item.append(link);
+    }
+    slot.append(item);
   });
+}
+
+async function hydrateWorkbench(post, seq) {
+  const id = String(post.contentId || "");
+  if (!id) return;
+  try {
+    const json = await gatewayGet(`/api/posts/${encodeURIComponent(id)}`);
+    if (seq !== workbenchSeq) return;
+    const detailed = normalizeGatewayPost(json && json.post);
+    if (detailed) fillWorkbench(decoratePostTags(detailed));
+  } catch (err) {
+    /* keep the list card */
+  }
+  const fallback = (state.posts || [])
+    .filter((item) => String(item.contentId) !== id)
+    .slice(0, 5);
+  try {
+    const json = await gatewayGet(
+      `/api/posts/related?q=${encodeURIComponent(state.query || "")}&excludeContentId=${encodeURIComponent(id)}&limit=5`,
+    );
+    if (seq !== workbenchSeq) return;
+    const related = (Array.isArray(json && json.posts) ? json.posts : [])
+      .map(normalizeGatewayPost)
+      .filter(Boolean);
+    fillDebateSlot(related.length ? related : fallback);
+  } catch (err) {
+    if (seq !== workbenchSeq) return;
+    fillDebateSlot(fallback);
+  }
 }
 
 function wantsArcadeReadFx() {
@@ -1520,7 +1837,11 @@ function playArcadeRead() {
 
 function openWorkbench(post) {
   if (!post) return;
+  state.activePostId = String(post.contentId || "");
   fillWorkbench(post);
+  resetDebateSlot();
+  const seq = ++workbenchSeq;
+  void hydrateWorkbench(post, seq);
   const id = String(post.contentId || "");
   const recent = id && id === arcadeReadPostId && Date.now() - arcadeReadAt < ARCADE_READ_RECENT_MS;
   arcadeReadPostId = id;
@@ -2312,6 +2633,7 @@ function bindChrome() {
   $("nav-account").addEventListener("click", () => showView("account"));
   $("search-form").addEventListener("submit", (event) => {
     event.preventDefault();
+    if (state.view !== "entry") return;
     enterZhiTan();
   });
   $("enter-from-zhihu").addEventListener("click", () => enterZhiTan());

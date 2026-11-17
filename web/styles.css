@@ -923,6 +923,22 @@ html[data-theme="warm"][data-surface="app"] #view-results.is-active {
 
 .slot:last-child { border-bottom: 0; }
 
+#debate-slot.is-filled {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+#debate-slot .related-post {
+  margin: 0;
+}
+
+#debate-slot .related-post p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 #post-card h2 {
   margin-top: 0;
   font-family: var(--font-display);
