@@ -1,521 +1,815 @@
 const THEME_KEY = "zhihu-knowledge-display-mode";
 const VIEW_MS = 420;
-const FILTER_TAGS = ["个人经历", "风险计算", "说法不同"];
+const GENERAL_TAGS = ["事实与进展", "原因分析", "方法建议", "不同看法"];
 const SORTS = [
   { id: "mixed", label: "综合" },
   { id: "votes", label: "按赞同" },
   { id: "time", label: "按时间" },
 ];
 const AVATAR_COLORS = ["#1772f6", "#e6a23c", "#67c23a", "#f56c6c", "#9b59b6", "#13c2c2"];
-const FOX_SCALE = 5;
+const FOX_SCALE = 3;
+const FOX_OUTLINE = "#E8F0FF";
+const FOX_OUTLINE_DIRS = [
+  [-1, -1], [0, -1], [1, -1],
+  [-1, 0],           [1, 0],
+  [-1, 1],  [0, 1],  [1, 1],
+];
 const FOX_PALETTE = {
   ".": null,
-  o: "#2de2ff",
-  m: "#ff3d9a",
-  w: "#fff3d6",
-  s: "#e2c496",
-  e: "#ff7a45",
-  n: "#141828",
-  c: "#ffb7a3",
+  n: "#141414",
+  w: "#f7f7f7",
+  g: "#d6d6d6",
+  s: "#9a9a9a",
   y: "#ffffff",
   t: "#ffe566",
+  o: "#141414",
+  m: "#ff3d9a",
+  e: "#d6d6d6",
+  c: "#9a9a9a",
 };
+
 const FOX_POSES = {
   idle: [
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwynwwwnywwwo....",
-    "....owwwwwnwwwwnwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwnwwwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo.o.",
-    "....owwwwwwwwwwwwwo.owo.",
-    ".....oooowwwooooo.owwwo.",
-    ".........ww......owttwo.",
-    "........o..o.....owttwo.",
-    "........o..o......oooo..",
-    "........................",
-    "........................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnnn........",
+    "..........nnnn......nnnnn.......",
+    ".........nnnnnn....nnnnnnn......",
+    ".........nnnnnn.....nnnnnn......",
+    "..........nnnn.......nnnn......."
   ],
   blink: [
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwwwwwwwwwwwo....",
-    "....owwwwwnwwwnwwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwnwwwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo.o.",
-    "....owwwwwwwwwwwwwo.owo.",
-    ".....oooowwwooooo.owwwo.",
-    ".........ww......owttwo.",
-    "........o..o.....owttwo.",
-    "........o..o......oooo..",
-    "........................",
-    "........................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnnn........",
+    "..........nnnn......nnnnn.......",
+    ".........nnnnnn....nnnnnnn......",
+    ".........nnnnnn.....nnnnnn......",
+    "..........nnnn.......nnnn......."
   ],
   nod: [
-    "........................",
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwynwwwnywwwo....",
-    "....owwwwwnwwwwnwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwnwwwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo.o.",
-    "....owwwwwwwwwwwwwo.owo.",
-    ".....oooowwwooooo.owwwo.",
-    ".........ww......owttwo.",
-    "........o..o.....owttwo.",
-    "........o..o......oooo..",
-    "........................",
-    "........................",
+    "................................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnnn........",
+    "..........nnnn......nnnnn.......",
+    ".........nnnnnn....nnnnnnn......",
+    ".........nnnnnn.....nnnnnn......"
   ],
   ear: [
-    ".....oo..........oo.....",
-    "....oeoo........ooeo....",
-    "...oeeeoo......ooeeeo...",
-    "...oeeeewo....oweeeeo...",
-    "....oowwwwoooowwweeoo...",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwynwwwnywwwo....",
-    "....owwwwwnwwwwnwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwnwwwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo.o.",
-    "....owwwwwwwwwwwwwo.owo.",
-    ".....oooowwwooooo.owwwo.",
-    ".........ww......owttwo.",
-    "........o..o.....owttwo.",
-    "........o..o......oooo..",
-    "........................",
-    "........................",
+    "........nwww.n.....nnn..........",
+    "........nwwww.n....nwww.n.......",
+    "........nwwwwwss..nwwwwwn.......",
+    "........nwwwwwwwsnwwwwwwn.......",
+    "................wwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnnn........",
+    "..........nnnn......nnnnn.......",
+    ".........nnnnnn....nnnnnnn......",
+    ".........nnnnnn.....nnnnnn......",
+    "..........nnnn.......nnnn......."
   ],
   held: [
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwynwwwnywwwo....",
-    "....owwwwwnwwwwnwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwnwwwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "....owwwwwwwwwwwwwoo....",
-    ".....ooo....oooo..owo...",
-    "......o......o...owwwo..",
-    "......o......o..owttwo..",
-    "......n......n..owttwo..",
-    "......n......n...oooo...",
-    "........................",
-    "........................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "..........nnnn........nnn.......",
+    "..........nnnn........nnn.......",
+    "..........nnnn........nnn.......",
+    "..........nnnn........nnnn......",
+    "................................",
+    "................................",
+    "................................",
+    "................................"
   ],
   land: [
-    "........................",
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwynwwwnywwwo....",
-    "....owwwwwnwwwwnwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwwwwwwwo.....",
-    "....oowsswwwwwwsswoo....",
-    "...owwwwsswwwwsswwwwo...",
-    "..owwwwwwwwwwwwwwwwwo...",
-    "..owwwwwwwwwwwwwwwwwo.o.",
-    "...owwwwwwwwwwwwwwoowwo.",
-    "....ooooowwwoooooowttwo.",
-    "........o..o.....owttwo.",
-    ".......oo..oo.....oooo..",
-    "........................",
-    "........................",
-    "........................",
-    "........................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "..........nnnnn......nnnnn......",
+    "..........nnnnn......nnnnn......",
+    "..........nnnnn......nnnnn......",
+    ".........nnnnnnn....nnnnnnnn....",
+    "................................",
+    "................................",
+    "................................",
+    "................................"
   ],
   tumble: [
-    "........................",
-    ".....oo..........oo.....",
-    "....oeoo........ooeo....",
-    "...oeeeoo......ooeeeo...",
-    "...oeeeewo....oweeeeo...",
-    "....oowwwwoooowwweeoo...",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwwwwwwwwwwwo....",
-    "....owwwwwnwwwwnwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwnwwwwwo.....",
-    "....oowsswwwwwwsswoo....",
-    "...owwwwsswwwwsswwwwo...",
-    "..owwwwwwwwwwwwwwwwwo...",
-    "..owwwwwwwwwwwwwwwwwo...",
-    "...ooooowwwwwwooowowo...",
-    "......o.wwww.o.owttwo...",
-    ".....o.......o.owttwo...",
-    "....oo.......oo.oooo....",
-    "........................",
-    "........................",
-    "........................",
-    "........................",
+    "................................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnn......nnnnn......",
+    "..........nnnnn......nnnnn......",
+    "..........nnnnn......nnnnn......",
+    ".........nnnnnnn....nnnnnnnn....",
+    "................................",
+    "................................",
+    "................................",
+    "................................"
   ],
   rubHead: [
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwynwwwnywwwo....",
-    "....owwwwwnwwwwnwwwo.s..",
-    "....owwwwwwnnnwwwwwoso..",
-    "....owwcwwwwnwwwcwwso...",
-    ".....owwwwwwnwwwwwso....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "....owwwwwwwwwwwwwo.....",
-    ".....oooowwwooooo.......",
-    ".........ww.............",
-    "........o..o............",
-    "........o..o............",
-    "........................",
-    "........................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwnnnnnnn...",
+    "........nwwwwwwwwwwwwnnnnnnnnn..",
+    ".......nwwwwwwwwwwwwwwnwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnnn........",
+    "..........nnnn......nnnnn.......",
+    ".........nnnnnn....nnnnnnn......",
+    ".........nnnnnn.....nnnnnn......",
+    "..........nnnn.......nnnn......."
   ],
   rubArm: [
-    "........................",
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwynwwwnywwwo....",
-    "....owwwwwnwwwwnwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwnwwwwwo.....",
-    "......oowwwwwwwwoo......",
-    "....ssowsswwwwsswoo.....",
-    "...s.owwwsswwwwsswwo....",
-    "...s.owwwwwwwwwwwwwo....",
-    "....s.wwwwwwwwwwwwwo....",
-    ".....oooowwwooooo.......",
-    ".........ww.............",
-    "........o..o............",
-    "........o..o............",
-    "........................",
-    "........................",
-    "........................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    "....nnnnwwwwwwnnwwwwwwwwnnnnnnnn",
+    "....nnnnwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".....nnnwwwwwwwwwwwwwwwwnnnnnn..",
+    ".....nnnwwwwwwwwwwwwwwwwwnnnn...",
+    ".....nnwwwwwwwwwwwwwwwwwwgnn....",
+    ".....nnwwwwwwwwwwwwwwwwwggg.....",
+    ".....nnwwwwwwwwwwwwwwwwgggg.....",
+    ".....nnwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".......wwwwwwwwwwwwwwwwwwwwwnn..",
+    ".......wwwwwwwwwwwwwwwwwwwwwnn..",
+    ".......wwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn...wwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww...wwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww...wwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww...wwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn...wwwwwwwwwwwwwwwwwwwwwnn..",
+    ".......wwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".......wwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnnn........",
+    "..........nnnn......nnnnn.......",
+    ".........nnnnnn....nnnnnnn......",
+    ".........nnnnnn.....nnnnnn......",
+    "..........nnnn.......nnnn......."
   ],
   runA: [
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwynwwwnywwwo....",
-    "....owwwwwnwwwwnwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwnwwwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo.o.",
-    "....owwwwwwwwwwwwwoowo..",
-    ".....oooowwwooooowttwo..",
-    "........o.ww.o..owttwo..",
-    ".......o......o..oooo...",
-    "......o.................",
-    "........................",
-    "........................",
-    "........................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "...........nn...........nn......",
+    "...........nn...........nn......",
+    "...........nn...........nn......",
+    "...........nn...........nn......",
+    "...........nn...........nnnnnn..",
+    "..........nnn...........nnnnnn..",
+    ".........nnn....................",
+    "................................"
   ],
   runB: [
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwynwwwnywwwo....",
-    "....owwwwwnwwwwnwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwnwwwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo.o.",
-    "....owwwwwwwwwwwwwoowo..",
-    ".....oooowwwooooowttwo..",
-    "......o...ww....owttwo..",
-    ".....o....o..o...oooo...",
-    "...........o............",
-    "........................",
-    "........................",
-    "........................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "............nn.........nn.......",
+    "............nn.........nn.......",
+    "............nn.........nn.......",
+    "............nn.........nn.......",
+    "..........nnnnnn.......nn.......",
+    "..........nnnnn.........nnn.....",
+    ".........................nn.....",
+    "................................"
   ],
   sadRunA: [
-    "........................",
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwynwwwnywwwo....",
-    "....owwwwwnwwwwnwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwnwwwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo.o.",
-    "....owwwwwwwwwwwwwoowo..",
-    ".....oooowwwooooowttwo..",
-    ".........ww.o...owttwo..",
-    "........o....o...oooo...",
-    ".......o................",
-    "........................",
-    "........................",
-    "........................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwnwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "...........nn...........nn......",
+    "...........nn...........nn......",
+    "...........nn...........nn......",
+    "...........nn...........nn......",
+    "...........nn...........nnnnnn..",
+    "..........nnn...........nnnnnn..",
+    ".........nnn....................",
+    "................................"
   ],
   sadRunB: [
-    "........................",
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwynwwwnywwwo....",
-    "....owwwwwnwwwwnwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwnwwwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo.o.",
-    "....owwwwwwwwwwwwwoowo..",
-    ".....oooowwwooooowttwo..",
-    "......o...ww....owttwo..",
-    ".....o......o....oooo...",
-    "............o...........",
-    "........................",
-    "........................",
-    "........................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwnwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "............nn.........nn.......",
+    "............nn.........nn.......",
+    "............nn.........nn.......",
+    "............nn.........nn.......",
+    "..........nnnnnn.......nn.......",
+    "..........nnnnn.........nnn.....",
+    ".........................nn.....",
+    "................................"
   ],
   peek: [
-    ".....oo..........oo.....",
-    "....oeoo........ooeo....",
-    "...oeeeoo......ooeeeo...",
-    "...oeeeewo....oweeeeo...",
-    "....oowwwwoooowwweeoo...",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwynwwwwnywwwo....",
-    "....owwwwnwwwwwnwwwo....",
-    "....owwwwwnnnnwwwwo.....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwnwwwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "....owwwwwwwwwwwwwo.....",
-    ".....oooowwwooooo.......",
-    ".........ww.............",
-    "........................",
-    "........................",
-    "........................",
-    "........................",
+    "................................",
+    "................................",
+    "................................",
+    "................................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnw..nnnn........nnnn......",
+    ".....nnw..nnnn........nnnn......",
+    "................................",
+    "................................",
+    "................................",
+    "................................",
+    "................................",
+    "................................"
   ],
   happy: [
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwyywwwyywwwo....",
-    "....owwwwynwwwnywwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwmwwwwnwwwmwwo....",
-    "....owwwwwwnnnnwwwwo....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo.o.",
-    "....owwwwwwwwwwwwwo.owo.",
-    ".....oooowwwooooo.owwwo.",
-    ".........ww......owttwo.",
-    "........o..o.....owttwo.",
-    "........o..o......oooo..",
-    "........................",
-    "........................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwnwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwnwwnnnnnnn..",
+    ".......nwwwwwwwwwwwwwnnwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnnn........",
+    "..........nnnn......nnnnn.......",
+    ".........nnnnnn....nnnnnnn......",
+    ".........nnnnnn.....nnnnnn......",
+    "..........nnnn.......nnnn......."
   ],
   sad: [
-    "........................",
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwww.nwww.nwwwo....",
-    "....owwwwwnwwwwnwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcowo....",
-    ".....owwwwwwn.nwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "....owwwwwwwwwwwwwo.....",
-    ".....oooowwwooooo.......",
-    ".........ww.............",
-    "........o..o............",
-    "........o..o............",
-    "........................",
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwnwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnnn........",
+    "..........nnnn......nnnnn.......",
+    ".........nnnnnn....nnnnnnn......",
+    ".........nnnnnn.....nnnnnn......",
+    "..........nnnn.......nnnn......."
   ],
   curious: [
-    ".....oo..........oo.....",
-    "....oeoo........ooeo....",
-    "...oeeeoo......ooeeeo...",
-    "...oeeeewo....oweeeeo...",
-    "....oowwwwoooowwweeoo...",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwyynwwwnyywwwo....",
-    "....owwwwynwwwnywwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwnwwwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo.o.",
-    "....owwwwwwwwwwwwwo.owo.",
-    ".....oooowwwooooo.owwwo.",
-    ".........ww......owttwo.",
-    "........o..o.....owttwo.",
-    "........o..o......oooo..",
-    "........................",
-    "........................",
+    "........nwww.n.....nnn..........",
+    "........nwwww.n....nwww.n.......",
+    "........nwwwwwss..nwwwwwn.......",
+    "........nwwwwwwwsnwwwwwwn.......",
+    "................wwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwnwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnnn........",
+    "..........nnnn......nnnnn.......",
+    ".........nnnnnn....nnnnnnn......",
+    ".........nnnnnn.....nnnnnn......",
+    "..........nnnn.......nnnn......."
   ],
   sleep: [
-    "........................",
-    ".................t......",
-    ".......oo......oot.t....",
-    "......oeoo....ooeot.....",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwwwwwweeoo.....",
-    ".....oowwwwwwwwwwwoo....",
-    "....owwwwwwwwwwwwwwo....",
-    "....owwwwwnwwwnwwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwcwwwwnwwwcwwo....",
-    ".....owwwwwwwwwwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "....owwwwwwwwwwwwwoo....",
-    ".....oooowwwooooo.......",
-    ".........ww.............",
-    "........................",
-    "........................",
-    "........................",
+    ".........nnn.......nnn.......ttt",
+    "........nwww.n.....nwww.n.tttt.t",
+    "........nwwww.n...nwwwwwn.t.tttt",
+    "........nwwwwwsssnwwwwwwn.ttt...",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
+    ".......nwwwwwnnnnwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "..........nnnnn......nnnnn......",
+    "..........nnnnn......nnnnn......",
+    "..........nnnnn......nnnnn......",
+    ".........nnnnnnn....nnnnnnnn....",
+    "................................",
+    "................................",
+    "................................",
+    "................................"
   ],
   angry: [
-    ".......oo......oo.......",
-    "......oeoo....ooeo......",
-    ".....oeeeoo..ooeeeo.....",
-    ".....oeeeewooweeeeo.....",
-    "......oowwnwwwweeoo.....",
-    ".....oownwwwnwwwwwoo....",
-    "....owwwn.nwww.nwwwo....",
-    "....owwwwwnwwwwnwwwo....",
-    "....owwwwwwnnnwwwwwo....",
-    "....owwmwwnnnnwwmwwo....",
-    ".....owwwwwn.nwwwwo.....",
-    "......oowwwwwwwwoo......",
-    ".....oowsswwwwsswoo.....",
-    "....owwwsswwwwsswwwo....",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo...",
-    "...owwwwwwwwwwwwwwwwo.o.",
-    "....owwwwwwwwwwwwwo.owo.",
-    ".....oooowwwooooo.owwwo.",
-    ".........ww......owttwo.",
-    "........o..o.....owttwo.",
-    "........o..o......oooo..",
-    "........................",
-    "........................",
-  ],
+    ".........nnn.......nnn..........",
+    "........nwww.n.....nwww.n.......",
+    "........nwwww.n...nwwwwwn.......",
+    "........nwwwwwsssnwwwwwwn.......",
+    "........nwwwwwwwwwwwwwwwnnn.....",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwnnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
+    ".......nwwwwwwwwwwwwwwwwnnnnnn..",
+    ".......nwwwwwwwwwwwwwwwwwnnnn...",
+    "......nwwwwwwwwwwwwwwwwwwgnn....",
+    "......nwwwwwwwwwwwwwwwwwggg.....",
+    "......nwwwwwwwwwwwwwwwwgggg.....",
+    "......nwwwwwwwwwwwwwwwwggwwn....",
+    ".....nnnwwwwwwwwwwwwwwwwwwnnnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".....nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "nwww.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    ".nnn.nnwwwwwwwwwwwwwwwwwwwwwnn..",
+    "....nnnwwwwwwwwwwwwwwwwwwwwwnnn.",
+    ".....nnwwngwwwwwwwwwwwwwwgnwnn..",
+    ".........ngggwwwwwwwwwwggn......",
+    "..........nnnnnggggggnnn........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnn.........",
+    "..........nnnn......nnnn........",
+    "..........nnnn......nnnnn.......",
+    ".........nnnnnn....nnnnnnn......",
+    ".........nnnnnn.....nnnnnn......",
+    "..........nnnn.......nnnn......."
+  ]
 };
+
 const REACTS = ["blink", "nod", "ear"];
 const MOODS = ["happy", "sad", "curious", "sleep", "angry"];
 const MOOD_LINES = {
@@ -525,13 +819,12 @@ const MOOD_LINES = {
   sleep: ["呼…", "困了", "Zzz"],
   angry: ["哼！", "生气了", "不许戳"],
 };
-const IDLE_SIT_LINES = ["歇会儿", "我坐这", "看帖中", "嗯", "……"];
 const MOOD_ICONS = {
-  happy: ["..ee..ee", ".e.ee.e.", ".wwwwww.", "wyywwyyw", "wwwnnwww", "wm.nn.mw", ".wnnnnw.", "..wwww.."],
-  sad: ["..ee..ee", ".e.ee.e.", ".wwwwww.", "w.nww.nw", "wwwnnwww", "wc.n.ncw", ".wwn.nww", "..wwowo."],
-  curious: [".ee...ee", "e.e...e.", ".wwwwww.", "wyywwyyw", "wynwwnyw", "wc.nn.cw", ".wwnwww.", "..wwww.."],
-  sleep: ["......t.", "..ee.t.t", ".e.eet..", ".wwwwww.", "wwnwwwnw", "wwwnnwww", ".wwwwww.", "..wwww.."],
-  angry: ["..ee..ee", ".e.ee.e.", ".wnwwwn.", "wn.ww.nw", "wwwnnwww", "wmnnnnmw", ".wwn.nw.", "..wwww.."],
+  happy: [".nnnnn..", "nwwwww.n", "nww.nwwn", "nww.nwwn", "nwwwn.nn", "nwwwwnnn", ".nwwww.n", "..nnnn.."],
+  sad: [".nnnnn..", "nwwwww.n", "nwwwwwwn", "nww.n.nn", "nwww.nnn", "nwwww.wn", ".nwwww.n", "..nnnn.."],
+  curious: ["nnn.nnn.", "nww.nww.", "nwwwwwwn", "nww.nnnn", "nwwwnnnn", "nwwwwww.", ".nwwww.n", "..nnnn.."],
+  sleep: [".nnnnn.t", "nwwwww.t", "nwwwwwwn", "nww....n", "nww.nnnn", "nwwwwww.", ".nwwww.n", "..nnnn.."],
+  angry: [".nnnnn..", "nwwwww.n", "nwnwwwwn", "nw.nn.nn", "nwwwnnnn", "nwwwwww.", ".nwwww.n", "..nnnn.."]
 };
 const CLICK_LINES = {
   entry: ["嗯？", "要进去吗？", "嘿嘿", "点气泡呀"],
@@ -545,6 +838,12 @@ const BUBBLE_TEXT = {
   workbench: "左边是原帖，右边是工作台。",
   account: "去左边切换显示模式。",
 };
+const PET_WORKBENCH_SLOTS = {
+  portrait: "portrait-slot",
+  author: "author-slot",
+  debate: "debate-slot",
+  fav: "fav-slot",
+};
 const DRAG_THRESHOLD = 8;
 const PET_PAD = 8;
 const PET_HOME_RIGHT = 18;
@@ -552,15 +851,19 @@ const PET_HOME_BOTTOM = 12;
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
-const WALK_BLOCK = "#pet,.chrome,.dialog,.dialog-card,.post-preview,.zhihu-card,.bubble,.chip,.page-bar,.toolbar,.user-rail,.account-card,.query-block,.contrast,.entry-cta,.open-origin,.source-btn,.mode-pick,.pane,button,a,input,textarea,select,label,[role='button']";
 
 const state = {
   query: "手里有 50 万，要不要辞职去开店？",
   note: "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。",
   posts: [],
   contrasts: [],
+  topics: [],
+  topicId: "",
+  topicKind: "",
+  filterPlan: null,
   selectedTags: new Set(),
   sort: "mixed",
+  preferLived: false,
   view: "entry",
   theme: "warm",
 };
@@ -596,27 +899,16 @@ const pet = {
   mood: "",
   tx: 0,
   ty: 0,
-  hideArrived: false,
-  hideEl: null,
-  hideSide: "top",
-  hideX: 0,
-  hideY: 0,
-  peekDx: 0,
-  peekDy: 0,
-  peekUntil: 0,
-  nextPeek: 0,
-  hideSticky: false,
-  passPeek: false,
   sad: false,
   afterRub: "",
   actionUntil: 0,
   nextThink: 0,
   bubbleTimer: 0,
-  lastIdleTalk: 0,
 };
 
 let viewTimer = 0;
 let flashTimer = 0;
+let slotFlashTimer = 0;
 let reactTimer = 0;
 let swayTimer = 0;
 let idleBlinkTimer = 0;
@@ -662,7 +954,9 @@ function mixedScore(post) {
   const comments = Number(post.commentCount) || 0;
   const ageDays = Math.max(0, (Date.now() - postTime(post)) / 86400000);
   const recency = Math.max(0, 180 - ageDays);
-  return votes + comments * 12 + recency * 20;
+  let score = votes + comments * 12 + recency * 20;
+  if (state.preferLived) score += (Number(post.experienceWeight) || 0) * 8000;
+  return score;
 }
 
 function avatarColor(name) {
@@ -684,6 +978,16 @@ function applyTheme(mode, persist) {
   document.querySelectorAll(".mode-pick").forEach((btn) => {
     btn.setAttribute("aria-pressed", btn.dataset.mode === next ? "true" : "false");
   });
+  syncArcadeDecor();
+  drawFox(pet.pose || "idle");
+}
+
+function syncArcadeDecor() {
+  const track = $("arcade-ticker-track");
+  if (!track) return;
+  const q = String(state.query || "").trim();
+  const unit = q ? `知探  ${q}    ` : "知探    ";
+  track.textContent = unit.repeat(8);
 }
 
 function setSurface(view) {
@@ -697,7 +1001,9 @@ function setSurface(view) {
     document.documentElement.setAttribute("data-theme", state.theme);
     $("search-submit").textContent = "筛选";
   }
+  syncArcadeDecor();
   syncChromeHeight();
+  drawFox(pet.pose || "idle");
 }
 
 function syncChromeHeight() {
@@ -725,7 +1031,7 @@ function setBubble(text) {
   const el = $("pet-bubble");
   if (!el) return;
   el.textContent = text;
-  if (pet.mode === "hide" || (pet.mode === "goHome" && pet.sad)) {
+  if (pet.mode === "goHome" && pet.sad) {
     el.classList.add("hidden");
     return;
   }
@@ -769,7 +1075,32 @@ function showView(name) {
   }, VIEW_MS);
 }
 
+function applySearchQuery(raw) {
+  const typed = String(raw == null ? "" : raw).trim();
+  const current = String(state.query || "").trim();
+  const next = typed || current;
+  if (!next) return;
+  const topic = (state.topics || []).find((item) => String(item.query || "").trim() === next);
+  if (topic) {
+    if (topic.id !== state.topicId || next !== current) applyTopic(topic.id);
+    else {
+      renderEntry();
+      renderResults();
+    }
+    return;
+  }
+  state.query = next;
+  if (next !== current) {
+    state.selectedTags.clear();
+    state.preferLived = false;
+  }
+  renderEntry();
+  renderResults();
+}
+
 function enterZhiTan() {
+  const input = $("search-input");
+  applySearchQuery(input ? input.value : state.query);
   showView("results");
 }
 
@@ -779,6 +1110,118 @@ function openOriginal(url, event) {
     event.stopPropagation();
   }
   window.open(url, "_blank", "noopener,noreferrer");
+}
+
+function tagCounts(posts) {
+  const counts = new Map();
+  (posts || []).forEach((post) => {
+    (post.tags || []).forEach((tag) => {
+      counts.set(tag, (counts.get(tag) || 0) + 1);
+    });
+  });
+  return counts;
+}
+
+function deriveFiltersFromQuery(query, kind, posts) {
+  const q = String(query || "");
+  const counts = tagCounts(posts);
+  const has = (tag) => (counts.get(tag) || 0) > 0;
+  const isNews = kind === "news" || /进展|停运|暴雨|新闻|通报|最新/.test(q);
+  const isFood = kind === "food" || /美食|探店|小笼|排队|避坑/.test(q);
+  const isAdvice = kind === "advice" || /开店|转专业|辞职|建议/.test(q);
+  const general = GENERAL_TAGS.filter((tag) => {
+    if (!has(tag)) return false;
+    if (tag === "事实与进展" && !isNews) return false;
+    return true;
+  });
+  const extra = [];
+  if (isNews && has("最新进展")) extra.push("最新进展");
+  if (isFood && has("亲身探店")) extra.push("亲身探店");
+  if (isFood && has("避坑")) extra.push("避坑");
+  if (isAdvice && has("风险与代价")) extra.push("风险与代价");
+  return { general, extra };
+}
+
+function planFiltersForTopic(topic) {
+  if (topic && topic.filterPlan && (topic.filterPlan.general || topic.filterPlan.extra)) {
+    return {
+      general: Array.isArray(topic.filterPlan.general) ? topic.filterPlan.general.slice() : [],
+      extra: Array.isArray(topic.filterPlan.extra) ? topic.filterPlan.extra.slice() : [],
+    };
+  }
+  return deriveFiltersFromQuery(topic?.query || state.query, topic?.kind || state.topicKind, topic?.posts || state.posts);
+}
+
+function visibleFilterLayers() {
+  const counts = tagCounts(state.posts);
+  const plan = planFiltersForTopic({
+    query: state.query,
+    kind: state.topicKind,
+    posts: state.posts,
+    filterPlan: state.filterPlan,
+  });
+  const used = new Set();
+  const take = (list) =>
+    (list || []).filter((tag) => {
+      if (!tag || used.has(tag) || !(counts.get(tag) > 0)) return false;
+      used.add(tag);
+      return true;
+    });
+  const general = take(plan.general);
+  const extra = take(plan.extra);
+  return { general, extra, all: general.concat(extra) };
+}
+
+function topicHasLivedSignal() {
+  return (state.posts || []).some((post) => Number(post.experienceWeight) > 0);
+}
+
+function applyTopic(id, opts) {
+  const topics = state.topics || [];
+  const topic = topics.find((item) => item.id === id) || topics[0];
+  if (!topic) return;
+  state.topicId = topic.id;
+  state.topicKind = topic.kind || "";
+  state.query = topic.query || state.query;
+  state.note = topic.note || state.note;
+  state.filterPlan = topic.filterPlan || null;
+  state.posts = Array.isArray(topic.posts) ? topic.posts : [];
+  state.contrasts = Array.isArray(topic.contrasts) ? topic.contrasts : [];
+  state.selectedTags.clear();
+  state.preferLived = false;
+  if (opts && opts.render === false) return;
+  renderEntry();
+  renderResults();
+}
+
+function normalizeTopic(raw, fallback) {
+  const base = raw && typeof raw === "object" ? raw : {};
+  const fb = fallback && typeof fallback === "object" ? fallback : {};
+  return {
+    id: String(base.id || fb.id || "topic"),
+    kind: String(base.kind || fb.kind || ""),
+    query: String(base.query || fb.query || ""),
+    note: String(base.note || fb.note || ""),
+    filterPlan: base.filterPlan || fb.filterPlan || null,
+    contrasts: Array.isArray(base.contrasts) ? base.contrasts : Array.isArray(fb.contrasts) ? fb.contrasts : [],
+    posts: Array.isArray(base.posts) ? base.posts : Array.isArray(fb.posts) ? fb.posts : [],
+  };
+}
+
+function normalizeTopics(data) {
+  const root = {
+    id: "shop",
+    kind: "advice",
+    query: data.query,
+    note: data.note,
+    filterPlan: data.filterPlan,
+    contrasts: data.contrasts,
+    posts: data.posts,
+  };
+  if (Array.isArray(data.topics) && data.topics.length) {
+    return data.topics.map((item) => normalizeTopic(item, root));
+  }
+  return [normalizeTopic(root)];
 }
 
 function visiblePosts() {
@@ -797,6 +1240,8 @@ function visiblePosts() {
 }
 
 function toggleTag(tag) {
+  const allowed = new Set(visibleFilterLayers().all);
+  if (!allowed.has(tag)) return;
   if (state.selectedTags.has(tag)) state.selectedTags.delete(tag);
   else state.selectedTags.add(tag);
   renderResults();
@@ -823,12 +1268,54 @@ function renderEntry() {
     .join("");
 }
 
+function renderTagButtons(tags) {
+  return tags
+    .map((tag) => {
+      const on = state.selectedTags.has(tag);
+      return `<button type="button" class="bubble" data-tag="${escapeHtml(tag)}" aria-pressed="${on}">${escapeHtml(tag)}</button>`;
+    })
+    .join("");
+}
+
+function renderDemoTopics() {
+  const box = $("demo-topics");
+  if (!box) return;
+  const topics = state.topics || [];
+  if (topics.length < 2) {
+    box.innerHTML = "";
+    box.hidden = true;
+    box.classList.add("hidden");
+    return;
+  }
+  box.hidden = false;
+  box.classList.remove("hidden");
+  box.innerHTML = `<p class="demo-topics-label">示意问题</p>${topics
+    .map((topic) => {
+      const on = topic.id === state.topicId;
+      return `<button type="button" class="demo-topic" data-id="${escapeHtml(topic.id)}" aria-pressed="${on}">${escapeHtml(topic.query)}</button>`;
+    })
+    .join("")}`;
+  box.querySelectorAll(".demo-topic").forEach((btn) => {
+    btn.addEventListener("click", () => applyTopic(btn.dataset.id));
+  });
+}
+
 function renderFilters() {
+  const layers = visibleFilterLayers();
+  const allowed = new Set(layers.all);
+  [...state.selectedTags].forEach((tag) => {
+    if (!allowed.has(tag)) state.selectedTags.delete(tag);
+  });
   const tagBox = $("tag-filters");
-  tagBox.innerHTML = FILTER_TAGS.map((tag) => {
-    const on = state.selectedTags.has(tag);
-    return `<button type="button" class="bubble" data-tag="${escapeHtml(tag)}" aria-pressed="${on}">${escapeHtml(tag)}</button>`;
-  }).join("");
+  const parts = [];
+  if (layers.general.length) {
+    parts.push(`<div class="bubble-row tag-layer" data-layer="general">${renderTagButtons(layers.general)}</div>`);
+  }
+  if (layers.extra.length) {
+    parts.push(`<div class="bubble-row tag-layer" data-layer="extra">${renderTagButtons(layers.extra)}</div>`);
+  }
+  tagBox.innerHTML = parts.join("");
+  tagBox.classList.toggle("is-empty", !parts.length);
   tagBox.querySelectorAll(".bubble").forEach((btn) => {
     btn.addEventListener("click", () => toggleTag(btn.dataset.tag));
   });
@@ -844,6 +1331,19 @@ function renderFilters() {
       renderResults();
     });
   });
+
+  const livedBox = $("lived-toggle");
+  if (livedBox) {
+    if (topicHasLivedSignal()) {
+      livedBox.innerHTML = `<button type="button" class="chip" data-lived="1" aria-pressed="${state.preferLived}">更像真实经历</button>`;
+      livedBox.querySelector("button").addEventListener("click", () => {
+        state.preferLived = !state.preferLived;
+        renderResults();
+      });
+    } else {
+      livedBox.innerHTML = "";
+    }
+  }
 }
 
 function renderCards() {
@@ -852,7 +1352,9 @@ function renderCards() {
   $("empty-filter").classList.toggle("hidden", posts.length > 0);
   list.innerHTML = posts
     .map((post) => {
+      const allowed = new Set(visibleFilterLayers().all);
       const tags = (post.tags || [])
+        .filter((tag) => allowed.has(tag))
         .map((tag) => {
           const on = state.selectedTags.has(tag);
           return `<button type="button" class="bubble" data-tag="${escapeHtml(tag)}" aria-pressed="${on}">${escapeHtml(tag)}</button>`;
@@ -942,10 +1444,12 @@ function cycleHighlight() {
 function renderResults() {
   $("results-query").textContent = state.query;
   $("sample-note").textContent = state.note;
+  renderDemoTopics();
   renderFilters();
   renderCards();
   renderContrast();
   applyTheme(state.theme, false);
+  syncArcadeDecor();
 }
 
 function openWorkbench(post) {
@@ -972,14 +1476,21 @@ function closeConnectDialog() {
   $("connect-dialog").classList.add("hidden");
 }
 
+function wantsArcadeFoxOutline() {
+  const root = document.documentElement;
+  return root.getAttribute("data-theme") === "arcade" && root.dataset.surface === "app";
+}
+
 function drawFox(poseName) {
   const canvas = $("pet-canvas");
   if (!canvas) return;
   const map = FOX_POSES[poseName] || FOX_POSES.idle;
   const rows = map.length;
-  const cols = 24;
-  canvas.width = cols * FOX_SCALE;
-  canvas.height = rows * FOX_SCALE;
+  const cols = (map[0] || "").length;
+  const outline = wantsArcadeFoxOutline();
+  const pad = outline ? 1 : 0;
+  canvas.width = (cols + pad * 2) * FOX_SCALE;
+  canvas.height = (rows + pad * 2) * FOX_SCALE;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   ctx.imageSmoothingEnabled = false;
@@ -987,17 +1498,41 @@ function drawFox(poseName) {
   const swinging = pet.mode === "held";
   if (swinging) {
     ctx.save();
-    ctx.translate(canvas.width / 2, 18);
+    const pivotY = pad * FOX_SCALE + 18;
+    ctx.translate(canvas.width / 2, pivotY);
     ctx.rotate(pet.sway);
-    ctx.translate(-canvas.width / 2, -18);
+    ctx.translate(-canvas.width / 2, -pivotY);
+  }
+  const cells = [];
+  for (let y = 0; y < rows; y += 1) {
+    cells.push(((map[y] || "") + "........................").slice(0, cols));
+  }
+  const occupied = (x, y) => y >= 0 && y < rows && x >= 0 && x < cols && FOX_PALETTE[cells[y][x]];
+  if (outline) {
+    ctx.fillStyle = FOX_OUTLINE;
+    const painted = new Set();
+    for (let y = 0; y < rows; y += 1) {
+      for (let x = 0; x < cols; x += 1) {
+        if (!occupied(x, y)) continue;
+        for (const [dx, dy] of FOX_OUTLINE_DIRS) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (occupied(nx, ny)) continue;
+          const key = `${nx},${ny}`;
+          if (painted.has(key)) continue;
+          painted.add(key);
+          ctx.fillRect((nx + pad) * FOX_SCALE, (ny + pad) * FOX_SCALE, FOX_SCALE, FOX_SCALE);
+        }
+      }
+    }
   }
   for (let y = 0; y < rows; y += 1) {
-    const row = ((map[y] || "") + "........................").slice(0, cols);
+    const row = cells[y];
     for (let x = 0; x < cols; x += 1) {
       const color = FOX_PALETTE[row[x]];
       if (!color) continue;
       ctx.fillStyle = color;
-      ctx.fillRect(x * FOX_SCALE, y * FOX_SCALE, FOX_SCALE, FOX_SCALE);
+      ctx.fillRect((x + pad) * FOX_SCALE, (y + pad) * FOX_SCALE, FOX_SCALE, FOX_SCALE);
     }
   }
   if (swinging) ctx.restore();
@@ -1009,10 +1544,6 @@ function flashBubble(text, ms) {
   setBubble(text);
   clearTimeout(pet.bubbleTimer);
   pet.bubbleTimer = window.setTimeout(() => {
-    if (pet.mode === "hide" && pet.hideArrived) {
-      $("pet-bubble").classList.add("hidden");
-      return;
-    }
     if (pet.mode === "falling" || pet.mode === "tumble" || pet.mode === "rub" || pet.mode === "goHome") return;
     if (isPetMoodOpen()) {
       $("pet-bubble").classList.add("hidden");
@@ -1029,8 +1560,7 @@ function playReact() {
     pet.mode === "falling" ||
     pet.mode === "tumble" ||
     pet.mode === "rub" ||
-    pet.mode === "goHome" ||
-    (pet.mode === "hide" && pet.hideArrived)
+    pet.mode === "goHome"
   ) {
     return;
   }
@@ -1103,40 +1633,21 @@ function setPetPos(x, y) {
   pet.y = next.y;
 }
 
-function applyHideClip() {
-  const el = $("pet");
-  if (!(pet.mode === "hide" && pet.hideArrived)) {
-    el.style.clipPath = "";
-    return;
-  }
-  const peeking = pet.pose === "peek";
-  const side = pet.hideSide;
-  if (side === "top") el.style.clipPath = peeking ? "inset(0 18% calc(100% - 44px) 18%)" : "inset(0 22% calc(100% - 30px) 22%)";
-  else if (side === "bottom") el.style.clipPath = peeking ? "inset(calc(100% - 40px) 20% 0 20%)" : "inset(calc(100% - 28px) 24% 0 24%)";
-  else if (side === "left") el.style.clipPath = peeking ? "inset(12% calc(100% - 40px) 18% 0)" : "inset(16% calc(100% - 26px) 22% 0)";
-  else if (side === "right") el.style.clipPath = peeking ? "inset(12% 0 18% calc(100% - 40px))" : "inset(16% 0 22% calc(100% - 26px))";
-  else el.style.clipPath = "";
-}
-
 function syncPetClass() {
   const el = $("pet");
   const running =
     pet.mode === "goHome" ||
-    pet.mode === "wander" ||
-    pet.mode === "walk" ||
-    (pet.mode === "follow" && pet.following && !isPetPanelOpen()) ||
-    (pet.mode === "hide" && !pet.hideArrived);
+    (pet.mode === "follow" && pet.following && !isPetPanelOpen());
   el.classList.toggle("is-held", pet.mode === "held");
   el.classList.toggle("is-falling", pet.mode === "falling");
   el.classList.toggle("is-tumble", pet.mode === "tumble");
   el.classList.toggle("is-rub", pet.mode === "rub");
   el.classList.toggle("is-running", running);
-  el.classList.toggle("is-hiding", pet.mode === "hide" && pet.hideArrived);
-  el.classList.toggle("is-following", pet.following && pet.mode !== "hide");
+  el.classList.toggle("is-following", pet.following);
   el.classList.toggle("is-flip", pet.flip);
   el.classList.toggle("is-mood-sleep", pet.mood === "sleep" && pet.mode === "idle");
   document.body.classList.toggle("is-pet-drag", pet.mode === "held");
-  applyHideClip();
+  el.style.clipPath = "";
 }
 
 function closePetMenu() {
@@ -1186,15 +1697,37 @@ function openPetMood() {
   positionPetMood();
 }
 
+function flashWorkbenchSlot(el) {
+  document.querySelectorAll(".slot.is-flash").forEach((node) => node.classList.remove("is-flash"));
+  el.classList.add("is-flash");
+  clearTimeout(slotFlashTimer);
+  slotFlashTimer = window.setTimeout(() => el.classList.remove("is-flash"), 1600);
+}
+
+function openWorkbenchSlot(key) {
+  const id = PET_WORKBENCH_SLOTS[key];
+  if (!id) return;
+  closePetMood();
+  closePetMenu();
+  const reveal = () => {
+    const slot = $(id);
+    if (!slot) return;
+    slot.scrollIntoView({ behavior: "smooth", block: "center" });
+    flashWorkbenchSlot(slot);
+  };
+  if (state.view === "workbench") {
+    reveal();
+    return;
+  }
+  showView("workbench");
+  window.setTimeout(reveal, VIEW_MS);
+}
+
 function openPetMenu() {
   closePetMood();
   interruptPet("menu");
   syncFollowLabels();
   $("pet-menu").classList.remove("hidden");
-}
-
-function canRoam() {
-  return state.view === "results" || state.view === "workbench";
 }
 
 function elementUnderPet(cx, cy) {
@@ -1216,34 +1749,14 @@ function dropNearEnter(cx, cy) {
   return cx >= r.left - pad && cx <= r.right + pad && cy >= r.top - pad && cy <= r.bottom + pad;
 }
 
-function exitHide() {
-  pet.hideArrived = false;
-  pet.hideSticky = false;
-  pet.passPeek = false;
-  const el = $("pet");
-  el.classList.remove("is-hiding");
-  el.style.clipPath = "";
-}
-
-function maybeSitTalk(ts) {
-  const now = ts || performance.now();
-  if (now - pet.lastIdleTalk < 14000) return;
-  if (Math.random() > 0.3) return;
-  pet.lastIdleTalk = now;
-  flashBubble(IDLE_SIT_LINES[Math.floor(Math.random() * IDLE_SIT_LINES.length)], 900);
-}
-
-function settleIdle(ts, delay, talk) {
+function settleIdle(ts, delay) {
   pet.mode = "idle";
   pet.sad = false;
-  pet.hideArrived = false;
-  exitHide();
   syncPetClass();
   drawFox(restPose());
   if (!isPetMoodOpen()) setBubble(bubbleForView(state.view));
   const wait = delay != null ? delay : 1800 + Math.random() * 3200;
   pet.nextThink = (ts || performance.now()) + wait;
-  if (talk) maybeSitTalk(ts);
 }
 
 function onPetViewChange(name) {
@@ -1253,7 +1766,6 @@ function onPetViewChange(name) {
     pet.mode === "tumble" ||
     pet.mode === "rub";
   if (locked) return;
-  exitHide();
   if (pet.following && name !== "entry") {
     startFollow(performance.now());
     return;
@@ -1264,7 +1776,6 @@ function onPetViewChange(name) {
 function interruptPet(reason) {
   if (reason !== "mood") closePetMood();
   if (reason === "held") {
-    exitHide();
     clearTimeout(reactTimer);
     pet.mode = "held";
     pet.sad = false;
@@ -1276,14 +1787,10 @@ function interruptPet(reason) {
   if (busyDrop) return;
   if (
     pet.mode === "follow" ||
-    pet.mode === "wander" ||
-    pet.mode === "walk" ||
-    pet.mode === "hide" ||
     pet.mode === "goHome" ||
     pet.mode === "stare" ||
     pet.mode === "react"
   ) {
-    exitHide();
     if (reason === "mood" || reason === "menu") {
       pet.mode = "idle";
       syncPetClass();
@@ -1323,93 +1830,14 @@ function stepToward(tx, ty, speed, ts) {
   return false;
 }
 
-function hideSpots() {
-  const { w, h } = petSize();
-  const foxW = 120;
-  const padX = Math.max(0, (w - foxW) / 2);
-  const spots = [];
-  const add = (el) => {
-    const r = el.getBoundingClientRect();
-    if (r.width < 48 || r.height < 48) return;
-    if (r.bottom < 90 || r.top > window.innerHeight - 36) return;
-    const midX = r.left + r.width / 2 - w / 2;
-    spots.push({
-      el,
-      side: "top",
-      x: midX + (Math.random() * 56 - 28),
-      y: r.top - 24,
-      peekDx: 0,
-      peekDy: -12,
-    });
-    spots.push({
-      el,
-      side: "left",
-      x: r.left - 24 - padX,
-      y: Math.min(Math.max(r.top + 36, r.bottom - h + 16), r.bottom - 40),
-      peekDx: -10,
-      peekDy: 0,
-    });
-    spots.push({
-      el,
-      side: "right",
-      x: r.right - foxW - padX + 24,
-      y: Math.min(Math.max(r.top + 36, r.bottom - h + 16), r.bottom - 40),
-      peekDx: 10,
-      peekDy: 0,
-    });
-    spots.push({
-      el,
-      side: "bottom",
-      x: midX + (Math.random() * 40 - 20),
-      y: r.bottom - 30,
-      peekDx: 0,
-      peekDy: 10,
-    });
-  };
-  if (state.view === "results") {
-    document.querySelectorAll("#result-list .post-preview").forEach(add);
-  }
-  if (state.view === "workbench") {
-    const pane = $("post-card");
-    if (pane && pane.getBoundingClientRect().height > 40) add(pane);
-  }
-  return spots;
-}
-
 function startFollow(ts) {
   pet.following = true;
   pet.mode = "follow";
   pet.sad = false;
-  pet.hideArrived = false;
-  pet.hideSticky = false;
-  pet.passPeek = false;
   pet.followDist = 108 + Math.random() * 28;
   pet.lagX = pet.mouseX || window.innerWidth * 0.5;
   pet.lagY = pet.mouseY || window.innerHeight * 0.5;
-  exitHide();
-  const el = $("pet");
-  el.classList.remove("is-hiding");
-  el.style.clipPath = "";
   syncFollowLabels();
-  syncPetClass();
-}
-
-function startHideAt(pick, ts) {
-  $("pet-bubble").classList.add("hidden");
-  exitHide();
-  pet.mode = "hide";
-  pet.sad = false;
-  pet.hideArrived = false;
-  pet.hideSticky = true;
-  pet.hideEl = pick.el;
-  pet.hideSide = pick.side;
-  pet.tx = pick.x;
-  pet.ty = pick.y;
-  pet.hideX = pick.x;
-  pet.hideY = pick.y;
-  pet.peekDx = pick.peekDx;
-  pet.peekDy = pick.peekDy;
-  pet.actionUntil = (ts || performance.now()) + 999999;
   syncPetClass();
 }
 
@@ -1417,67 +1845,10 @@ function startGoHome(ts, opts) {
   const home = homePos();
   pet.mode = "goHome";
   pet.sad = !!(opts && opts.sad);
-  pet.hideArrived = false;
-  pet.hideSticky = false;
   pet.tx = home.x;
   pet.ty = home.y;
-  exitHide();
   syncPetClass();
   if (pet.sad) $("pet-bubble").classList.add("hidden");
-}
-
-function foxAnchor() {
-  const root = $("pet").getBoundingClientRect();
-  const body = $("pet-body").getBoundingClientRect();
-  return {
-    x: body.left - root.left + body.width / 2,
-    y: body.top - root.top + body.height / 2,
-  };
-}
-
-function nearestHideForPoint(cx, cy) {
-  const spots = hideSpots();
-  let best = null;
-  let bestD = 1e9;
-  spots.forEach((spot) => {
-    const r = spot.el.getBoundingClientRect();
-    const near =
-      cx >= r.left - 56 &&
-      cx <= r.right + 56 &&
-      cy >= r.top - 56 &&
-      cy <= r.bottom + 56;
-    if (!near) return;
-    const { w, h } = petSize();
-    const d = Math.hypot(cx - (spot.x + w / 2), cy - (spot.y + h / 2));
-    if (d < bestD) {
-      best = spot;
-      bestD = d;
-    }
-  });
-  return best;
-}
-
-function startWalkTo(cx, cy) {
-  if (!canRoam() || pet.following) return;
-  const busyDrop =
-    pet.mode === "held" || pet.mode === "falling" || pet.mode === "tumble" || pet.mode === "rub";
-  if (busyDrop) return;
-  closePetMood();
-  closePetMenu();
-  const hide = nearestHideForPoint(cx, cy);
-  if (hide) {
-    startHideAt(hide, performance.now());
-    return;
-  }
-  const anchor = foxAnchor();
-  const next = clampPet(cx - anchor.x, cy - anchor.y);
-  pet.mode = "walk";
-  pet.sad = false;
-  pet.hideSticky = false;
-  pet.tx = next.x;
-  pet.ty = next.y;
-  exitHide();
-  syncPetClass();
 }
 
 function setFollowing(on) {
@@ -1636,17 +2007,13 @@ function tickPet(ts) {
   const takeStep = pet.stepAcc >= stepMs;
   if (takeStep) pet.stepAcc = 0;
 
-  if (pet.mode === "goHome" || pet.mode === "wander" || pet.mode === "walk") {
+  if (pet.mode === "goHome") {
     if (takeStep) {
       const arrived = stepToward(pet.tx, pet.ty, stepPx, ts);
       if (arrived) {
-        if (pet.mode === "goHome") {
-          const home = homePos();
-          setPetPos(home.x, home.y);
-          settleIdle(ts);
-        } else {
-          settleIdle(ts, 2200, true);
-        }
+        const home = homePos();
+        setPetPos(home.x, home.y);
+        settleIdle(ts);
       }
     }
     return;
@@ -1661,40 +2028,6 @@ function tickPet(ts) {
     if (takeStep) {
       const t = followTarget();
       if (t) stepToward(t.x, t.y, 5.6, ts);
-    }
-    return;
-  }
-
-  if (pet.mode === "hide") {
-    if (pet.hideEl && !pet.hideEl.isConnected) {
-      exitHide();
-      settleIdle(ts);
-      return;
-    }
-    if (!pet.hideArrived) {
-      if (takeStep) {
-        const arrived = stepToward(pet.tx, pet.ty, 7, ts);
-        if (arrived) {
-          pet.hideArrived = true;
-          $("pet-bubble").classList.add("hidden");
-          drawFox(restPose());
-          syncPetClass();
-          pet.nextPeek = ts + 500 + Math.random() * 900;
-          maybeSitTalk(ts);
-        }
-      }
-      return;
-    }
-    if (pet.pose !== "peek" && ts >= pet.nextPeek) {
-      drawFox("peek");
-      setPetPos(pet.hideX + pet.peekDx, pet.hideY + pet.peekDy);
-      applyHideClip();
-      pet.peekUntil = ts + 260 + Math.random() * 280;
-    } else if (pet.pose === "peek" && ts >= pet.peekUntil) {
-      drawFox(restPose());
-      setPetPos(pet.hideX, pet.hideY);
-      applyHideClip();
-      pet.nextPeek = ts + 900 + Math.random() * 1600;
     }
     return;
   }
@@ -1754,11 +2087,6 @@ function drawMoodIcons() {
   });
 }
 
-function walkClickBlocked(target) {
-  if (!target || !target.closest) return true;
-  return Boolean(target.closest(WALK_BLOCK));
-}
-
 function bindPet() {
   const root = $("pet");
   const body = $("pet-body");
@@ -1790,6 +2118,11 @@ function bindPet() {
 
   $("pet-mood").addEventListener("click", (event) => {
     event.stopPropagation();
+    const slotBtn = event.target.closest("[data-slot]");
+    if (slotBtn) {
+      openWorkbenchSlot(slotBtn.dataset.slot);
+      return;
+    }
     const moodBtn = event.target.closest("[data-mood]");
     if (moodBtn) applyMood(moodBtn.dataset.mood);
   });
@@ -1884,11 +2217,6 @@ function bindPet() {
       closePetMenu();
       closePetMood();
     }
-    if (onPet) return;
-    if (event.button !== 0) return;
-    if (!canRoam() || pet.following) return;
-    if (walkClickBlocked(event.target)) return;
-    startWalkTo(event.clientX, event.clientY);
   });
 
   window.addEventListener("resize", () => {
@@ -1917,9 +2245,7 @@ function bindChrome() {
   $("nav-account").addEventListener("click", () => showView("account"));
   $("search-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    $("search-input").value = state.query;
-    if (state.view === "entry") enterZhiTan();
-    else showView("results");
+    enterZhiTan();
   });
   $("enter-from-zhihu").addEventListener("click", () => enterZhiTan());
   document.querySelectorAll(".js-back-results").forEach((btn) => {
@@ -1952,10 +2278,8 @@ async function loadSamples() {
   const res = await fetch("../data/sample-posts.json");
   if (!res.ok) throw new Error("sample-posts.json 读取失败");
   const data = await res.json();
-  state.query = data.query || state.query;
-  state.note = data.note || state.note;
-  state.posts = Array.isArray(data.posts) ? data.posts : [];
-  state.contrasts = Array.isArray(data.contrasts) ? data.contrasts : [];
+  state.topics = normalizeTopics(data);
+  applyTopic(state.topics[0]?.id, { render: false });
 }
 
 async function init() {
