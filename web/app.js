@@ -8,6 +8,12 @@ const SORTS = [
 ];
 const AVATAR_COLORS = ["#1772f6", "#e6a23c", "#67c23a", "#f56c6c", "#9b59b6", "#13c2c2"];
 const FOX_SCALE = 3;
+const FOX_OUTLINE = "#E8F0FF";
+const FOX_OUTLINE_DIRS = [
+  [-1, -1], [0, -1], [1, -1],
+  [-1, 0],           [1, 0],
+  [-1, 1],  [0, 1],  [1, 1],
+];
 const FOX_PALETTE = {
   ".": null,
   n: "#141414",
@@ -973,6 +979,7 @@ function applyTheme(mode, persist) {
     btn.setAttribute("aria-pressed", btn.dataset.mode === next ? "true" : "false");
   });
   syncArcadeDecor();
+  drawFox(pet.pose || "idle");
 }
 
 function syncArcadeDecor() {
@@ -996,6 +1003,7 @@ function setSurface(view) {
   }
   syncArcadeDecor();
   syncChromeHeight();
+  drawFox(pet.pose || "idle");
 }
 
 function syncChromeHeight() {
@@ -1271,14 +1279,21 @@ function closeConnectDialog() {
   $("connect-dialog").classList.add("hidden");
 }
 
+function wantsArcadeFoxOutline() {
+  const root = document.documentElement;
+  return root.getAttribute("data-theme") === "arcade" && root.dataset.surface === "app";
+}
+
 function drawFox(poseName) {
   const canvas = $("pet-canvas");
   if (!canvas) return;
   const map = FOX_POSES[poseName] || FOX_POSES.idle;
   const rows = map.length;
   const cols = (map[0] || "").length;
-  canvas.width = cols * FOX_SCALE;
-  canvas.height = rows * FOX_SCALE;
+  const outline = wantsArcadeFoxOutline();
+  const pad = outline ? 1 : 0;
+  canvas.width = (cols + pad * 2) * FOX_SCALE;
+  canvas.height = (rows + pad * 2) * FOX_SCALE;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   ctx.imageSmoothingEnabled = false;
@@ -1286,17 +1301,41 @@ function drawFox(poseName) {
   const swinging = pet.mode === "held";
   if (swinging) {
     ctx.save();
-    ctx.translate(canvas.width / 2, 18);
+    const pivotY = pad * FOX_SCALE + 18;
+    ctx.translate(canvas.width / 2, pivotY);
     ctx.rotate(pet.sway);
-    ctx.translate(-canvas.width / 2, -18);
+    ctx.translate(-canvas.width / 2, -pivotY);
+  }
+  const cells = [];
+  for (let y = 0; y < rows; y += 1) {
+    cells.push(((map[y] || "") + "........................").slice(0, cols));
+  }
+  const occupied = (x, y) => y >= 0 && y < rows && x >= 0 && x < cols && FOX_PALETTE[cells[y][x]];
+  if (outline) {
+    ctx.fillStyle = FOX_OUTLINE;
+    const painted = new Set();
+    for (let y = 0; y < rows; y += 1) {
+      for (let x = 0; x < cols; x += 1) {
+        if (!occupied(x, y)) continue;
+        for (const [dx, dy] of FOX_OUTLINE_DIRS) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (occupied(nx, ny)) continue;
+          const key = `${nx},${ny}`;
+          if (painted.has(key)) continue;
+          painted.add(key);
+          ctx.fillRect((nx + pad) * FOX_SCALE, (ny + pad) * FOX_SCALE, FOX_SCALE, FOX_SCALE);
+        }
+      }
+    }
   }
   for (let y = 0; y < rows; y += 1) {
-    const row = ((map[y] || "") + "........................").slice(0, cols);
+    const row = cells[y];
     for (let x = 0; x < cols; x += 1) {
       const color = FOX_PALETTE[row[x]];
       if (!color) continue;
       ctx.fillStyle = color;
-      ctx.fillRect(x * FOX_SCALE, y * FOX_SCALE, FOX_SCALE, FOX_SCALE);
+      ctx.fillRect((x + pad) * FOX_SCALE, (y + pad) * FOX_SCALE, FOX_SCALE, FOX_SCALE);
     }
   }
   if (swinging) ctx.restore();
