@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { loadBackendEnv, readConfig } from "./config.js";
 import { createOfficialClient } from "./official-client.js";
 import { createPostsService } from "./posts-service.js";
+import { handleDebate } from "./debate.js";
 import { questionUrlFromSource } from "./normalizer.js";
 
 class RequestError extends Error {}
@@ -42,7 +43,7 @@ function applyCors(req, res, origins) {
     res.setHeader("Vary", "Origin");
     if (origin && origins.includes(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
   }
-  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Accept");
   res.setHeader("Access-Control-Max-Age", "600");
   if (allowed && req.method === "OPTIONS" && req.headers["access-control-request-private-network"] === "true") {
@@ -76,14 +77,25 @@ export function createApiServer({ config = readConfig(), service } = {}) {
       res.end();
       return;
     }
+    const url = new URL(req.url, "http://localhost");
+    const route = url.pathname.replace(/\/$/, "");
+    // 辩驳模块（图解台）：POST 入口，交给 debate.js 自行处理；其余路由仍然只允许 GET
+    if (route.startsWith("/api/debate")) {
+      try {
+        await handleDebate(req, res, route);
+      } catch {
+        if (!res.headersSent) {
+          json(res, 500, { error: { code: "internal_error", message: "辩驳模块处理失败" } });
+        }
+      }
+      return;
+    }
     if (req.method !== "GET") {
       res.setHeader("Allow", "GET, OPTIONS");
       json(res, 405, { error: { code: "method_not_allowed", message: "Only GET and OPTIONS are supported" } });
       return;
     }
     try {
-      const url = new URL(req.url, "http://localhost");
-      const route = url.pathname.replace(/\/$/, "");
       if (route === "/api/health") {
         json(res, 200, postsService.health());
       } else if (route === "/api/posts/search" || route === "/api/posts/related") {

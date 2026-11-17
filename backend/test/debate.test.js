@@ -190,8 +190,9 @@ test("handleDebate 非 POST 返回 405，未知路由 404，错误用中文 mess
   assert.ok(/[\u4e00-\u9fa5]/.test(JSON.parse(res404.body).error.message), "message 应为中文");
 });
 
-test("handleDebate 请求体超过 4KB 返回 413", async () => {
-  const huge = "x".repeat(5000);
+test("handleDebate 请求体超过 256KB 返回 413", async () => {
+  // 上限已从 4KB 提到 256KB：真实帖子的 summary 是千字级，5 篇约 18KB 属正常请求
+  const huge = "x".repeat(300 * 1024);
   const res = mockRes();
   await handleDebate(mockReq(huge, { raw: true }), res, "/api/debate/start");
   assert.equal(res.statusCode, 413);

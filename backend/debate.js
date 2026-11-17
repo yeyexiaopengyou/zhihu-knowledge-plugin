@@ -152,7 +152,10 @@ function makeLabel(tag, post) {
 // 所有引用句都是 summary 子串，保证随时能回答「你凭什么这么说」并跳回原帖。
 export function buildPersona(post, label, index = 0) {
   if (!post || typeof post !== "object") throw new TypeError("buildPersona 需要一篇合法的 post");
-  const sentences = splitSentences(typeof post.summary === "string" ? post.summary : "");
+  // 真实知乎正文开头常带「作者 / 公众号 / 编辑 / 图源」等署名行，且多用换行分隔。
+  // 先把换行当句末，再过滤掉这类样板句，避免把署名行当成「核心信念」。
+  const raw = typeof post.summary === "string" ? post.summary.replace(/\r?\n+/gu, "。") : "";
+  const sentences = cleanSentences(splitSentences(raw));
   return {
     personaId: `p${index + 1}`,
     name: PERSONA_NAMES[index] || `第${index + 1}位`,
@@ -169,6 +172,20 @@ export function buildPersona(post, label, index = 0) {
 function pickBelief(sentences) {
   const first = sentences[0] || "";
   return first.length > 40 ? `${first.slice(0, 40)}…` : first;
+}
+
+// 真实正文里的署名/来源样板句（短且含这些词），不能当成答主的观点
+const BOILERPLATE_SIGNALS = Object.freeze([
+  "公众号", "编辑", "责编", "作者", "来源", "图源", "发自", "排版", "审核",
+  "本文", "原标题", "题图", "视觉", "监制", "校对", "实习生",
+]);
+
+// 过滤样板句；若过滤后为空则保留原样（宁可留着，也不要让 belief 变成空串）
+function cleanSentences(sentences) {
+  const kept = sentences.filter(
+    (sentence) => !(sentence.length <= 30 && BOILERPLATE_SIGNALS.some((word) => sentence.includes(word))),
+  );
+  return kept.length ? kept : sentences;
 }
 
 // 优先挑含「不要/别/必须/只有」的句子，没有则取最后一句；只返回一条
@@ -202,6 +219,13 @@ export function cutFragments(text, { maxFragments = 2, completeness = 0.08 } = {
     const tail = fragments.slice(1);
     const longest = tail.reduce((a, b) => (a.length >= b.length ? a : b));
     fragments = [fragments[0], ...tail.filter((f) => f !== longest)];
+    ratio = sumLength(fragments) / source.length;
+  }
+  // 只剩一片仍超标（对方原话本身就是一句短引用）时，按上限截前缀——
+  // 前缀仍是子序列，既保住「误读方向」又不会把整句原样搬过去。
+  if (fragments.length === 1 && ratio > limit) {
+    const keep = Math.max(2, Math.floor(source.length * limit));
+    fragments = [fragments[0].slice(0, keep).trim()].filter((fragment) => fragment.length >= 2);
     ratio = sumLength(fragments) / source.length;
   }
   return { fragments, completeness: Number(ratio.toFixed(2)) };
@@ -510,8 +534,10 @@ async function askModelYes(llm, candidate, text) {
 
 // ===================== 4.7 handleDebate =====================
 // 它解决的问题：给主 Agent 在 server.js 里接线用的 HTTP 入口。本文件只实现处理逻辑，绝不改
-// server.js。请求体 4KB 上限、15 秒超时、错误一律中文 { error: { code, message } }。
-const BODY_LIMIT = 4 * 1024; // 4KB
+// server.js。请求体 256KB 上限、15 秒超时、错误一律中文 { error: { code, message } }。
+// 注：上限从 4KB 调到 256KB —— 真实知乎回答的 summary 是千字级正文（实测 1037–1068 字），
+//     5 篇帖子随 POST 传过来约 18KB，4KB 会直接把正常请求打成 413。
+const BODY_LIMIT = 256 * 1024; // 256KB
 const TIME_LIMIT_MS = 15 * 1000; // 15 秒
 const sharedEngine = createDebateEngine({ llm: null }); // 默认模板引擎，不联网
 
