@@ -105,12 +105,12 @@
           <span>返回结果页</span>
         </button>
       </div>
-      <p class="hint">工作台：左边是原帖卡片，右边是画像、AI 帖主、AI 辩驳、收藏卡带。</p>
+      <p class="hint">工作台：左边是原帖卡片，右边是情景问卷、AI 帖主、AI 辩驳、收藏卡带。</p>
       <div class="workbench">
         <article id="post-card" class="pane"></article>
         <aside class="pane">
           <div id="pet-slot" class="slot">刘看山在右下角，可点、可拖。</div>
-          <div id="portrait-slot" class="slot">人物画像</div>
+          <div id="portrait-slot" class="slot">情景问卷</div>
           <div id="author-slot" class="slot">AI 帖主</div>
           <div id="debate-slot" class="slot">AI 辩驳</div>
           <div id="fav-slot" class="slot">收藏卡带</div>
@@ -165,7 +165,15 @@
 
   <aside id="pet" class="pet" role="group" aria-label="桌宠刘看山">
     <button type="button" id="pet-bubble" class="pet-bubble">要用知探筛选这批结果吗？</button>
-    <div id="pet-mood" class="pet-mood hidden" role="dialog" aria-label="看山表情">
+    <div id="pet-mood" class="pet-mood hidden" role="dialog" aria-label="看山功能和表情">
+      <p class="pet-mood-kicker">功能</p>
+      <div class="pet-mood-tools" role="group" aria-label="工作台功能">
+        <button type="button" data-slot="portrait">情景问卷</button>
+        <button type="button" data-slot="author">AI 帖主</button>
+        <button type="button" data-slot="debate">AI 辩驳</button>
+        <button type="button" data-slot="fav">收藏卡带</button>
+      </div>
+      <p class="pet-mood-kicker">表情</p>
       <div class="pet-mood-grid" role="group" aria-label="表情">
         <button type="button" data-mood="happy" title="开心"><canvas width="32" height="32" aria-hidden="true"></canvas><span>开心</span></button>
         <button type="button" data-mood="sad" title="委屈"><canvas width="32" height="32" aria-hidden="true"></canvas><span>委屈</span></button>

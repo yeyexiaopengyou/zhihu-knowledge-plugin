@@ -838,6 +838,12 @@ const BUBBLE_TEXT = {
   workbench: "左边是原帖，右边是工作台。",
   account: "去左边切换显示模式。",
 };
+const PET_WORKBENCH_SLOTS = {
+  portrait: "portrait-slot",
+  author: "author-slot",
+  debate: "debate-slot",
+  fav: "fav-slot",
+};
 const DRAG_THRESHOLD = 8;
 const PET_PAD = 8;
 const PET_HOME_RIGHT = 18;
@@ -902,6 +908,7 @@ const pet = {
 
 let viewTimer = 0;
 let flashTimer = 0;
+let slotFlashTimer = 0;
 let reactTimer = 0;
 let swayTimer = 0;
 let idleBlinkTimer = 0;
@@ -1068,7 +1075,32 @@ function showView(name) {
   }, VIEW_MS);
 }
 
+function applySearchQuery(raw) {
+  const typed = String(raw == null ? "" : raw).trim();
+  const current = String(state.query || "").trim();
+  const next = typed || current;
+  if (!next) return;
+  const topic = (state.topics || []).find((item) => String(item.query || "").trim() === next);
+  if (topic) {
+    if (topic.id !== state.topicId || next !== current) applyTopic(topic.id);
+    else {
+      renderEntry();
+      renderResults();
+    }
+    return;
+  }
+  state.query = next;
+  if (next !== current) {
+    state.selectedTags.clear();
+    state.preferLived = false;
+  }
+  renderEntry();
+  renderResults();
+}
+
 function enterZhiTan() {
+  const input = $("search-input");
+  applySearchQuery(input ? input.value : state.query);
   showView("results");
 }
 
@@ -1665,6 +1697,32 @@ function openPetMood() {
   positionPetMood();
 }
 
+function flashWorkbenchSlot(el) {
+  document.querySelectorAll(".slot.is-flash").forEach((node) => node.classList.remove("is-flash"));
+  el.classList.add("is-flash");
+  clearTimeout(slotFlashTimer);
+  slotFlashTimer = window.setTimeout(() => el.classList.remove("is-flash"), 1600);
+}
+
+function openWorkbenchSlot(key) {
+  const id = PET_WORKBENCH_SLOTS[key];
+  if (!id) return;
+  closePetMood();
+  closePetMenu();
+  const reveal = () => {
+    const slot = $(id);
+    if (!slot) return;
+    slot.scrollIntoView({ behavior: "smooth", block: "center" });
+    flashWorkbenchSlot(slot);
+  };
+  if (state.view === "workbench") {
+    reveal();
+    return;
+  }
+  showView("workbench");
+  window.setTimeout(reveal, VIEW_MS);
+}
+
 function openPetMenu() {
   closePetMood();
   interruptPet("menu");
@@ -2060,6 +2118,11 @@ function bindPet() {
 
   $("pet-mood").addEventListener("click", (event) => {
     event.stopPropagation();
+    const slotBtn = event.target.closest("[data-slot]");
+    if (slotBtn) {
+      openWorkbenchSlot(slotBtn.dataset.slot);
+      return;
+    }
     const moodBtn = event.target.closest("[data-mood]");
     if (moodBtn) applyMood(moodBtn.dataset.mood);
   });
@@ -2182,9 +2245,7 @@ function bindChrome() {
   $("nav-account").addEventListener("click", () => showView("account"));
   $("search-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    $("search-input").value = state.query;
-    if (state.view === "entry") enterZhiTan();
-    else showView("results");
+    enterZhiTan();
   });
   $("enter-from-zhihu").addEventListener("click", () => enterZhiTan());
   document.querySelectorAll(".js-back-results").forEach((btn) => {
