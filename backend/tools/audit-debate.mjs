@@ -90,6 +90,17 @@ try {
   record("createDebate 产出 ≥2 个分身", debate.personas.length >= 2, `${debate.personas.length} 个`);
   const srcOk = debate.personas.every((p) => p.source?.contentId && p.source?.url && p.source?.title && p.source?.summary);
   record("每个分身绑定完整来源（4 字段）", srcOk);
+  // 缺口 1：作者公开信息参与分身（只加字段，不改既有逻辑）
+  const authorOk = debate.personas.every((p) => p.authorInfo && typeof p.authorInfo.credibilityHint === "string");
+  record("每个分身带作者公开信息（authorInfo）", authorOk);
+  // 缺口 2：情景入参缺省时行为与改造前一致
+  record("不传情景时 debate.scenario 为 null", debate.scenario === null, String(debate.scenario));
+  const legacyPrompt = D.buildLlmPrompt(debate.personas[0], { fragments: ["测试碎片"] }, null);
+  const scenePrompt = D.buildLlmPrompt(debate.personas[0], { fragments: ["测试碎片"] }, "手里有50万，不敢all in");
+  record("不传情景时 prompt 不含「读者处境」", !legacyPrompt.includes("读者处境"));
+  record("传情景时 prompt 含「读者处境」", scenePrompt.includes("读者处境"));
+  record("normalizeScenario 空值 → null", D.normalizeScenario(null, "") === null);
+  record("normalizeScenario 对象+文本 → 拼接", String(D.normalizeScenario({ budget: "50万" }, "不敢all in")).includes("50万"));
 } catch (error) {
   record("createDebate 可运行", false, error.message);
 }

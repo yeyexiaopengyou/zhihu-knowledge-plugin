@@ -161,6 +161,7 @@ export function buildPersona(post, label, index = 0) {
     neverYield: pickNeverYield(sentences), // 只许一条
     quotes: pickQuotes(sentences), // 2–3 句，每句都是 summary 子串
     basisNote: buildBasisNote(post, sentences), // 「依据来自哪篇」，用户可据此复核
+    authorInfo: buildAuthorInfo(post), // 作者公开信息：名字/头像/赞数 + 规则化可信度提示
   };
 }
 
@@ -172,6 +173,24 @@ function buildBasisNote(post, sentences) {
   const first = String(sentences?.[0] || "").slice(0, 24);
   const tail = first ? `，取其中「${first}…」及后续句子提炼` : "，按其公开摘要提炼";
   return `依据《${title}》——${who}的这篇回答${tail}。`;
+}
+
+// 作者公开信息：数据包里与作者相关的只有名字、头像、赞数、评论数（没有签名/简介）。
+// credibilityHint 是纯规则映射，不调模型、不编造；前端可自行决定是否展示。
+function buildAuthorInfo(post) {
+  const voteUpCount = Number(post?.voteUpCount) || 0;
+  // 官方搜索接口常常不返回赞数（为 0 或缺失）。此时不能硬说「少量认同」——
+  // 那是数据缺失，不是"没人认可"。返回空串，前端可显示「—」或直接不显示。
+  const credibilityHint = voteUpCount <= 0
+    ? ""
+    : voteUpCount >= 10000 ? "高赞回答" : voteUpCount >= 1000 ? "较多认同" : "少量认同";
+  return {
+    name: String(post?.authorName || "").trim(),
+    avatar: String(post?.authorAvatar || "").trim(),
+    voteUpCount,
+    commentCount: Number(post?.commentCount) || 0,
+    credibilityHint,
+  };
 }
 
 function pickBelief(sentences) {
@@ -303,7 +322,7 @@ export function createDebateEngine({ llm = null } = {}) {
   const mode = typeof llm === "function" ? "llm" : "template";
 
   // 生成一场 Debate（rounds 为空），分身来自确定性分组，每人绑定真实来源帖
-  function createDebate({ posts, sourceContentId, maxGroups = 5 } = {}) {
+  function createDebate({ posts, sourceContentId, maxGroups = 5, scenario = null } = {}) {
     const list = Array.isArray(posts) ? posts : [];
     if (list.length === 0) throw new TypeError("createDebate 需要非空的 posts");
     const personas = buildPersonas(list, clusterPersonas(list, { maxGroups }));
@@ -314,6 +333,7 @@ export function createDebateEngine({ llm = null } = {}) {
       topicQuery: topic.title || "",
       sourceContentId: sourceContentId || topic.contentId,
       personas, rounds: [], state: "in_progress", createdAt: new Date().toISOString(),
+      scenario: typeof scenario === "string" && scenario ? scenario : null,
     };
   }
 
@@ -331,7 +351,7 @@ export function createDebateEngine({ llm = null } = {}) {
     const receivedFrom = realText ? "utterance" : "quote";
     const received = cutFragments(realText || firstQuote(target), { maxFragments: 2 });
     received.from = receivedFrom;
-    const utterance = await makeUtterance({ attacker, target, received, index, llm });
+    const utterance = await makeUtterance({ attacker, target, received, index, llm, scenario: debate.scenario || null });
     const stamps = await stampFallacies(utterance, debate, target.personaId, llm, received);
     return { index, attacker: attacker.personaId, target: target.personaId, received, utterance, stamps };
   }
@@ -380,7 +400,7 @@ function firstQuote(persona) {
 // 关键教训（实测）：只写「本轮战术：逼它选边」这种抽象标签是无效的——
 // 模型会把它当学术名词，然后回退到默认的吵架模式（曲解对方 = 稻草人）。
 // 所以每个模块必须给：制造公式 + 强制句式 + 禁用词，并配一条「禁止稻草人」的负向约束。
-async function makeUtterance({ attacker, target, received, index, llm }) {
+async function makeUtterance({ attacker, target, received, index, llm, scenario = null }) {
   const tactic = TACTIC_MODULES[(index - 1) % TACTIC_MODULES.length];
   const base = templateUtterance({ attacker, target, received, index });
   const withTactic = { ...base, tactic: tactic.name, targetFallacy: tactic.fallacy };
@@ -388,7 +408,7 @@ async function makeUtterance({ attacker, target, received, index, llm }) {
   try {
     const text = await llm({
       system: buildDebaterSystem(tactic),
-      user: buildLlmPrompt(attacker, received),
+      user: buildLlmPrompt(attacker, received, scenario),
     });
     const clean = typeof text === "string" ? text.trim() : "";
     if (!clean) return withTactic; // 模型空返回 → 回退模板，保证永远有完整发言
@@ -445,14 +465,18 @@ function extremize(fragment) {
 }
 
 // 组织给模型的提示词：喂进我方原话与听到的残缺碎片，强调只能用原话
-function buildLlmPrompt(attacker, received) {
+// 导出以便自检：保证「不传情景」时产出与改造前逐字节相同
+export function buildLlmPrompt(attacker, received, scenario = null) {
   const mine = (attacker.quotes || []).map((quote) => quote.text).join(" / ");
-  return [
+  const lines = [
     `我的立场原话：${mine}`,
     `我从对方那只听到这些残缺碎片：${received.fragments.join(" / ")}`,
     `我的绝不退让：${attacker.neverYield}`,
-    "请只用我的原话，写一句不超过 40 字、尖锐、不解释的攻击。",
-  ].join("\n");
+  ];
+  // 情景问卷（可选）：只在有值时追加，缺省时行为与改造前完全一致
+  if (scenario) lines.push(`读者处境（只作背景，不许编造超出此范围的事实）：${scenario}`);
+  lines.push("请只用我的原话，写一句不超过 40 字、尖锐、不解释的攻击。");
+  return lines.join("\n");
 }
 
 // 盖章。
@@ -683,6 +707,7 @@ export function buildDigest(debate) {
     sourceContentId: debate?.sourceContentId || "",
     state: debate?.state || "in_progress",
     rounds: rounds.length,
+    scenario: debate?.scenario || null,
     sources,
     stamps,
     standpoints,
@@ -711,10 +736,13 @@ export async function handleDebate(req, res, route) {
 // 按路由分发到 start / round，其余返回 404
 async function dispatch(route, payload) {
   if (route === "/api/debate/start") {
-    const { posts, sourceContentId, maxGroups = 5 } = payload || {};
+    const { posts, sourceContentId, maxGroups = 5, scenario = null, scenarioText = "" } = payload || {};
     // 入参设上限：防止有人传 1000 组把聚类和后续轮次撑爆
     const groups = Math.min(Math.max(Number(maxGroups) || 3, 2), 6);
-    return getEngine().createDebate({ posts, sourceContentId, maxGroups: groups });
+    return getEngine().createDebate({
+      posts, sourceContentId, maxGroups: groups,
+      scenario: normalizeScenario(scenario, scenarioText),
+    });
   }
   if (route === "/api/debate/round") {
     const { debate, index } = payload || {};
@@ -734,6 +762,23 @@ async function dispatch(route, payload) {
     return buildDigest(debate); // 交给「收藏卡带」勾选收藏的记录
   }
   throw new HttpError(404, "not_found", "未找到该辩驳接口");
+}
+
+// 情景问卷归一化。问卷同学的答卷格式还没定，所以这里「对象 / 自由文本」都收，
+// 只做宽松拼接 + 长度上限，不做结构校验。两者都为空 → 返回 null，全链路行为与改造前一致。
+const SCENARIO_MAX_CHARS = 500;
+export function normalizeScenario(scenario, scenarioText) {
+  const parts = [];
+  if (scenario && typeof scenario === "object" && !Array.isArray(scenario)) {
+    for (const [key, value] of Object.entries(scenario)) {
+      if (typeof value === "string" && value.trim()) parts.push(`${key}:${value.trim()}`);
+      else if (typeof value === "number" || typeof value === "boolean") parts.push(`${key}:${String(value)}`);
+    }
+  }
+  const free = String(scenarioText || "").trim();
+  if (free) parts.push(free);
+  if (parts.length === 0) return null;
+  return parts.join("；").slice(0, SCENARIO_MAX_CHARS);
 }
 
 // 读取请求体，超过 256KB 立即中止并抛 413
