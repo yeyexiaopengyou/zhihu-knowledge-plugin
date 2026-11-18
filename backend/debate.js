@@ -394,7 +394,7 @@ export function createDebateEngine({ llm = null } = {}) {
     const received = cutFragments(realText || firstQuote(target), { maxFragments: 2 });
     received.from = receivedFrom;
     const utterance = await makeUtterance({ attacker, target, received, index, llm });
-    const stamps = await stampFallacies(utterance, debate, target.personaId, llm);
+    const stamps = await stampFallacies(utterance, debate, target.personaId, llm, received);
     return { index, attacker: attacker.personaId, target: target.personaId, received, utterance, stamps };
   }
 
@@ -516,8 +516,11 @@ function buildLlmPrompt(attacker, received) {
 }
 
 // 盖章：规则先筛；有模型则要求两次独立确认都「是」，无模型则规则命中即盖
-async function stampFallacies(utterance, debate, targetId, llm) {
-  const previous = { text: lastUtteranceText(debate, targetId) };
+// 红鲱鱼的对照基准必须是「它实际收到的碎片」——攻击方只看到碎片，
+// 用对方完整发言当基准会导致「回应了碎片也算偏题」的系统性误判。
+async function stampFallacies(utterance, debate, targetId, llm, received = null) {
+  const heard = (received?.fragments || []).join("");
+  const previous = { text: heard || lastUtteranceText(debate, targetId) };
   const candidates = detectFallacies(utterance, previous); // 先确定性拿到候选
   if (typeof llm !== "function") return candidates;
   const confirmed = [];

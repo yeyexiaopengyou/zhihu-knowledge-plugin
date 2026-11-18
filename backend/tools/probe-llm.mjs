@@ -52,6 +52,25 @@ if (!apiKey || !baseUrlRaw || !model) {
   process.exit(1);
 }
 
+// 明显不像密钥的值：提前拦住，别浪费一次请求
+const keyProblem = /\s/u.test(apiKey)
+  ? "key 里含空格 —— 多半把「命令」或「一整行」粘进来了"
+  : /[\\/]/u.test(apiKey)
+    ? "key 里含 / 或 \\ —— 多半把「文件路径」粘进来了"
+    : apiKey.length > 200
+      ? "key 超过 200 位 —— 粘错了"
+      : "";
+if (keyProblem) {
+  console.log(`\n❌ ${keyProblem}`);
+  console.log(`   当前值：${mask(apiKey)}`);
+  console.log("   LLM_API_KEY 那一行只能放密钥本身，形如：LLM_API_KEY=sk-xxxxxxxx");
+  console.log("   不要放 notepad 命令、不要放文件路径、不要带引号或空格。");
+  process.exit(2);
+}
+if (!/^sk-/u.test(apiKey)) {
+  console.log(`\n⚠️  提示：${mask(apiKey)} 不是 sk- 开头。DeepSeek 的 key 以 sk- 开头，若不是请确认是否用错了服务商。`);
+}
+
 // 候选：先试原样，再试「去掉 /v1」或「补上 /v1」，避免拼出 /v1/v1 这种噪音
 const bases = baseUrlRaw.endsWith("/v1")
   ? [baseUrlRaw, baseUrlRaw.replace(/\/v1$/u, "")]
