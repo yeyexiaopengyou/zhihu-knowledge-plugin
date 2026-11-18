@@ -182,6 +182,60 @@ test("handleDebate start 返回含 personas 的 Debate；round 追加一轮", as
   assert.equal(result.debate.rounds.length, 1);
 });
 
+test("round 接受数字字符串 index；轮次对不上时给 hint 而不是报错", async () => {
+  const startRes = mockRes();
+  await handleDebate(mockReq({ posts, sourceContentId: "sample-answer-001" }), startRes, "/api/debate/start");
+  const debate = JSON.parse(startRes.body);
+
+  // 前端从 dataset / 输入框里拿到的是 "1"，不该被判成参数不合法
+  const first = mockRes();
+  await handleDebate(mockReq({ debate, index: "1" }), first, "/api/debate/round");
+  assert.equal(first.statusCode, 200);
+  const step1 = JSON.parse(first.body);
+  assert.equal(step1.round.index, 1);
+  assert.equal(step1.debate.hint, undefined, "轮次连续时不该有 hint");
+
+  // 忘了把 debate 赋回去：rounds 还是 0，却能接着跑 → 只提示，不阻断
+  const skipped = mockRes();
+  await handleDebate(mockReq({ debate, index: 3 }), skipped, "/api/debate/round");
+  assert.equal(skipped.statusCode, 200);
+  const step3 = JSON.parse(skipped.body);
+  assert.match(step3.debate.hint, /debate/, "应提示 debate 没被赋回");
+});
+
+test("round 参数不对时报中文指路信息，不返回 500", async () => {
+  const noDebate = mockRes();
+  await handleDebate(mockReq({ index: 1 }), noDebate, "/api/debate/round");
+  assert.equal(noDebate.statusCode, 400);
+  assert.equal(JSON.parse(noDebate.body).error.code, "invalid_params");
+  assert.match(JSON.parse(noDebate.body).error.message, /debate/);
+
+  // 传了个空对象：以前会掉进 500，现在应直接说清楚
+  const emptyDebate = mockRes();
+  await handleDebate(mockReq({ debate: {}, index: 1 }), emptyDebate, "/api/debate/round");
+  assert.equal(emptyDebate.statusCode, 400);
+  assert.match(JSON.parse(emptyDebate.body).error.message, /personas/);
+
+  const badIndex = mockRes();
+  await handleDebate(
+    mockReq({ debate: { personas: [{}, {}] }, index: 99 }),
+    badIndex,
+    "/api/debate/round",
+  );
+  assert.equal(badIndex.statusCode, 400);
+  assert.match(JSON.parse(badIndex.body).error.message, /1–20/);
+
+  // 分身被前端「精简」过：要说清楚是结构不对，不能漏出 JS 内部报错
+  const trimmed = mockRes();
+  await handleDebate(
+    mockReq({ debate: { personas: [{ personaId: "p1", quotes: [] }, { personaId: "p2" }] }, index: 1 }),
+    trimmed,
+    "/api/debate/round",
+  );
+  assert.equal(trimmed.statusCode, 400);
+  assert.match(JSON.parse(trimmed.body).error.message, /原样传回来/);
+});
+
 test("handleDebate 非 POST 返回 405，未知路由 404，错误用中文 message", async () => {
   const res405 = mockRes();
   await handleDebate({ method: "GET" }, res405, "/api/debate/start");

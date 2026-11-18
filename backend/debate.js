@@ -746,13 +746,33 @@ async function dispatch(route, payload) {
   }
   if (route === "/api/debate/round") {
     const { debate, index } = payload || {};
-    if (!debate || typeof index !== "number") throw new HttpError(400, "invalid_params", "缺少 debate 或 index 参数");
-    // 轮次上限：每轮都可能触发模型调用，不限制就等于给了无限刷额度的入口
-    if (!Number.isInteger(index) || index < 1 || index > 20) {
-      throw new HttpError(400, "invalid_params", "index 必须是 1–20 的整数");
+    // 这三种失败前端最容易踩，报错信息要能直接指路，不能都显示成「参数不对」
+    if (!debate || typeof debate !== "object" || Array.isArray(debate)) {
+      throw new HttpError(400, "invalid_params", "缺少 debate：要把上一轮返回的 debate 对象原样传回来（服务端不记状态）");
     }
-    const round = await getEngine().runRound(debate, index);
-    return { round, debate: { ...debate, rounds: [...(debate.rounds || []), round] } };
+    if (!Array.isArray(debate.personas) || debate.personas.length < 2) {
+      throw new HttpError(400, "invalid_params", "debate.personas 不是数组或少于 2 个分身，请先调 /api/debate/start");
+    }
+    // 数字字符串也收：前端从 dataset / 输入框里拿到的 "3" 不该被当成参数不合法
+    const roundIndex = typeof index === "string" && index.trim() !== "" ? Number(index) : index;
+    // 轮次上限：每轮都可能触发模型调用，不限制就等于给了无限刷额度的入口
+    if (!Number.isInteger(roundIndex) || roundIndex < 1 || roundIndex > 20) {
+      throw new HttpError(400, "invalid_params", "index 必须是 1–20 的整数（第几轮）");
+    }
+    // 分身被前端「精简」过（只留 name 之类）时会掉进模型的空指针，给一句能看懂的话
+    const personasOk = debate.personas.every((p) => p && typeof p === "object"
+      && typeof p.personaId === "string" && p.personaId && Array.isArray(p.quotes));
+    if (!personasOk) {
+      throw new HttpError(400, "invalid_params", "debate.personas 结构不完整：请把 /api/debate/start 返回的 debate 原样传回来，不要自己拼");
+    }
+    const round = await getEngine().runRound(debate, roundIndex);
+    const priorRounds = Array.isArray(debate.rounds) ? debate.rounds : [];
+    const next = { ...debate, rounds: [...priorRounds, round] };
+    // 不阻断请求，只提示：轮次对不上几乎都是「上一轮返回的 debate 没有赋回本地变量」
+    const expected = priorRounds.length + 1;
+    if (roundIndex === expected) delete next.hint;
+    else next.hint = `本次 index=${roundIndex}，但传进来的 debate 只有 ${priorRounds.length} 轮（期望 index=${expected}）：上一轮的 debate 记得赋回本地变量，否则每轮都缺历史。`;
+    return { round, debate: next };
   }
   if (route === "/api/debate/digest") {
     const { debate } = payload || {};

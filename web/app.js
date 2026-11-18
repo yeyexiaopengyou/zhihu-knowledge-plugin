@@ -1417,6 +1417,45 @@ async function gatewayGet(pathAndQuery) {
   }
 }
 
+// 辩驳（POST）用独立超时：后端单轮上限 15s，前端必须留出余量，
+// 否则 8s 就会 abort——请求被中断但服务端的模型调用照跑，token 白烧、界面报错。
+const POST_TIMEOUT_MS = 20000;
+
+// POST 版中转站封装，供 /api/debate/* 使用。返回 { ok, status, code, data }，
+// 不抛异常：辩驳失败只影响辩驳那一块，不要把页面其他部分带崩。
+async function gatewayPost(pathAndQuery, body) {
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), POST_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${GATEWAY_ORIGIN}${pathAndQuery}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}),
+      signal: ctrl.signal,
+    });
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (err) {
+      data = null;
+    }
+    const code = (data && data.error && data.error.code) || (res.ok ? "" : `http_${res.status}`);
+    const message = (data && data.error && data.error.message) || (res.ok ? "" : `gateway ${res.status}`);
+    return { ok: res.ok, status: res.status, code, message, data };
+  } catch (err) {
+    const aborted = err && err.name === "AbortError";
+    return {
+      ok: false,
+      status: 0,
+      code: aborted ? "client_timeout" : "network_error",
+      message: aborted ? `超过 ${POST_TIMEOUT_MS / 1000} 秒没有响应` : "连不上本地中转站",
+      data: null,
+    };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 function normalizeGatewayPost(raw) {
   if (!raw || typeof raw !== "object") return null;
   const contentId = String(raw.contentId || "").trim();
