@@ -2593,7 +2593,9 @@ function fillWorkbench(post) {
   if (!post) return;
   const title = makeEl("h2");
   setText(title, post.title || "");
-  const summary = makeEl("p");
+  // 摘要保留原文换行：接口返回的 summary 用 \n 分段，交给 CSS 的 white-space 呈现，
+  // 不要在 JS 里压成空格，否则段落会连成一片。
+  const summary = makeEl("p", "post-summary");
   setText(summary, post.summary || "");
   const authorWrap = makeEl("p");
   const author = makeEl("strong");

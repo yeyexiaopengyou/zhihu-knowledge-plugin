@@ -1007,6 +1007,15 @@ html[data-theme="warm"][data-surface="app"] #view-results.is-active {
   z-index: 8;
 }
 
+/* 工作台单帖摘要：保留原文换行，段落之间按行断开。
+   pre-line = 保留 \n、折叠多余空格，避免上游缩进带出锯齿。 */
+#post-card .post-summary {
+  margin: 0 0 10px;
+  line-height: 1.75;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .post-preview {
   padding: 16px 18px;
   cursor: pointer;
