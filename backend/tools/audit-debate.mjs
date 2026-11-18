@@ -58,7 +58,7 @@ for (const item of cutCases) {
   if (!(subseq && compOk && nonEmpty && direction)) cutOk = false;
   cutDetail.push(`「${item.text.slice(0, 8)}…」→ ${JSON.stringify(frags)} c=${result.completeness}`);
 }
-record("cutFragments 三例：子序列 + ≤0.2 + 可读方向", cutOk, cutDetail.join(" | "));
+record("cutFragments 三例：子序列 + ≤0.4 + 可读方向", cutOk, cutDetail.join(" | "));
 
 // ---------- 3. polishUtterance ----------
 const softInput = "其实我觉得这个方案可能不太行，当然你说的也有道理";
