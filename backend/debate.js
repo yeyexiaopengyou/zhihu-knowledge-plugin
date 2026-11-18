@@ -39,6 +39,10 @@ import {
 
 export { detectFallacies } from "./fallacies.js";
 
+// LLM 客户端（含六层成本防线）在 ./llm.js：辩驳引擎只依赖「一个 async 函数」这个形状，
+// 换模型 / 换供应商 / 接看山算力都只改那一个文件。
+import { createLlmFromEnv, llmStats } from "./llm.js";
+
 // ===================== 通用工具 =====================
 // 按中文句末标点切句，去空白与空句
 function splitSentences(text) {
@@ -338,7 +342,9 @@ export function createDebateEngine({ llm = null } = {}) {
   }
 
   // 跑一轮：attacker 攻击 target，先把 target 上轮「真实」发言切成碎片，再造发言、盖章
-  async function runRound(debate, index) {
+  // options.fastStamps：跳过模型裁判，直接用确定性规则盖章（少一次调用，一轮约 1 秒）
+  // options.budgetMs  ：本轮总预算，到点必须交结果（超时就降级，绝不挂住）
+  async function runRound(debate, index, { fastStamps = false, budgetMs = ROUND_BUDGET_MS } = {}) {
     if (!debate || !Array.isArray(debate.personas) || debate.personas.length < 2) {
       throw new TypeError("runRound 需要一个含至少 2 个分身的 debate");
     }
@@ -351,9 +357,28 @@ export function createDebateEngine({ llm = null } = {}) {
     const receivedFrom = realText ? "utterance" : "quote";
     const received = cutFragments(realText || firstQuote(target), { maxFragments: 2 });
     received.from = receivedFrom;
-    const utterance = await makeUtterance({ attacker, target, received, index, llm, scenario: debate.scenario || null });
-    const stamps = await stampFallacies(utterance, debate, target.personaId, llm, received);
-    return { index, attacker: attacker.personaId, target: target.personaId, received, utterance, stamps };
+    // 预算七三分：先把「有发言」保住，剩下的时间再谈「盖不盖章」
+    const startedAt = Date.now();
+    const total = Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : ROUND_BUDGET_MS;
+    const utterance = await makeUtterance({
+      attacker, target, received, index, llm,
+      scenario: debate.scenario || null,
+      budgetMs: Math.max(200, Math.round(total * 0.7)),
+    });
+    const left = total - (Date.now() - startedAt);
+    const judgeBudget = Math.max(0, Math.min(Math.round(total * 0.3), left));
+    const judge = fastStamps ? null : llm;
+    const stamps = await stampFallacies(utterance, debate, target.personaId, judge, received, judgeBudget);
+    const round = {
+      index, attacker: attacker.personaId, target: target.personaId, received, utterance, stamps,
+      stampsBy: typeof judge === "function" ? "model" : "rule",
+    };
+    // 只在真的降级时才带这个字段，正常轮次与改造前逐字段一致
+    const degraded = [];
+    if (utterance.degraded) degraded.push(utterance.degraded);
+    if (typeof judge === "function" && stamps.length === 0 && judgeBudget === 0) degraded.push("stamps_timeout");
+    if (degraded.length > 0) round.degraded = degraded;
+    return round;
   }
 
   return { createDebate, runRound, mode };
@@ -396,20 +421,58 @@ function firstQuote(persona) {
   return persona.quotes?.[0]?.text || persona.belief || "";
 }
 
+// 一轮的时间预算：生成发言 + 裁判盖章都必须在预算内交出结果。
+// 为什么要它：模型单次实测约 1 秒，但抖动时一次调用就能拖到 8 秒，而 llm 层还有一次重试，
+// 于是「一轮」最坏可能 16 秒+ → 直接撞上服务端 15 秒上限，用户拿到 504 又一个字都看不到。
+// 有了预算，最坏情况是「本轮降级成模板发言 / 本轮不盖章」，但一定返回。
+const ROUND_BUDGET_MS = 9000;
+
+// 给 Promise 套一个截止时间；超时/失败都不抛，统一返回 { timedOut, value }
+function withDeadline(promise, ms) {
+  if (!Number.isFinite(ms) || ms <= 0) {
+    return promise.then((value) => ({ timedOut: false, value }), () => ({ timedOut: false, value: null }));
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve({ timedOut: true, value: null });
+    }, ms);
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ timedOut: false, value });
+      },
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ timedOut: false, value: null });
+      },
+    );
+  });
+}
+
 // 八轮战术曲线：越吵越低级。每轮唯一指定一个"目标谬误"，并把它的**制造公式**热插进 prompt。
 // 关键教训（实测）：只写「本轮战术：逼它选边」这种抽象标签是无效的——
 // 模型会把它当学术名词，然后回退到默认的吵架模式（曲解对方 = 稻草人）。
 // 所以每个模块必须给：制造公式 + 强制句式 + 禁用词，并配一条「禁止稻草人」的负向约束。
-async function makeUtterance({ attacker, target, received, index, llm, scenario = null }) {
+async function makeUtterance({ attacker, target, received, index, llm, scenario = null, budgetMs = 6000 }) {
   const tactic = TACTIC_MODULES[(index - 1) % TACTIC_MODULES.length];
   const base = templateUtterance({ attacker, target, received, index });
   const withTactic = { ...base, tactic: tactic.name, targetFallacy: tactic.fallacy };
   if (typeof llm !== "function") return withTactic;
+  const outcome = await withDeadline(llm({
+    system: buildDebaterSystem(tactic),
+    user: buildLlmPrompt(attacker, received, scenario),
+  }), budgetMs);
+  // 超预算：本轮用模板发言先交出去（界面不会卡住），并标记降级原因，供 UI 决定是否轻提示
+  if (outcome.timedOut) return { ...withTactic, degraded: "utterance_timeout" };
   try {
-    const text = await llm({
-      system: buildDebaterSystem(tactic),
-      user: buildLlmPrompt(attacker, received, scenario),
-    });
+    const text = outcome.value;
     const clean = typeof text === "string" ? text.trim() : "";
     if (!clean) return withTactic; // 模型空返回 → 回退模板，保证永远有完整发言
     const polished = polishUtterance(clean);
@@ -485,7 +548,7 @@ export function buildLlmPrompt(attacker, received, scenario = null) {
 //   原因见 docs/真实数据验证报告.md：真模型的表达太自由，几乎不用「要么…要么」这类固定句式，
 //   规则前置筛的召回率实测为 0/8 轮。印章是本产品核心卖点，召回优先于省调用。
 //   代价：每轮 +1 次调用（一场 8 轮约 +8 次，仍在成本防线内）。
-async function stampFallacies(utterance, debate, targetId, llm, received = null) {
+async function stampFallacies(utterance, debate, targetId, llm, received = null, budgetMs = 0) {
   const heard = (received?.fragments || []).join("");
   // 红鲱鱼的对照基准必须是「它实际收到的碎片」——攻击方只看到碎片，
   // 用对方完整发言当基准会导致「回应了碎片也算偏题」的系统性误判。
@@ -497,19 +560,16 @@ async function stampFallacies(utterance, debate, targetId, llm, received = null)
   // 规则当「提示」而不是「判官」：先跑一遍确定性规则，把命中的类型作为线索交给裁判参考。
   // 这样既保住召回（模型爱漏掉「迟早」「要么…要么」这类显式信号），又不让规则直接定案。
   const signals = detectFallacies(utterance, { text: heard }).map((candidate) => candidate.fallacy);
-  let answer = null;
-  try {
-    answer = await llm({
-      system: FALLACY_JUDGE_SYSTEM,
-      user: [
-        `待判句子：${text}`,
-        `对方只让它听到这些碎片：${heard || "（无）"}`,
-        signals.length > 0 ? `规则初筛线索（仅供参考、可能误报）：${signals.join(" / ")}` : "",
-      ].filter(Boolean).join("\n"),
-    });
-  } catch {
-    return []; // 裁判不可用时不盖章，绝不影响本轮发言
-  }
+  const outcome = await withDeadline(llm({
+    system: FALLACY_JUDGE_SYSTEM,
+    user: [
+      `待判句子：${text}`,
+      `对方只让它听到这些碎片：${heard || "（无）"}`,
+      signals.length > 0 ? `规则初筛线索（仅供参考、可能误报）：${signals.join(" / ")}` : "",
+    ].filter(Boolean).join("\n"),
+  }), budgetMs);
+  if (outcome.timedOut) return []; // 裁判超预算就不盖章，绝不影响本轮发言
+  const answer = outcome.value;
   const stamp = parseFallacyAnswer(answer, text);
   return stamp ? [stamp] : [];
 }
@@ -529,108 +589,8 @@ function getEngine() {
   return sharedEngine;
 }
 
-// LLM 调用计数器：给运营看，防止被脚本刷爆额度。只在进程内累计，不落盘、不含任何密钥。
-export const llmStats = { calls: 0, failures: 0, truncated: 0, rejected: 0, lastStatus: "idle" };
-
-// 从环境变量读正整数，非法值退回兜底（不允许 0 或负数把功能意外关死）
-function positiveInt(value, fallback) {
-  const number = Number(value);
-  return Number.isFinite(number) && number > 0 ? Math.floor(number) : fallback;
-}
-
-// 把 .env 里的 LLM_* 变成一个可注入的 llm 函数；没有 key 就返回 null（走模板降级）。
-// OpenAI 兼容：POST {baseUrl}/chat/completions。
-// 成本防线（任何一层触发都直接返回 null → 上层静默降级到模板，绝不抛错）：
-//   ① 总闸      LLM_ENABLED=false            一键关掉所有模型调用
-//   ② 单次输出  LLM_MAX_TOKENS        默认 200
-//   ③ 输入上限  LLM_MAX_PROMPT_CHARS  默认 4000（超长正文截断，防超大 prompt 烧 token）
-//   ④ 每分钟    LLM_MAX_CALLS_PER_MINUTE 默认 30
-//   ⑤ 进程总量  LLM_MAX_CALLS         默认 300
-//   ⑥ 单次超时  LLM_TIMEOUT_MS        默认 8000，abort 后重试 1 次
-export function createLlmFromEnv(env = process.env) {
-  const apiKey = (env.LLM_API_KEY || "").trim();
-  const baseUrl = (env.LLM_BASE_URL || "").trim().replace(/\/+$/u, "");
-  const model = (env.LLM_MODEL || "").trim();
-  if (!apiKey || !baseUrl || !model) return null;
-  if ((env.LLM_ENABLED || "true").trim().toLowerCase() === "false") return null; // ① 总闸
-  const timeoutMs = positiveInt(env.LLM_TIMEOUT_MS, 8000);
-  const maxTokens = positiveInt(env.LLM_MAX_TOKENS, 200);
-  const maxPromptChars = positiveInt(env.LLM_MAX_PROMPT_CHARS, 4000);
-  const maxCallsPerMinute = positiveInt(env.LLM_MAX_CALLS_PER_MINUTE, 30);
-  const maxCalls = positiveInt(env.LLM_MAX_CALLS, 300);
-  const recent = []; // 最近一分钟的调用时间戳，用于限流
-
-  return async function callLlm({ system, user }) {
-    // ⑤ 进程总量上限
-    if (llmStats.calls >= maxCalls) {
-      llmStats.lastStatus = "budget_exhausted";
-      llmStats.rejected += 1;
-      return null;
-    }
-    // ④ 每分钟限流
-    const now = Date.now();
-    while (recent.length > 0 && now - recent[0] > 60000) recent.shift();
-    if (recent.length >= maxCallsPerMinute) {
-      llmStats.lastStatus = "rate_limited";
-      llmStats.rejected += 1;
-      return null;
-    }
-    // ③ 输入截断：真实帖子正文可达上千字，若被塞进超长文本会放大 token 消耗
-    const safeSystem = String(system || "").slice(0, 1200);
-    let safeUser = String(user || "");
-    if (safeUser.length > maxPromptChars) {
-      safeUser = safeUser.slice(0, maxPromptChars);
-      llmStats.truncated += 1;
-    }
-    llmStats.calls += 1;
-    recent.push(now);
-
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        const response = await fetch(`${baseUrl}/chat/completions`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify({
-            model,
-            temperature: 0.9, // 分身要"吵"，不要平稳
-            max_tokens: maxTokens, // ② 单次输出上限
-            messages: [
-              { role: "system", content: safeSystem },
-              { role: "user", content: safeUser },
-            ],
-          }),
-          signal: controller.signal,
-        });
-        if (!response.ok) {
-          llmStats.lastStatus = `http_${response.status}`;
-          await response.body?.cancel();
-          continue; // 4xx/5xx 重试一次
-        }
-        const payload = await response.json();
-        const text = payload?.choices?.[0]?.message?.content;
-        if (typeof text === "string" && text.trim()) {
-          llmStats.lastStatus = "ok";
-          return text.trim();
-        }
-      } catch {
-        // 超时或网络异常：重试一次后放弃，由调用方降级到模板；不吞掉上层逻辑
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-    return failClosed();
-  };
-}
-
-// 调用彻底失败时收尾：记失败数，并把状态标成可读的原因（不抛错，交给上层降级模板）
-function failClosed() {
-  llmStats.failures += 1;
-  if (llmStats.lastStatus === "idle" || llmStats.lastStatus === "ok") llmStats.lastStatus = "call_failed";
-  return null;
-}
-
+// LLM 客户端与成本防线（六层开关）已拆到 ./llm.js，这里只转出以兼容既有调用方与健康检查。
+export { createLlmFromEnv, llmStats };
 // ===================== 4.8 交接给「收藏卡带」的辩驳总结 =====================
 // 它解决的问题：一场辩驳结束后，必须交出一份「可被用户勾选收藏」的记录。
 // 三块内容：
@@ -765,7 +725,12 @@ async function dispatch(route, payload) {
     if (!personasOk) {
       throw new HttpError(400, "invalid_params", "debate.personas 结构不完整：请把 /api/debate/start 返回的 debate 原样传回来，不要自己拼");
     }
-    const round = await getEngine().runRound(debate, roundIndex);
+    const round = await getEngine().runRound(debate, roundIndex, {
+      // stampsMode: "fast" 不调模型裁判、用规则盖章，一轮约 1 秒；默认 "model"（召回更好）
+      fastStamps: payload.stampsMode === "fast",
+      // 客户端可收紧本轮预算，但不许放大到超过服务端 15 秒上限
+      budgetMs: Math.min(Math.max(Math.round(Number(payload.budgetMs) || 0), 0), 12000) || undefined,
+    });
     const priorRounds = Array.isArray(debate.rounds) ? debate.rounds : [];
     const next = { ...debate, rounds: [...priorRounds, round] };
     // 不阻断请求，只提示：轮次对不上几乎都是「上一轮返回的 debate 没有赋回本地变量」

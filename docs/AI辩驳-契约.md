@@ -90,9 +90,12 @@
       "evidenceText": "你自己都说创业是送死",
       "confirmed": true
     }
-  ]
+  ],
+  "stampsBy": "model"
 }
 ```
+
+`stampsBy`（`"model"` / `"rule"`）与可选的 `degraded`（只在降级时出现）见第 4 节。
 
 **校验规则**
 
@@ -213,15 +216,28 @@ README 提到工作台要「按相似问题检索其他观点」。**后端不�
 
 ## 4. 接口
 
-全部在 `backend/debate.js`，由 `server.js` 按 `/api/debate` 前缀转交；其余 `/api/posts/*` 路由不变、仍然只允许 GET。
+全部在 `backend/debate.js`（LLM 客户端与成本防线在 `backend/llm.js`），由 `server.js` 按 `/api/debate` 前缀转交；其余 `/api/posts/*` 路由不变、仍然只允许 GET。
 **服务端无状态：`digest` 是纯函数，不存任何 debate。**
 
 | 方法 | 路径 | 入参 | 出参 |
 |---|---|---|---|
 | POST | `/api/debate/start` | `{ posts[], sourceContentId, maxGroups=5, scenario?, scenarioText? }` | `Debate`（含 personas，rounds 为空） |
-| POST | `/api/debate/round` | `{ debate, index }`（`index` 为 1–20 的整数） | `{ round, debate }` —— **`debate` 是追加后的一整场，必须赋回本地变量再调下一轮** |
+| POST | `/api/debate/round` | `{ debate, index, stampsMode?, budgetMs? }`（`index` 为 1–20 的整数） | `{ round, debate }` —— **`debate` 是追加后的一整场，必须赋回本地变量再调下一轮** |
 | POST | `/api/debate/digest` | `{ debate }` | `Digest`（见 3.6） |
 | GET | `/api/debate/health` | — | `{ status, mode, llm }`，`llm` 是调用计数与最近状态 |
+
+### `round` 的两个可选开关（不传 = 与改造前完全一致）
+
+| 入参 | 取值 | 效果 |
+|---|---|---|
+| `stampsMode` | `"model"`（默认）/ `"fast"` | `fast` 跳过模型裁判、改用确定性规则盖章：每轮 2 次调用 → 1 次，8 轮约 13 秒 → 约 7 秒，代价是印章偏少 |
+| `budgetMs` | 整数毫秒，钳在 0–12000 | 收紧本轮预算（默认 `ROUND_BUDGET_MS = 9000`），客户端想更早拿到结果时用 |
+
+`Round` 因此新增两个字段（见 3.3）：
+
+- `stampsBy`：`"model"`（模型裁判）或 `"rule"`（规则盖章，含 `fast` 模式与模型不可用）；
+- `degraded`：**只在降级时出现**，如 `["utterance_timeout"]`（发言超预算 → 回退模板）、
+  `["stamps_timeout"]`（裁判没赶上 → 本轮不盖章）。正常轮次没有这个字段。
 
 ### 参数校验（都会返回 400 `invalid_params`，message 中文指路）
 
@@ -238,12 +254,27 @@ README 提到工作台要「按相似问题检索其他观点」。**后端不�
 `round` 发现 `index` 与「已累计轮数 + 1」对不上时（典型原因：前端忘了 `debate = next`），
 在返回的 `debate.hint` 里附一句中文说明。**只提示、不阻断**；轮次连续时该字段不存在。前端可 `console.log` 排查。
 
-### 超时与限额
+### 超时、延迟与限额
 
+**实测延迟**（`node backend/tools/probe-latency.mjs`，DeepSeek · 2026-11-18）：
+
+| | 每次 | 每轮 | 8 轮累计 |
+|---|---|---|---|
+| 单次模型调用 | 0.8–1.3 秒 | — | — |
+| `start` 开场（纯规则） | 1–2 毫秒 | — | — |
+| `stampsMode: "model"`（默认） | 2 次调用 | 1–2 秒 | 约 13 秒 |
+| `stampsMode: "fast"` | 1 次调用 | 0.75–1.2 秒 | 约 7 秒 |
+
+（两个口径都测过：进程内 `probe-latency.mjs`，以及走 HTTP 的 start→round×4→digest 全链路。）
+
+- **一轮一个请求**：第 1 轮约 2 秒就返回，用户不必等整场；8 轮是「每 2 秒吵一句」而不是「等 13 秒」。
+- **本轮硬预算** `ROUND_BUDGET_MS = 9000`（生成占 7 成、裁判占 3 成）：到点降级交结果，
+  **一轮永远会返回**。这条防线是为了兜住「单次调用抖动 + llm 层重试一次」把一轮拖过 15 秒、进而 504 的情况。
 - 服务端单轮上限 `TIME_LIMIT_MS = 15000`，超时返回 **504 `timeout`**；
-  前端 POST 超时必须 **≥ 20 秒**（`web/app.js` 的 `POST_TIMEOUT_MS`），否则会出现「前端已失败、服务端仍在烧 token」。
+  前端 POST 超时用 `web/app.js` 的 `POST_TIMEOUT_MS = 20000` 兜底。
 - 请求体上限 256KB（`BODY_LIMIT`），超出 413 `payload_too_large`。
-- 模型侧：30 次/分钟（`rate_limited`）、每天 300 次（`budget_exhausted`），额度用尽时退化到规则盖章，`stamps` 可能为 `[]`——合法状态。
+- 模型侧（`llm.js` 六层防线）：30 次/分钟（`rate_limited`）、进程累计 300 次（`budget_exhausted`）、
+  单次 8 秒超时后重试 1 次；额度用尽时退化到规则盖章，`stamps` 可能为 `[]`——合法状态。
 
 ### ⚠️ 已完成的跨人改动（原计划项，保留记录）
 

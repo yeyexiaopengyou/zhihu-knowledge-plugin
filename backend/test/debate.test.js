@@ -256,6 +256,39 @@ test("handleDebate 请求体超过 256KB 返回 413", async () => {
   assert.equal(res.statusCode, 413);
 });
 
+// ---------- 延迟防线：卡住也必须在预算内交结果 ----------
+test("模型卡住时一轮按时降级返回，不挂住请求", async () => {
+  const hang = () => new Promise(() => {}); // 永不 resolve，模拟模型排队/网络黑屏
+  const engine = createDebateEngine({ llm: hang });
+  const debate = engine.createDebate({ posts, sourceContentId: "sample-answer-001" });
+  const started = Date.now();
+  const round = await engine.runRound(debate, 1, { budgetMs: 600 });
+  const ms = Date.now() - started;
+  assert.ok(ms < 2000, `应在预算内返回，实际 ${ms}ms`);
+  assert.ok(round.degraded.includes("utterance_timeout"), "应标记本轮降级原因");
+  assert.ok(round.utterance.text.length > 0, "降级也要有模板发言，界面不能是空的");
+});
+
+test("stampsMode fast：一轮只调 1 次模型，用规则盖章", async () => {
+  let calls = 0;
+  const llm = async () => {
+    calls += 1;
+    return "你口口声声说先别辞职，那开店的钱谁出？";
+  };
+  const engine = createDebateEngine({ llm });
+  const debate = engine.createDebate({ posts, sourceContentId: "sample-answer-001" });
+  calls = 0;
+  const round = await engine.runRound(debate, 1, { fastStamps: true });
+  assert.equal(calls, 1, "快模式只该调 1 次模型（只生成发言，不叫裁判）");
+  assert.equal(round.stampsBy, "rule");
+  assert.ok(Array.isArray(round.stamps));
+
+  calls = 0;
+  const slow = await engine.runRound(debate, 2);
+  assert.equal(calls, 2, "默认模式每轮 2 次调用：生成 + 裁判");
+  assert.equal(slow.stampsBy, "model");
+});
+
 // ---------- 测试辅助 ----------
 function isSubsequence(a, b) {
   let index = 0;
