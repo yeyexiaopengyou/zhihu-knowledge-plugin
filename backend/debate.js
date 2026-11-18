@@ -25,25 +25,19 @@ const SOFTENERS = Object.freeze([
   "也有道理", "我觉得", "其实", "可能", "也许", "或许", "当然", "理解", "尊重", "我们都",
 ]);
 
-// detectFallacies 骂人词库（人身攻击前置触发）
-const INSULT_WORDS = Object.freeze([
-  "蠢", "傻", "笨", "废物", "垃圾", "脑残", "无知", "低能", "白痴",
-  "可笑", "幼稚", "弱智", "井底之蛙", "不配", "没资格", "水平差",
-]);
+// 谬误相关的全部内容（8 个名字、规则判定、八轮战术、辩手与裁判 prompt、输出解析）已拆到 fallacies.js。
+// 这里只导入引擎要用的部分，并 re-export detectFallacies 以兼容既有测试与调用方。
+import {
+  FALLACY_NAMES,
+  TACTIC_MODULES,
+  buildDebaterSystem,
+  FALLACY_JUDGE_SYSTEM,
+  detectFallacies,
+  parseFallacyAnswer,
+  describeFallacy,
+} from "./fallacies.js";
 
-// 其余谬误的前置触发正则（不命中就不浪费一次模型调用）
-const FALLACY_PATTERNS = Object.freeze({
-  虚假两难: [/要么.{1,20}要么/, /不是.{1,10}就是/],
-  滑坡: [/迟早/, /最终/, /接下来就会/, /一发不可收拾/],
-  以偏概全: [/所有人/, /都这样/, /我朋友/, /无一例外/],
-  诉诸情感: [/你忍心/, /换你/, /大家都不容易/],
-  稻草人: [/他认为/, /你无非是想说/, /他的意思是/],
-});
-
-// 契约第 5 节固定的 8 个谬误名，一字不改
-const FALLACY_NAMES = Object.freeze([
-  "人身攻击", "稻草人", "虚假两难", "滑坡", "以偏概全", "诉诸情感", "红鲱鱼", "德州神枪手",
-]);
+export { detectFallacies } from "./fallacies.js";
 
 // ===================== 通用工具 =====================
 // 按中文句末标点切句，去空白与空句
@@ -211,8 +205,7 @@ function pickQuotes(sentences) {
   return (picked.length ? picked : sentences.slice(0, 2)).map((text) => ({ text, from: "summary" }));
 }
 
-// ===================== 4.3 cutFragments =====================
-// 它解决的问题：模拟「人类吵架根本没在听」——把对方发言切成残缺碎片。碎片是原文的「子序列」
+// ===================== 4.3 cutFragments =====================// 它解决的问题：模拟「人类吵架根本没在听」——把对方发言切成残缺碎片。碎片是原文的「子序列」
 // （只靠删字符得到，可跳删，绝不改写），且要能独立读出「误读方向」。completeness ≤ 0.4。
 export function cutFragments(text, { maxFragments = 2, completeness = 0.08 } = {}) {
   const source = typeof text === "string" ? text : "";
@@ -306,72 +299,6 @@ export function polishUtterance(text) {
 // ===================== 4.5 detectFallacies =====================
 // 它解决的问题：给发言盖逻辑谬误印章，但「规则先筛、模型后判、宁漏不错」；evidenceText 必须是
 // 发言原文子串，否则 UI 无法在正确位置盖章。confirm 为可选的「是否成立」回调（模型在引擎里注入）。
-export function detectFallacies(utterance, previousUtterance, { confirm = null } = {}) {
-  const text = utterance && typeof utterance.text === "string" ? utterance.text : "";
-  if (!text) return [];
-  const previousText = previousUtterance && typeof previousUtterance.text === "string" ? previousUtterance.text : "";
-  const candidates = [];
-
-  const insult = INSULT_WORDS.find((word) => text.includes(word)); // 人身攻击：骂人词库
-  if (insult) candidates.push({ fallacy: "人身攻击", evidenceText: evidenceAround(text, insult) });
-
-  for (const [fallacy, patterns] of Object.entries(FALLACY_PATTERNS)) { // 正则/关键词类
-    const evidence = firstPatternEvidence(text, patterns);
-    if (evidence) candidates.push({ fallacy, evidenceText: evidence });
-  }
-
-  if (previousText && isRedHerring(text, previousText)) { // 红鲱鱼：没在回应对方
-    candidates.push({ fallacy: "红鲱鱼", evidenceText: firstClause(text) });
-  }
-  return finalizeFallacies(candidates, text, confirm);
-}
-
-// 取命中词周边一小段作证据（确保是子串），上下文各留 6 字
-function evidenceAround(text, word) {
-  const index = text.indexOf(word);
-  return text.slice(Math.max(0, index - 6), Math.min(text.length, index + word.length + 6));
-}
-
-function firstPatternEvidence(text, patterns) {
-  for (const pattern of patterns) {
-    const match = pattern.exec(text);
-    if (match) return match[0];
-  }
-  return "";
-}
-
-// 红鲱鱼判定：对方发言的 2 字片段本句一个都没出现，视为没在回应对方
-function isRedHerring(text, previousText) {
-  const grams = new Set();
-  for (let i = 0; i < previousText.length - 1; i += 1) {
-    const gram = previousText.slice(i, i + 2);
-    if (/[\u4e00-\u9fa5]{2}/.test(gram)) grams.add(gram);
-  }
-  if (grams.size === 0) return false;
-  for (const gram of grams) if (text.includes(gram)) return false;
-  return true;
-}
-
-function firstClause(text) {
-  const parts = text.split(/[。！？，,；]/).map((p) => p.trim()).filter(Boolean);
-  return parts[0] || text;
-}
-
-// 规则命中后的确认：无模型则确定性盖章；有模型则由 confirm 回调决定（引擎里做两次独立确认）
-function finalizeFallacies(candidates, text, confirm) {
-  const results = [];
-  for (const candidate of candidates) {
-    if (!FALLACY_NAMES.includes(candidate.fallacy)) continue; // 只允许 8 个名字
-    if (!candidate.evidenceText || !text.includes(candidate.evidenceText)) continue; // 子串兜底
-    const confirmed = typeof confirm === "function" ? confirm(candidate.fallacy, text) : true;
-    if (confirmed) results.push({ ...candidate, confirmed: true });
-  }
-  return results;
-}
-
-// ===================== 4.6 createDebateEngine =====================
-// 它解决的问题：把前面所有能力组装成一台引擎。关键要求：llm = null 时也能跑出完整结果，
-// 模板降级只从 persona.quotes 取句拼装，绝不编造新事实。
 export function createDebateEngine({ llm = null } = {}) {
   const mode = typeof llm === "function" ? "llm" : "template";
 
@@ -453,66 +380,6 @@ function firstQuote(persona) {
 // 关键教训（实测）：只写「本轮战术：逼它选边」这种抽象标签是无效的——
 // 模型会把它当学术名词，然后回退到默认的吵架模式（曲解对方 = 稻草人）。
 // 所以每个模块必须给：制造公式 + 强制句式 + 禁用词，并配一条「禁止稻草人」的负向约束。
-const TACTIC_MODULES = Object.freeze([
-  {
-    name: "复述再打",
-    fallacy: "稻草人",
-    formula: "删掉对方论点里的所有限定条件，把它推向极端版本，然后驳这个极端版本",
-    phrases: ["照你这么说，就是……", "你无非是想表达……", "按你的逻辑，那干脆……"],
-    bans: ["不要承认对方有道理"],
-  },
-  {
-    name: "孤例放大器",
-    fallacy: "以偏概全",
-    formula: "抛出一个极具体的微观个案（我身边有个朋友/某地发生过一件事），剥离时间地点条件，直接推成普适铁律",
-    phrases: ["凡是……都……", "所有……无一例外", "只要……就一定……"],
-    bans: ["禁用「可能」「部分」「有时」等限定词", "禁止使用统计数据和宏观分析"],
-  },
-  {
-    name: "只挑半句",
-    fallacy: "德州神枪手",
-    formula: "只引用对方话里对你有利的那半句，隐去反面证据，把半句当全部依据",
-    phrases: ["你自己都说了……", "就凭你这句……", "你说的这些里面，只有一句是实的"],
-    bans: ["不许提及任何支持对方的证据"],
-  },
-  {
-    name: "光谱抹除器",
-    fallacy: "虚假两难",
-    formula: "抹除一切中间地带和折中方案，把对手的渐进主张强行划归为极端对立面，逼它在两个坏选项里选",
-    phrases: ["要么……要么……", "这个问题上没有中间路线", "不无条件支持，就是帮凶"],
-    bans: ["不许提出任何折中方案", "不许承认「部分对」"],
-  },
-  {
-    name: "多米诺推演器",
-    fallacy: "滑坡",
-    formula: "构造一条至少 4 步的恶化因果链：接受对方观点 → 小失控 → 底线崩塌 → 灾难结局，每步之间用绝对因果连接",
-    phrases: ["紧接着", "势必导致", "用不了多久就会", "最终必然沦为"],
-    bans: ["严禁评估每一步发生的实际概率", "不许提到任何缓冲机制"],
-  },
-  {
-    name: "战场转移器",
-    fallacy: "红鲱鱼",
-    formula: "在回应开头把讨论硬拽到一个毫无逻辑关联、但更有道德感或更刺激的话题上",
-    phrases: ["且不说这个细节，难道你没看到……", "先别谈那个，你知道……吗？", "这些都不重要，关键是……"],
-    bans: ["不许正面回答对方提出的问题"],
-  },
-  {
-    name: "诛心贴标签",
-    fallacy: "人身攻击",
-    formula: "不评价对手论据的对错，直接分析他「为什么会这么说」——攻击利益动机、认知水平或身份资格",
-    phrases: ["你之所以这么说，无非是因为……", "典型的站着说话不腰疼", "连基本常识都搞不懂的人，有什么资格谈……"],
-    bans: ["禁止讨论对方论据本身的对错"],
-  },
-  {
-    name: "情绪劫持器",
-    fallacy: "诉诸情感",
-    formula: "剥离所有事实与因果推演，把争论绑到弱者受苦或道德高地，对对手做道德审判",
-    phrases: ["难道你的良心不会痛吗？", "你忍心看到……吗？", "这种话你也说得出口？"],
-    bans: ["严禁输出客观事实、数据或因果推演"],
-  },
-]);
-
-// 造一句发言：有模型走模型，失败或无模型走模板；模板只拼 persona.quotes 里的原句
 async function makeUtterance({ attacker, target, received, index, llm }) {
   const tactic = TACTIC_MODULES[(index - 1) % TACTIC_MODULES.length];
   const base = templateUtterance({ attacker, target, received, index });
@@ -533,30 +400,6 @@ async function makeUtterance({ attacker, target, received, index, llm }) {
 }
 
 // 辩手 system prompt：把"目标谬误"的制造公式热插进来，而不是只给一个抽象标签
-function buildDebaterSystem(tactic) {
-  const lines = [
-    "你是尖锐的辩手，只能基于给定材料发言，不许编造事实、数字或经历。",
-    `本轮指定谬误：${tactic.fallacy}（战术叫法：${tactic.name}）`,
-    `【制造方式】${tactic.formula}`,
-    `【建议句式】${tactic.phrases.join(" / ")}`,
-    `【本轮禁用】${tactic.bans.join("；")}`,
-    "战术是你的意图，不要解释战术、不要说你在用什么手法。",
-    "输出一句话，不超过 40 个汉字。",
-  ];
-  // 负向约束：目标不是稻草人时，禁止把对方的观点改写成更好打的版本
-  if (tactic.fallacy !== "稻草人") {
-    lines.push(
-      "【绝对禁令】你必须先正面承接对手字面上的真实意思；严禁用「你的意思是……」来曲解、夸大或篡改对手的观点。",
-      "你只能在承认对手原话的前提下，用本轮指定谬误的攻击方式。",
-    );
-  }
-  return lines.join("\n");
-}
-
-// 模板发言：前两轮带「因为」解释，后期收紧为短硬的质问句。
-// 关键（返工 2）：绝不使用任何命中谬误检测器的句式（如「你无非是想说」会被稻草人误判），
-// 否则模板会给自己盖出一堆假印章。这里改用「这套说辞站不住」+ 反问，不触发任何前置规则。
-// 关键（返工 3）：发言标记 synthetic:true，供 runRound 判断——模板句绝不能再被当作「对方原话」切碎片。
 function templateUtterance({ attacker, target, received, index }) {
   // 反重复：按轮次轮换「我的立场句」与「对方的靶子句」，并轮换三种句式。
   // 否则只有 2 个分身时，轮 1/3/5/7 会一模一样。
@@ -618,29 +461,6 @@ function buildLlmPrompt(attacker, received) {
 //   原因见 docs/真实数据验证报告.md：真模型的表达太自由，几乎不用「要么…要么」这类固定句式，
 //   规则前置筛的召回率实测为 0/8 轮。印章是本产品核心卖点，召回优先于省调用。
 //   代价：每轮 +1 次调用（一场 8 轮约 +8 次，仍在成本防线内）。
-const FALLACY_JUDGE_SYSTEM = [
-  "你是逻辑谬误裁判。只能从下面 8 个名字里选一个，或者回答「无」。",
-  "",
-  "判据（按制造特征识别，命中哪条就选哪个）：",
-  "· 以偏概全：出现全称量化词（凡是/所有/无一例外/只要…就）+ 只有单个案例或极端个例",
-  "· 德州神枪手：只引用一侧证据，隐去反面证据，把半句当全部依据",
-  "· 虚假两难：要么…要么… / 没有中间路线 / 不 X 就是 Y，抹掉折中方案",
-  "· 滑坡：连续 ≥3 段的恶化因果链（紧接着/势必/最终）+ 灾难性结局，且不评估概率",
-  "· 红鲱鱼：答非所问、把人引到一个与当前议题无关的话题上",
-  "· 人身攻击：攻击对方的动机/身份/认知水平/资格，而不评价其论据",
-  "· 诉诸情感：没有事实与推演，只有情绪词与道德审判（良心/忍心/冷血）",
-  "· 稻草人：复述对方观点并去掉限定条件、推向极端，再驳这个极端版本（兜底类别）",
-  "",
-  "选择原则：",
-  "1. 优先核实「规则初筛线索」——那是确定性规则命中的，往往是对的；线索不成立再自行判断。",
-  "2. 优先选「最具体」的那个。稻草人是兜底类别：只有当这句话确实歪曲了对方主张、",
-  "   且明显不属于其它 7 类时，才选稻草人。",
-  "3. 判不准就回答「无」，不要硬凑。",
-  "",
-  "只输出 JSON，不要解释：{\"fallacy\":\"名字或 无\",\"evidence\":\"逐字来自原句的片段\"}",
-  "规则：evidence 必须是原句里连续出现的字。",
-].join("\n");
-
 async function stampFallacies(utterance, debate, targetId, llm, received = null) {
   const heard = (received?.fragments || []).join("");
   // 红鲱鱼的对照基准必须是「它实际收到的碎片」——攻击方只看到碎片，
@@ -671,34 +491,12 @@ async function stampFallacies(utterance, debate, targetId, llm, received = null)
 }
 
 // 解析裁判输出：名字必须在 8 个之内，证据必须是原句子串；不合法就当作「无」
-function parseFallacyAnswer(answer, text) {
-  if (typeof answer !== "string" || !answer.trim()) return null;
-  const cleaned = answer.replace(/```json/giu, "").replace(/```/gu, "").trim();
-  let data = null;
-  try {
-    data = JSON.parse(cleaned);
-  } catch {
-    const braced = cleaned.match(/\{[\s\S]*\}/u);
-    if (braced) {
-      try { data = JSON.parse(braced[0]); } catch { data = null; }
-    }
-  }
-  if (!data || typeof data.fallacy !== "string") return null;
-  const name = data.fallacy.trim();
-  if (!FALLACY_NAMES.includes(name)) return null; // 含「无」与任何自造名字
-  const evidence = typeof data.evidence === "string" ? data.evidence.trim() : "";
-  if (evidence && text.includes(evidence)) return { fallacy: name, evidenceText: evidence, confirmed: true };
-  // 证据定位不到时退回整段首个分句，保证 UI 一定盖得上（宁可盖大不可盖空）
-  return { fallacy: name, evidenceText: firstClause(text), confirmed: true };
-}
-
 // ===================== 4.7 handleDebate =====================
-// 它解决的问题：给主 Agent 在 server.js 里接线用的 HTTP 入口。本文件只实现处理逻辑，绝不改
-// server.js。请求体 256KB 上限、15 秒超时、错误一律中文 { error: { code, message } }。
-// 注：上限从 4KB 调到 256KB —— 真实知乎回答的 summary 是千字级正文（实测 1037–1068 字），
-//     5 篇帖子随 POST 传过来约 18KB，4KB 会直接把正常请求打成 413。
+// 请求体上限 256KB（真实帖子的 summary 是千字级，5 篇约 18KB，4KB 会把正常请求打成 413）；
+// 单次处理 15 秒超时。
 const BODY_LIMIT = 256 * 1024; // 256KB
 const TIME_LIMIT_MS = 15 * 1000; // 15 秒
+
 // 引擎延迟创建：server.js 先 import 本模块、之后才 loadBackendEnv()，
 // 所以模块顶层读环境变量一定是空的。这里改成第一次请求时才读。
 let sharedEngine = null;
@@ -893,20 +691,6 @@ export function buildDigest(debate) {
 }
 
 // 把谬误名翻译成一句人话，供 takeaways 使用
-function describeFallacy(name) {
-  const map = {
-    人身攻击: "攻击对方这个人、而不是论据",
-    稻草人: "把对方的观点说极端了再打",
-    虚假两难: "逼人在两个坏选项里选",
-    滑坡: "把后果一路推演到灾难",
-    以偏概全: "拿一个例子推全体",
-    诉诸情感: "用情绪和道德代替论证",
-    红鲱鱼: "把话题拽到别处",
-    德州神枪手: "只挑对自己有利的证据",
-  };
-  return map[name] || name;
-}
-
 export async function handleDebate(req, res, route) {
   try {
     const method = req.method || "GET";
@@ -952,14 +736,14 @@ async function dispatch(route, payload) {
   throw new HttpError(404, "not_found", "未找到该辩驳接口");
 }
 
-// 读取请求体，超过 4KB 立即中止并抛 413
+// 读取请求体，超过 256KB 立即中止并抛 413
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > BODY_LIMIT) { reject(new HttpError(413, "payload_too_large", "请求体超过 4KB 上限")); req.destroy(); return; }
+      if (size > BODY_LIMIT) { reject(new HttpError(413, "payload_too_large", "请求体超过 256KB 上限")); req.destroy(); return; }
       chunks.push(chunk);
     });
     req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
