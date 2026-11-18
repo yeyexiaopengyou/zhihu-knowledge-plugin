@@ -1,0 +1,340 @@
+{
+  "query": "手里有 50 万，要不要辞职去开店？",
+  "note": "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。",
+  "contrasts": [
+    {
+      "id": "cautious",
+      "label": "先把退路和账算清，再谈辞职",
+      "sourceIds": ["sample-answer-001", "sample-answer-003", "sample-answer-005"]
+    },
+    {
+      "id": "trial",
+      "label": "可以试，但用可逆的小步",
+      "sourceIds": ["sample-answer-002", "sample-answer-004", "sample-answer-006"]
+    }
+  ],
+  "posts": [
+    {
+      "contentId": "sample-answer-001",
+      "contentType": "answer",
+      "title": "手里有 50 万，要不要辞职去开店？",
+      "headline": "示意问题",
+      "summary": "开门店的门槛不是 50 万本身，而是你能否连续撑过至少一个没有收入、还要正常吃饭的周期。建议先按房租、人工和备货，把这 50 万能撑几个月算清楚，再决定是否辞职。",
+      "url": "https://www.zhihu.com/",
+      "authorName": "示意作者甲",
+      "authorAvatar": "",
+      "voteUpCount": 12400,
+      "commentCount": 320,
+      "createTime": "2024-03-12T10:00:00+08:00",
+      "editTime": "2025-11-02T18:20:00+08:00",
+      "tags": ["方法建议", "风险与代价"],
+      "experienceWeight": 0.2,
+      "isSample": true
+    },
+    {
+      "contentId": "sample-answer-002",
+      "contentType": "answer",
+      "title": "手里有 50 万，要不要辞职去开店？",
+      "headline": "示意问题",
+      "summary": "真正该问的不是「要不要开店」，而是「我能不能允许自己失败一次」。如果这 50 万是全部家底，且失败后没有退路，先不要 All in；可以先用业余时间试一个小摊或快闪，验证客流和自己是否适合这份工作。",
+      "url": "https://www.zhihu.com/",
+      "authorName": "示意作者乙",
+      "authorAvatar": "",
+      "voteUpCount": 8100,
+      "commentCount": 210,
+      "createTime": "2025-01-08T21:15:00+08:00",
+      "editTime": "2025-09-16T09:40:00+08:00",
+      "tags": ["不同看法", "方法建议"],
+      "experienceWeight": 0.45,
+      "isSample": true
+    },
+    {
+      "contentId": "sample-answer-003",
+      "contentType": "answer",
+      "title": "手里有 50 万，要不要辞职去开店？",
+      "headline": "示意问题",
+      "summary": "一线城市一间 30 平的店，押一付三加上装修和首批货，50 万经常只够走到开业。真正决定能不能辞职的，是开业后 6 个月的现金流，而不是启动资金够不够好看。",
+      "url": "https://www.zhihu.com/",
+      "authorName": "示意作者丙",
+      "authorAvatar": "",
+      "voteUpCount": 5600,
+      "commentCount": 146,
+      "createTime": "2025-06-04T14:30:00+08:00",
+      "editTime": "2025-08-21T11:05:00+08:00",
+      "tags": ["风险与代价"],
+      "experienceWeight": 0.1,
+      "isSample": true
+    },
+    {
+      "contentId": "sample-answer-004",
+      "contentType": "answer",
+      "title": "手里有 50 万，要不要辞职去开店？",
+      "headline": "示意问题",
+      "summary": "不一定非要开成「像样的店」。有人用 50 万里的 8 万做社区团购或档口，三个月验证复购，再决定要不要把工作辞掉。把「开店」理解成一次小规模验证，结论会完全不同。",
+      "url": "https://www.zhihu.com/",
+      "authorName": "示意作者丁",
+      "authorAvatar": "",
+      "voteUpCount": 15200,
+      "commentCount": 410,
+      "createTime": "2023-11-19T08:40:00+08:00",
+      "editTime": "2024-12-01T16:12:00+08:00",
+      "tags": ["不同看法", "方法建议"],
+      "experienceWeight": 0.25,
+      "isSample": true
+    },
+    {
+      "contentId": "sample-answer-005",
+      "contentType": "answer",
+      "title": "手里有 50 万，要不要辞职去开店？",
+      "headline": "示意问题",
+      "summary": "我是辞了职才开的店，前四个月几乎没有周末。50 万花到还剩 11 万时才第一次月账打平。如果再选一次，我会先请假两周去帮工，而不是直接把工位交掉。",
+      "url": "https://www.zhihu.com/",
+      "authorName": "示意作者戊",
+      "authorAvatar": "",
+      "voteUpCount": 2300,
+      "commentCount": 88,
+      "createTime": "2025-10-18T19:00:00+08:00",
+      "editTime": "2025-10-28T07:45:00+08:00",
+      "tags": ["方法建议"],
+      "experienceWeight": 0.92,
+      "isSample": true
+    },
+    {
+      "contentId": "sample-answer-006",
+      "contentType": "answer",
+      "title": "手里有 50 万，要不要辞职去开店？",
+      "headline": "示意问题",
+      "summary": "辞职和开店是两件事。店可以先开在下班后和周末，50 万里先只动一部分做库存和渠道；等连续三个月的利润能覆盖你现在的工资，再谈辞职，风险会小很多。",
+      "url": "https://www.zhihu.com/",
+      "authorName": "示意作者己",
+      "authorAvatar": "",
+      "voteUpCount": 9800,
+      "commentCount": 256,
+      "createTime": "2024-08-02T12:10:00+08:00",
+      "editTime": "2025-04-09T20:30:00+08:00",
+      "tags": ["风险与代价", "不同看法"],
+      "experienceWeight": 0.3,
+      "isSample": true
+    }
+  ],
+  "topics": [
+    {
+      "id": "shop",
+      "kind": "advice",
+      "query": "手里有 50 万，要不要辞职去开店？",
+      "note": "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。",
+      "filterPlan": {
+        "general": ["方法建议", "不同看法"],
+        "extra": ["风险与代价"]
+      },
+      "contrasts": [
+        {
+          "id": "cautious",
+          "label": "先把退路和账算清，再谈辞职",
+          "sourceIds": ["sample-answer-001", "sample-answer-003", "sample-answer-005"]
+        },
+        {
+          "id": "trial",
+          "label": "可以试，但用可逆的小步",
+          "sourceIds": ["sample-answer-002", "sample-answer-004", "sample-answer-006"]
+        }
+      ],
+      "posts": [
+        {
+          "contentId": "sample-answer-001",
+          "contentType": "answer",
+          "title": "手里有 50 万，要不要辞职去开店？",
+          "headline": "示意问题",
+          "summary": "开门店的门槛不是 50 万本身，而是你能否连续撑过至少一个没有收入、还要正常吃饭的周期。建议先按房租、人工和备货，把这 50 万能撑几个月算清楚，再决定是否辞职。",
+          "url": "https://www.zhihu.com/",
+          "authorName": "示意作者甲",
+          "authorAvatar": "",
+          "voteUpCount": 12400,
+          "commentCount": 320,
+          "createTime": "2024-03-12T10:00:00+08:00",
+          "editTime": "2025-11-02T18:20:00+08:00",
+          "tags": ["方法建议", "风险与代价"],
+          "experienceWeight": 0.2,
+          "isSample": true
+        },
+        {
+          "contentId": "sample-answer-002",
+          "contentType": "answer",
+          "title": "手里有 50 万，要不要辞职去开店？",
+          "headline": "示意问题",
+          "summary": "真正该问的不是「要不要开店」，而是「我能不能允许自己失败一次」。如果这 50 万是全部家底，且失败后没有退路，先不要 All in；可以先用业余时间试一个小摊或快闪，验证客流和自己是否适合这份工作。",
+          "url": "https://www.zhihu.com/",
+          "authorName": "示意作者乙",
+          "authorAvatar": "",
+          "voteUpCount": 8100,
+          "commentCount": 210,
+          "createTime": "2025-01-08T21:15:00+08:00",
+          "editTime": "2025-09-16T09:40:00+08:00",
+          "tags": ["不同看法", "方法建议"],
+          "experienceWeight": 0.45,
+          "isSample": true
+        },
+        {
+          "contentId": "sample-answer-003",
+          "contentType": "answer",
+          "title": "手里有 50 万，要不要辞职去开店？",
+          "headline": "示意问题",
+          "summary": "一线城市一间 30 平的店，押一付三加上装修和首批货，50 万经常只够走到开业。真正决定能不能辞职的，是开业后 6 个月的现金流，而不是启动资金够不够好看。",
+          "url": "https://www.zhihu.com/",
+          "authorName": "示意作者丙",
+          "authorAvatar": "",
+          "voteUpCount": 5600,
+          "commentCount": 146,
+          "createTime": "2025-06-04T14:30:00+08:00",
+          "editTime": "2025-08-21T11:05:00+08:00",
+          "tags": ["风险与代价"],
+          "experienceWeight": 0.1,
+          "isSample": true
+        },
+        {
+          "contentId": "sample-answer-004",
+          "contentType": "answer",
+          "title": "手里有 50 万，要不要辞职去开店？",
+          "headline": "示意问题",
+          "summary": "不一定非要开成「像样的店」。有人用 50 万里的 8 万做社区团购或档口，三个月验证复购，再决定要不要把工作辞掉。把「开店」理解成一次小规模验证，结论会完全不同。",
+          "url": "https://www.zhihu.com/",
+          "authorName": "示意作者丁",
+          "authorAvatar": "",
+          "voteUpCount": 15200,
+          "commentCount": 410,
+          "createTime": "2023-11-19T08:40:00+08:00",
+          "editTime": "2024-12-01T16:12:00+08:00",
+          "tags": ["不同看法", "方法建议"],
+          "experienceWeight": 0.25,
+          "isSample": true
+        },
+        {
+          "contentId": "sample-answer-005",
+          "contentType": "answer",
+          "title": "手里有 50 万，要不要辞职去开店？",
+          "headline": "示意问题",
+          "summary": "我是辞了职才开的店，前四个月几乎没有周末。50 万花到还剩 11 万时才第一次月账打平。如果再选一次，我会先请假两周去帮工，而不是直接把工位交掉。",
+          "url": "https://www.zhihu.com/",
+          "authorName": "示意作者戊",
+          "authorAvatar": "",
+          "voteUpCount": 2300,
+          "commentCount": 88,
+          "createTime": "2025-10-18T19:00:00+08:00",
+          "editTime": "2025-10-28T07:45:00+08:00",
+          "tags": ["方法建议"],
+          "experienceWeight": 0.92,
+          "isSample": true
+        },
+        {
+          "contentId": "sample-answer-006",
+          "contentType": "answer",
+          "title": "手里有 50 万，要不要辞职去开店？",
+          "headline": "示意问题",
+          "summary": "辞职和开店是两件事。店可以先开在下班后和周末，50 万里先只动一部分做库存和渠道；等连续三个月的利润能覆盖你现在的工资，再谈辞职，风险会小很多。",
+          "url": "https://www.zhihu.com/",
+          "authorName": "示意作者己",
+          "authorAvatar": "",
+          "voteUpCount": 9800,
+          "commentCount": 256,
+          "createTime": "2024-08-02T12:10:00+08:00",
+          "editTime": "2025-04-09T20:30:00+08:00",
+          "tags": ["风险与代价", "不同看法"],
+          "experienceWeight": 0.3,
+          "isSample": true
+        }
+      ]
+    },
+    {
+      "id": "news",
+      "kind": "news",
+      "query": "杭州地铁因暴雨临时停运，现在恢复了吗？",
+      "note": "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。",
+      "filterPlan": {
+        "general": ["事实与进展", "不同看法"],
+        "extra": ["最新进展"]
+      },
+      "contrasts": [
+        {
+          "id": "reopened",
+          "label": "已经在恢复通车",
+          "sourceIds": ["sample-news-001", "sample-news-003"]
+        },
+        {
+          "id": "still-closed",
+          "label": "还没完全恢复",
+          "sourceIds": ["sample-news-002", "sample-news-004"]
+        }
+      ],
+      "posts": [
+        {
+          "contentId": "sample-news-001",
+          "contentType": "answer",
+          "title": "杭州地铁因暴雨临时停运，现在恢复了吗？",
+          "headline": "示意问题",
+          "summary": "官方傍晚通报：1 号线和 5 号线已于 18:00 恢复运营，其余线路仍在排查积水。目前以官方最新通知为准，车站广播会同步更新。",
+          "url": "https://www.zhihu.com/",
+          "authorName": "示意作者庚",
+          "authorAvatar": "",
+          "voteUpCount": 6400,
+          "commentCount": 190,
+          "createTime": "2025-07-12T18:40:00+08:00",
+          "editTime": "2025-07-12T21:10:00+08:00",
+          "tags": ["事实与进展", "最新进展"],
+          "experienceWeight": 0,
+          "isSample": true
+        },
+        {
+          "contentId": "sample-news-002",
+          "contentType": "answer",
+          "title": "杭州地铁因暴雨临时停运，现在恢复了吗？",
+          "headline": "示意问题",
+          "summary": "到 21 点仍有两座车站封闭。有人把「部分恢复」理解成全线通车，和现场情况并不一样。出站换乘公交的临时线路还在。",
+          "url": "https://www.zhihu.com/",
+          "authorName": "示意作者辛",
+          "authorAvatar": "",
+          "voteUpCount": 4100,
+          "commentCount": 132,
+          "createTime": "2025-07-12T21:20:00+08:00",
+          "editTime": "2025-07-12T22:05:00+08:00",
+          "tags": ["事实与进展", "不同看法", "最新进展"],
+          "experienceWeight": 0,
+          "isSample": true
+        },
+        {
+          "contentId": "sample-news-003",
+          "contentType": "answer",
+          "title": "杭州地铁因暴雨临时停运，现在恢复了吗？",
+          "headline": "示意问题",
+          "summary": "最新进展：排水车已撤离主城区三座车站，运营方称凌晨前力争恢复末班车。这和上午「全线停运到明天」的说法已经不同。",
+          "url": "https://www.zhihu.com/",
+          "authorName": "示意作者壬",
+          "authorAvatar": "",
+          "voteUpCount": 8800,
+          "commentCount": 260,
+          "createTime": "2025-07-12T23:10:00+08:00",
+          "editTime": "2025-07-13T00:20:00+08:00",
+          "tags": ["事实与进展", "最新进展"],
+          "experienceWeight": 0,
+          "isSample": true
+        },
+        {
+          "contentId": "sample-news-004",
+          "contentType": "answer",
+          "title": "杭州地铁因暴雨临时停运，现在恢复了吗？",
+          "headline": "示意问题",
+          "summary": "不必把这次停运理解成和上次台风同一套预案。有人强调积水，有人强调供电调度，两边引用的时间表对不上，先看运营方滚动公告更稳妥。",
+          "url": "https://www.zhihu.com/",
+          "authorName": "示意作者癸",
+          "authorAvatar": "",
+          "voteUpCount": 2700,
+          "commentCount": 96,
+          "createTime": "2025-07-13T08:15:00+08:00",
+          "editTime": "2025-07-13T09:00:00+08:00",
+          "tags": ["不同看法"],
+          "experienceWeight": 0,
+          "isSample": true
+        }
+      ]
+    }
+  ]
+}

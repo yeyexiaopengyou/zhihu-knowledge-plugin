@@ -3563,22 +3563,136 @@ function bindChrome() {
   });
 }
 
+
+function readLaunchIntent() {
+  const params = new URLSearchParams(location.search);
+  const query = String(params.get("q") || "").trim();
+  const requested = String(params.get("view") || "").trim();
+  const url = String(params.get("url") || "").trim();
+  const title = String(params.get("title") || "").trim();
+  let view = "";
+  if (requested === "workbench" || (url && requested !== "results" && requested !== "account")) view = "workbench";
+  else if (requested === "results" || query) view = "results";
+  else if (location.hash === "#results") view = "results";
+  else if (location.hash === "#account") view = "account";
+  return { query, view, url, title };
+}
+
+function sourceKeyFromUrl(value) {
+  try {
+    const parsed = new URL(String(value || ""));
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    const host = parsed.hostname.replace(/^www\./, "");
+    if (host !== "zhihu.com" && host !== "zhuanlan.zhihu.com") return "";
+    const path = parsed.pathname.replace(/\/$/, "");
+    const answer = path.match(/\/(?:question\/\d+\/)?answer\/(\d+)$/);
+    if (answer) return "answer:" + answer[1];
+    const article = path.match(/\/p\/(\d+)$/);
+    if (article) return "article:" + article[1];
+    const question = path.match(/\/question\/(\d+)$/);
+    if (question) return "question:" + question[1];
+    return path ? host + path : "";
+  } catch (err) {
+    return "";
+  }
+}
+
+function findPostBySource(url) {
+  const key = sourceKeyFromUrl(url);
+  if (!key) return null;
+  return (state.posts || []).find((post) => sourceKeyFromUrl(post.url) === key) || null;
+}
+
+function makeEntryPost(launch) {
+  const url = String((launch && launch.url) || "").trim();
+  const title = String((launch && launch.title) || (launch && launch.query) || "").trim();
+  if (!url && !title) return null;
+  const key = sourceKeyFromUrl(url);
+  let contentType = "";
+  if (key.startsWith("answer:")) contentType = "answer";
+  else if (key.startsWith("article:")) contentType = "article";
+  else if (key.startsWith("question:")) contentType = "question";
+  return {
+    contentId: key || "zhihu-entry",
+    contentType,
+    title,
+    headline: "",
+    summary: "",
+    url,
+    authorName: "",
+    authorAvatar: "",
+    voteUpCount: 0,
+    commentCount: 0,
+    createTime: "",
+    editTime: "",
+    tags: [],
+    isSample: false,
+  };
+}
+
+function prepareLaunchView(view) {
+  const next = document.querySelector(`.view[data-view="${view}"]`);
+  if (!next) return;
+  document.querySelectorAll(".view").forEach((el) => {
+    const on = el === next;
+    el.classList.toggle("is-active", on);
+    el.classList.remove("is-leaving");
+    el.inert = !on;
+  });
+  state.view = view;
+  setSurface(view);
+}
+
+async function applyLaunchIntent(launch) {
+  if (!launch || !launch.view) return;
+  if (launch.view === "account") {
+    showView("account");
+    return;
+  }
+  if (launch.query) {
+    await runSearch(launch.query, { enterResults: launch.view !== "workbench" });
+  }
+  if (launch.view === "workbench") {
+    const post = findPostBySource(launch.url) || makeEntryPost(launch);
+    if (post) openWorkbench(post);
+    else if (launch.query) showView("results");
+    else showView("entry");
+  } else if (launch.view === "results" && !launch.query) {
+    showView("results");
+  }
+}
+
 async function loadSamples() {
-  const res = await fetch("../data/sample-posts.json");
-  if (!res.ok) throw new Error("sample-posts.json 读取失败");
-  const data = await res.json();
-  state.topics = normalizeTopics(data);
-  applyTopic(state.topics[0]?.id, { render: false });
+  const candidates = ["./data/sample-posts.json", "../data/sample-posts.json"];
+  let lastErr = null;
+  for (const url of candidates) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("sample-posts.json 读取失败");
+      const data = await res.json();
+      state.topics = normalizeTopics(data);
+      applyTopic(state.topics[0]?.id, { render: false });
+      return;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error("sample-posts.json 读取失败");
 }
 
 async function init() {
   const saved = localStorage.getItem(THEME_KEY);
   state.theme = saved === "arcade" ? "arcade" : "warm";
   loadArcadeProgress();
-  setSurface("entry");
-  document.querySelectorAll(".view").forEach((el) => {
-    el.inert = el.dataset.view !== "entry";
-  });
+  const launch = readLaunchIntent();
+  if (launch.view === "results" || launch.view === "workbench" || launch.view === "account") {
+    prepareLaunchView(launch.view);
+  } else {
+    setSurface("entry");
+    document.querySelectorAll(".view").forEach((el) => {
+      el.inert = el.dataset.view !== "entry";
+    });
+  }
   bindChrome();
   bindPet();
   try {
@@ -3588,11 +3702,11 @@ async function init() {
     $("entry-note").textContent =
       "示意数据需要通过本地网页服务打开（项目根目录）。当前未能读取 data/sample-posts.json。";
     console.error(err);
-    return;
   }
   renderEntry();
   renderResults();
-  if (location.hash === "#results") showView("results");
+  if (launch.view) await applyLaunchIntent(launch);
+  else if (location.hash === "#results") showView("results");
   else if (location.hash === "#account") showView("account");
 }
 
