@@ -213,27 +213,45 @@ README 提到工作台要「按相似问题检索其他观点」。**后端不�
 
 ## 4. 接口
 
+全部在 `backend/debate.js`，由 `server.js` 按 `/api/debate` 前缀转交；其余 `/api/posts/*` 路由不变、仍然只允许 GET。
+**服务端无状态：`digest` 是纯函数，不存任何 debate。**
+
 | 方法 | 路径 | 入参 | 出参 |
 |---|---|---|---|
-| POST | `/api/debate/start` | `{ "topicQuery": "...", "sourceContentId": "...", "limit": 5 }` | `Debate`（含 personas，rounds 为空） |
-| POST | `/api/debate/round` | `{ "debateId": "...", "index": 1 }` | `Round` |
-| GET | `/api/debate/:debateId` | — | `Debate`（可恢复） |
+| POST | `/api/debate/start` | `{ posts[], sourceContentId, maxGroups=5, scenario?, scenarioText? }` | `Debate`（含 personas，rounds 为空） |
+| POST | `/api/debate/round` | `{ debate, index }`（`index` 为 1–20 的整数） | `{ round, debate }` —— **`debate` 是追加后的一整场，必须赋回本地变量再调下一轮** |
+| POST | `/api/debate/digest` | `{ debate }` | `Digest`（见 3.6） |
+| GET | `/api/debate/health` | — | `{ status, mode, llm }`，`llm` 是调用计数与最近状态 |
 
-### ⚠️ 需要组内同意的改动
+### 参数校验（都会返回 400 `invalid_params`，message 中文指路）
 
-`backend/server.js` 目前**只放行 GET**：
+| 情况 | message |
+|---|---|
+| 没有 `posts` 或不足 2 篇 | `createDebate 需要非空的 posts` / `至少需要 2 个立场不同的分身才能辩驳` |
+| `round` 没传 `debate` | `缺少 debate：要把上一轮返回的 debate 对象原样传回来（服务端不记状态）` |
+| `debate.personas` 不是数组或少于 2 个 | `debate.personas 不是数组或少于 2 个分身，请先调 /api/debate/start` |
+| `personas` 被前端精简过（缺 `personaId` / `quotes`） | `debate.personas 结构不完整：请把 /api/debate/start 返回的 debate 原样传回来，不要自己拼` |
+| `index` 不是 1–20 的整数 | `index 必须是 1–20 的整数（第几轮）`；数字字符串 `"3"` 也接受 |
 
-```js
-if (req.method !== "GET") { ... 405 ... }
-```
+### `debate.hint`：轮次错位的现场提示
 
-辩驳要传文本和多轮状态，必须用 POST。所以需要：
+`round` 发现 `index` 与「已累计轮数 + 1」对不上时（典型原因：前端忘了 `debate = next`），
+在返回的 `debate.hint` 里附一句中文说明。**只提示、不阻断**；轮次连续时该字段不存在。前端可 `console.log` 排查。
 
-1. `server.js` 增加 `POST` 到 `Access-Control-Allow-Methods`（现在只写了 `GET, OPTIONS`）
-2. 增加 4KB 请求体解析 + 超时
-3. 新增上面三个路由，**不动现有 `/api/posts/*`**
+### 超时与限额
 
-**这是跨人接口变更，需负责后端的组员确认后再改。**
+- 服务端单轮上限 `TIME_LIMIT_MS = 15000`，超时返回 **504 `timeout`**；
+  前端 POST 超时必须 **≥ 20 秒**（`web/app.js` 的 `POST_TIMEOUT_MS`），否则会出现「前端已失败、服务端仍在烧 token」。
+- 请求体上限 256KB（`BODY_LIMIT`），超出 413 `payload_too_large`。
+- 模型侧：30 次/分钟（`rate_limited`）、每天 300 次（`budget_exhausted`），额度用尽时退化到规则盖章，`stamps` 可能为 `[]`——合法状态。
+
+### ⚠️ 已完成的跨人改动（原计划项，保留记录）
+
+`server.js` 原来只放行 GET。为辩驳已经做了三件事，**均不改动现有 `/api/posts/*`**：
+
+1. `Access-Control-Allow-Methods` 增加 `POST`，并放行 `Access-Control-Allow-Private-Network`（扩展页 → 本机 3000 端口需要）；
+2. 请求体解析 + 256KB 上限 + 15 秒处理超时；
+3. 新增上面四个路由（三个 POST + 一个 health）。
 
 ## 5. 逻辑谬误表（印章用词，保留专业名词）
 
