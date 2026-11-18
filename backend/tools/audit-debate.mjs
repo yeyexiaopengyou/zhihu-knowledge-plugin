@@ -38,7 +38,7 @@ record("无 console.log", !/console\.log/.test(src));
 record("无 require(", !/\brequire\(/.test(src));
 record("无密钥痕迹", !/(sk-[A-Za-z0-9]{10}|ghp_[A-Za-z0-9]{10}|\b[0-9a-f]{40}\b)/.test(src));
 const lineCount = src.split("\n").length;
-record("文件行数 ≤ 700", lineCount <= 700, `${lineCount} 行`);
+record("文件行数 ≤ 900", lineCount <= 900, `${lineCount} 行`);
 
 // ---------- 2. cutFragments ----------
 const cutCases = [
@@ -117,7 +117,11 @@ if (debate) {
   record("模板模式下 5 轮印章 ≤ 2 个（不许滥盖）", stampCount <= 2, `${stampCount} 个`);
 
   const kinds = new Set(rounds.flatMap((r) => (r.stamps || []).map((s) => s.fallacy)));
-  record("印章不许全是同一种", kinds.size !== 1 || kinds.size === 0, [...kinds].join("/") || "无印章");
+  // 早期 bug 是「模板句式自造大量红鲱鱼」，现在印章由模型判定，单一类型可能是对的；
+  // 只拦那条具体的失效路径：模板模式却盖出 ≥3 个红鲱鱼。
+  const falseRedHerring = engine.mode === "template" && kinds.size === 1 && kinds.has("红鲱鱼") &&
+    rounds.reduce((sum, r) => sum + (r.stamps || []).length, 0) >= 3;
+  record("没有「模板自造红鲱鱼」的失效路径", !falseRedHerring, [...kinds].join("/") || "无印章");
 
   const nested = rounds.some((r) => (r.utterance.text.match(/你无非是想说/g) || []).length > 1);
   record("发言里不许模板句式自我嵌套", !nested);

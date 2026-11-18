@@ -515,34 +515,61 @@ function buildLlmPrompt(attacker, received) {
   ].join("\n");
 }
 
-// 盖章：规则先筛；有模型则要求两次独立确认都「是」，无模型则规则命中即盖
-// 红鲱鱼的对照基准必须是「它实际收到的碎片」——攻击方只看到碎片，
-// 用对方完整发言当基准会导致「回应了碎片也算偏题」的系统性误判。
+// 盖章。
+// 模板模式（无模型）：仍用「规则确定性判定」，命中即盖。
+// 模型模式：改为「每轮一次调用，让裁判从 8 个名字里选一个或选无」。
+//   原因见 docs/真实数据验证报告.md：真模型的表达太自由，几乎不用「要么…要么」这类固定句式，
+//   规则前置筛的召回率实测为 0/8 轮。印章是本产品核心卖点，召回优先于省调用。
+//   代价：每轮 +1 次调用（一场 8 轮约 +8 次，仍在成本防线内）。
+const FALLACY_JUDGE_SYSTEM = [
+  "你是逻辑谬误裁判。只能从下面 8 个名字里选一个，或者回答「无」：",
+  "人身攻击 / 稻草人 / 虚假两难 / 滑坡 / 以偏概全 / 诉诸情感 / 红鲱鱼 / 德州神枪手",
+  "只输出 JSON，不要解释：{\"fallacy\":\"名字或 无\",\"evidence\":\"逐字来自原句的片段\"}",
+  "规则：evidence 必须是原句里连续出现的字；判不准就回答「无」，不要硬凑。",
+].join("\n");
+
 async function stampFallacies(utterance, debate, targetId, llm, received = null) {
   const heard = (received?.fragments || []).join("");
-  const previous = { text: heard || lastUtteranceText(debate, targetId) };
-  const candidates = detectFallacies(utterance, previous); // 先确定性拿到候选
-  if (typeof llm !== "function") return candidates;
-  const confirmed = [];
-  for (const candidate of candidates) {
-    if ((await askModelYes(llm, candidate, utterance.text)) && (await askModelYes(llm, candidate, utterance.text))) {
-      confirmed.push(candidate);
-    }
+  // 红鲱鱼的对照基准必须是「它实际收到的碎片」——攻击方只看到碎片，
+  // 用对方完整发言当基准会导致「回应了碎片也算偏题」的系统性误判。
+  if (typeof llm !== "function") {
+    return detectFallacies(utterance, { text: heard || lastUtteranceText(debate, targetId) });
   }
-  return confirmed;
+  const text = String(utterance?.text || "");
+  if (!text) return [];
+  let answer = null;
+  try {
+    answer = await llm({
+      system: FALLACY_JUDGE_SYSTEM,
+      user: [`待判句子：${text}`, `对方只让它听到这些碎片：${heard || "（无）"}`].join("\n"),
+    });
+  } catch {
+    return []; // 裁判不可用时不盖章，绝不影响本轮发言
+  }
+  const stamp = parseFallacyAnswer(answer, text);
+  return stamp ? [stamp] : [];
 }
 
-// 向模型单独确认一次，只接受「是」；任何异常都按「否」处理，坚持宁漏不错
-async function askModelYes(llm, candidate, text) {
+// 解析裁判输出：名字必须在 8 个之内，证据必须是原句子串；不合法就当作「无」
+function parseFallacyAnswer(answer, text) {
+  if (typeof answer !== "string" || !answer.trim()) return null;
+  const cleaned = answer.replace(/```json/giu, "").replace(/```/gu, "").trim();
+  let data = null;
   try {
-    const answer = await llm({
-      system: "你是逻辑谬误裁判，只回答 是 / 否 / 不确定。",
-      user: `这句话构成「${candidate.fallacy}」吗？\n句子：${text}`,
-    });
-    return typeof answer === "string" && answer.trim().startsWith("是");
+    data = JSON.parse(cleaned);
   } catch {
-    return false;
+    const braced = cleaned.match(/\{[\s\S]*\}/u);
+    if (braced) {
+      try { data = JSON.parse(braced[0]); } catch { data = null; }
+    }
   }
+  if (!data || typeof data.fallacy !== "string") return null;
+  const name = data.fallacy.trim();
+  if (!FALLACY_NAMES.includes(name)) return null; // 含「无」与任何自造名字
+  const evidence = typeof data.evidence === "string" ? data.evidence.trim() : "";
+  if (evidence && text.includes(evidence)) return { fallacy: name, evidenceText: evidence, confirmed: true };
+  // 证据定位不到时退回整段首个分句，保证 UI 一定盖得上（宁可盖大不可盖空）
+  return { fallacy: name, evidenceText: firstClause(text), confirmed: true };
 }
 
 // ===================== 4.7 handleDebate =====================
