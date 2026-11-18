@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261117e" />
+  <link rel="stylesheet" href="./styles.css?v=20261118d" />
 </head>
 <body data-view="entry">
   <header class="chrome">
@@ -71,6 +71,10 @@
       <div class="query-block">
         <p class="query-label">当前问题</p>
         <h1 id="results-query" class="query-title"></h1>
+        <div id="kw-bar" class="kw-bar" hidden>
+          <div id="kw-list" class="kw-list" role="list" aria-label="关键词，从左到右重要程度逐渐降低，可拖动调整"></div>
+          <p class="kw-note">从左到右，重要程度逐渐降低，可拖动调整</p>
+        </div>
         <div id="demo-topics" class="demo-topics hidden" hidden></div>
         <p id="sample-note" class="sample-note"></p>
       </div>
@@ -228,6 +232,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261117e"></script>
+  <script src="./app.js?v=20261118d"></script>
 </body>
 </html>

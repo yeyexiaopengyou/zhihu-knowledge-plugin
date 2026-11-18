@@ -885,6 +885,8 @@ const state = {
   filterPlan: null,
   dataMode: "sample",
   loadedQuery: "",
+  rankKeywords: [],
+  keywordSourceQuery: "",
   searching: false,
   activePostId: "",
   selectedTags: new Set(),
@@ -1012,6 +1014,249 @@ function queryKeywords(query) {
   return keys;
 }
 
+const KW_FUNCTION = new Set([
+  ...QUERY_STOP_WORDS,
+  "什么", "怎么", "如何", "是否", "可以", "一下", "这个", "那个", "问题", "请问",
+  "哪些", "哪个", "还是", "怎样", "为何", "为什么", "多少", "几个", "以及", "或者",
+  "如果", "如果有", "因为", "所以", "然后", "还有", "不是", "就是", "真的", "比较", "大家",
+  "感觉", "觉得", "应该", "需要", "知道", "看看", "说说", "问问", "有人", "有没有",
+  "要不要", "是不是", "好不好", "会不会", "能不能", "该不该", "什么样", "手里",
+  "里面", "方面", "情况", "时候", "地方", "东西", "自己", "我们", "你们", "他们",
+  "现在", "已经", "一种", "一些", "一起", "一直", "一手", "不要", "没有",
+  "之后", "之前", "以后", "以前", "然后", "为了", "对于", "关于", "通过",
+  "一个", "这种", "那种", "这样", "那样", "这么", "那么", "这个", "那个",
+]);
+
+const KW_GENERIC = KW_FUNCTION;
+
+const KW_NOUNS = new Set([
+  "跨境通勤", "亲身经历", "事实与进展", "风险与代价", "不同看法", "原因分析", "方法建议",
+  "转专业", "小笼包", "茶餐厅", "回乡证", "深港", "尖沙咀", "深圳", "香港",
+  "口岸", "时间", "美食", "教程", "方法", "原因", "进展", "新闻", "通报",
+  "合同", "实习", "证件", "签注", "医保", "暴雨", "地铁", "海关", "宵夜", "外卖",
+  "关口", "早餐", "广告", "房子", "买房", "开店", "租房", "通车", "延误",
+  "房价", "楼价", "楼盘", "物业",
+]);
+
+const KW_VERBS = new Set([
+  "过关", "通勤", "探店", "避坑", "排队", "辞职", "开店", "推荐", "预约", "备案",
+  "挂号", "租房", "买房", "就医", "通车", "恢复", "开通", "延误", "北上",
+  "购买", "买入", "卖掉", "出租", "求租", "入住", "搬家", "办理", "申请",
+  "报名", "投资", "贷款", "还款", "通勤", "换乘",
+]);
+
+const KW_ADJECTIVES = new Set([
+  "最新", "最大", "最好", "最低", "最高", "常见", "主要", "一般", "相关", "真正", "可能", "适合",
+]);
+
+const KW_UNITS = new Set(["万", "亿", "千万", "百万", "元", "块", "年", "天", "小时", "分钟"]);
+const KW_NUMERALS = new Set("一二三四五六七八九十百千万两零半0123456789".split(""));
+const KW_VERB_CHARS = new Set("买卖开关租住吃喝走看找换转办报读考打跑乘骑退订选购置投存取汇缴申签备挂搬拍住".split(""));
+const KW_NOUN_SUFFIX = new Set("房店铺屋楼馆场站园街路巷港口岸证卡费税险餐饭菜业市镇村区湾岛山河湖海线网课班车船机票门厦宅岗塔桥咀价盘".split(""));
+
+function isFunctionWord(word) {
+  const token = String(word || "").trim();
+  return !token || QUERY_STOP_WORDS.has(token) || KW_FUNCTION.has(token);
+}
+
+function isQuantity(word) {
+  const token = String(word || "").replace(/\s+/g, "");
+  return /^(?:\d+[万亿]?|[一二三四五六七八九十百千万两零半]+[万亿]?)$/.test(token) && token.length >= 2;
+}
+
+function isNumeralToken(word) {
+  const token = String(word || "").trim();
+  return /^\d+$/.test(token) || (token.length >= 1 && [...token].every((ch) => KW_NUMERALS.has(ch)));
+}
+
+function isNounWord(word) {
+  const token = String(word || "").trim();
+  if (!token || isFunctionWord(token)) return false;
+  if (KW_NOUNS.has(token) || isQuantity(token)) return true;
+  if (token.length >= 2 && KW_NOUN_SUFFIX.has(token.slice(-1))) return true;
+  if (/^[\u4e00-\u9fff]{2,4}$/.test(token) && !KW_VERBS.has(token) && !KW_ADJECTIVES.has(token)) {
+    return !KW_VERB_CHARS.has(token[0]) || KW_NOUN_SUFFIX.has(token.slice(-1));
+  }
+  return false;
+}
+
+function isVerbWord(word) {
+  const token = String(word || "").trim();
+  if (!token || isFunctionWord(token)) return false;
+  if (KW_VERBS.has(token)) return true;
+  if (token.length === 1 && KW_VERB_CHARS.has(token)) return true;
+  if (token.length === 2 && KW_VERB_CHARS.has(token[0]) && KW_NOUN_SUFFIX.has(token[1])) return true;
+  return false;
+}
+
+function isContentKeyword(word) {
+  return isQuantity(word) || isVerbWord(word) || isNounWord(word);
+}
+
+function segmentQueryWords(query) {
+  const q = compactText(query);
+  if (!q) return [];
+  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+    try {
+      const seg = new Intl.Segmenter("zh-Hans", { granularity: "word" });
+      return [...seg.segment(q)].map((item) => item.segment).filter((part) => part && !/^[\s]+$/.test(part));
+    } catch (err) {
+      /* fall through */
+    }
+  }
+  return q.split(/([\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+)/).filter(Boolean);
+}
+
+function mergeKeywordTokens(tokens) {
+  const out = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const cur = tokens[i];
+    if (/^[\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+$/.test(cur)) continue;
+    const next = (() => {
+      for (let j = i + 1; j < tokens.length; j += 1) {
+        if (!/^[\s]+$/.test(tokens[j]) && !/^[，。！？、；：,.!?]+$/.test(tokens[j])) return { token: tokens[j], index: j };
+      }
+      return null;
+    })();
+    if (next && isNumeralToken(cur) && KW_UNITS.has(next.token)) {
+      out.push(`${cur}${next.token}`.replace(/\s+/g, ""));
+      i = next.index;
+      continue;
+    }
+    if (next && cur.length === 1 && isVerbWord(cur) && (isNounWord(next.token) || KW_NOUN_SUFFIX.has(next.token))) {
+      out.push(`${cur}${next.token}`);
+      i = next.index;
+      continue;
+    }
+    if (next && KW_ADJECTIVES.has(cur) && isNounWord(next.token)) {
+      out.push(`${cur}${next.token}`);
+      i = next.index;
+      continue;
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
+function extractRankKeywords(query) {
+  const q = compactText(query);
+  if (q.length < 2) return [];
+  const found = [];
+  const seen = new Set();
+  const add = (word) => {
+    const token = String(word || "").trim();
+    if (!token || token.length < 2 || isFunctionWord(token)) return;
+    if (!isContentKeyword(token) && !isQuantity(token)) return;
+    const id = token.toLocaleLowerCase();
+    if (seen.has(id)) return;
+    seen.add(id);
+    found.push(token);
+  };
+  mergeKeywordTokens(segmentQueryWords(q)).forEach((word) => {
+    if (word.startsWith("如果") && word.length > 2) return;
+    add(word);
+  });
+  if (!found.length) {
+    queryKeywords(q).forEach((word) => add(word));
+  }
+  found.sort((a, b) => {
+    const ia = q.indexOf(a);
+    const ib = q.indexOf(b);
+    const posA = ia < 0 ? 999 : ia;
+    const posB = ib < 0 ? 999 : ib;
+    if (b.length !== a.length) return b.length - a.length;
+    return posA - posB;
+  });
+  return found.slice(0, 8);
+}
+
+function syncRankKeywords(query, force) {
+  const next = String(query || "").trim();
+  if (!next) {
+    state.rankKeywords = [];
+    state.keywordSourceQuery = "";
+    return;
+  }
+  if (!force && state.keywordSourceQuery === next && (state.rankKeywords || []).length) return;
+  state.rankKeywords = extractRankKeywords(next);
+  state.keywordSourceQuery = next;
+}
+
+function activeKeywords(query) {
+  if ((state.rankKeywords || []).length && state.keywordSourceQuery === String(query || "").trim()) {
+    return state.rankKeywords.slice();
+  }
+  return queryKeywords(query);
+}
+
+let kwDrag = null;
+
+function renderKwBar(dragIndex) {
+  const bar = $("kw-bar");
+  const list = $("kw-list");
+  if (!bar || !list) return;
+  const keys = state.rankKeywords || [];
+  if (!keys.length) {
+    bar.hidden = true;
+    list.replaceChildren();
+    return;
+  }
+  bar.hidden = false;
+  list.replaceChildren();
+  keys.forEach((word, i) => {
+    const btn = makeEl("button", `kw-pill${i === 0 ? " is-lead" : ""}${i === dragIndex ? " is-dragging" : ""}`);
+    btn.type = "button";
+    btn.dataset.i = String(i);
+    const num = makeEl("span", "n");
+    setText(num, String(i + 1));
+    const label = document.createTextNode(word);
+    btn.append(num, label);
+    list.append(btn);
+  });
+}
+
+function bindKeywordDrag() {
+  const list = $("kw-list");
+  if (!list || list.dataset.bound === "1") return;
+  list.dataset.bound = "1";
+  list.addEventListener("pointerdown", (event) => {
+    const btn = event.target.closest(".kw-pill");
+    if (!btn) return;
+    const i = Number(btn.dataset.i);
+    if (!Number.isInteger(i)) return;
+    kwDrag = { i, startX: event.clientX, moved: false, id: event.pointerId };
+    try { btn.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+  });
+  list.addEventListener("pointermove", (event) => {
+    if (!kwDrag || event.pointerId !== kwDrag.id) return;
+    if (Math.abs(event.clientX - kwDrag.startX) < 4 && !kwDrag.moved) return;
+    kwDrag.moved = true;
+    const buttons = [...list.querySelectorAll(".kw-pill")];
+    const over = buttons.find((item) => {
+      const box = item.getBoundingClientRect();
+      return event.clientX >= box.left && event.clientX <= box.right;
+    });
+    if (!over) return;
+    const j = Number(over.dataset.i);
+    if (!Number.isInteger(j) || j === kwDrag.i) return;
+    const next = state.rankKeywords.slice();
+    const [item] = next.splice(kwDrag.i, 1);
+    next.splice(j, 0, item);
+    state.rankKeywords = next;
+    kwDrag.i = j;
+    renderKwBar(j);
+  });
+  const endDrag = (event) => {
+    if (!kwDrag || (event && event.pointerId !== kwDrag.id)) return;
+    const moved = kwDrag.moved;
+    kwDrag = null;
+    renderKwBar();
+    if (moved) renderResults();
+  };
+  list.addEventListener("pointerup", endDrag);
+  list.addEventListener("pointercancel", endDrag);
+}
+
 function countKeywordHits(text, keywords) {
   const hay = String(text || "").toLocaleLowerCase();
   let score = 0;
@@ -1104,7 +1349,7 @@ function pickPoints(text, keywords) {
 }
 
 function extractHighlights(query, post) {
-  const keywords = queryKeywords(query);
+  const keywords = activeKeywords(query);
   const headline = compactText(post && post.headline);
   const summary = compactText(post && post.summary);
   const body = summary.length >= 24 ? summary : compactText(`${headline} ${summary}`);
@@ -1443,6 +1688,7 @@ function applySearchPayload(query, json, queryChanged) {
   }
   state.query = query;
   state.loadedQuery = query;
+  syncRankKeywords(query);
   state.posts = posts;
   if (queryChanged) {
     state.selectedTags.clear();
@@ -1472,6 +1718,7 @@ function applyLocalFallback(query, queryChanged) {
   state.dataMode = "sample";
   state.query = query;
   state.loadedQuery = query;
+  syncRankKeywords(query);
   if (queryChanged) {
     state.selectedTags.clear();
     state.preferLived = false;
@@ -1568,6 +1815,14 @@ function mixedScore(post) {
   const recency = Math.max(0, 180 - ageDays);
   let score = votes + comments * 12 + recency * 20;
   if (state.preferLived) score += (Number(post.experienceWeight) || 0) * 8000;
+  const keys = state.rankKeywords || [];
+  if (keys.length) {
+    const hay = postPlainText(post).toLocaleLowerCase();
+    keys.forEach((word, i) => {
+      const needle = String(word || "").toLocaleLowerCase();
+      if (needle && hay.includes(needle)) score += (keys.length - i) * 800;
+    });
+  }
   return score;
 }
 
@@ -1613,7 +1868,7 @@ function setSurface(view) {
     $("search-submit").textContent = "搜索";
   } else {
     document.documentElement.setAttribute("data-theme", state.theme);
-    $("search-submit").textContent = "筛选";
+    $("search-submit").textContent = "搜索";
   }
   syncArcadeDecor();
   syncChromeHeight();
@@ -1790,6 +2045,10 @@ function showView(name) {
   next.classList.remove("is-leaving");
   state.view = name;
   setSurface(name);
+  if (name === "results") {
+    syncRankKeywords(state.query);
+    renderKwBar();
+  }
   setBubble(bubbleForView(name));
   closePetMenu();
   closePetMood();
@@ -1831,12 +2090,29 @@ async function enterZhiTan() {
   showView("results");
 }
 
-function openOriginal(url, event) {
-  if (event) {
-    event.preventDefault();
+function bindOriginalLink(link, href) {
+  if (!link || !href) return link;
+  link.href = href;
+  link.target = "zhtan-original";
+  link.rel = "";
+  link.addEventListener("click", (event) => {
     event.stopPropagation();
+  });
+  return link;
+}
+
+function openOriginal(url, event) {
+  if (event) event.stopPropagation();
+  const href = safeHttpUrl(url);
+  if (!href) {
+    if (event) event.preventDefault();
+    return;
   }
-  window.open(url, "_blank", "noopener,noreferrer");
+  if (event && event.currentTarget && event.currentTarget.tagName === "A") return;
+  const win = window.open(href, "zhtan-original");
+  if (win) {
+    try { win.focus(); } catch (err) { /* ignore */ }
+  }
 }
 
 function tagCounts(posts) {
@@ -2148,11 +2424,8 @@ function renderCards() {
     const href = safeHttpUrl(post.url);
     if (href) {
       const link = makeEl("a", "open-origin");
-      link.href = href;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
       setText(link, "打开原帖");
-      link.addEventListener("click", (event) => event.stopPropagation());
+      bindOriginalLink(link, href);
       article.append(link);
     }
     article.addEventListener("click", () => openWorkbench(post));
@@ -2255,6 +2528,10 @@ function cycleHighlight() {
 
 function renderResults() {
   $("results-query").textContent = state.query;
+  syncRankKeywords(state.query);
+  renderKwBar();
+  const input = $("search-input");
+  if (input && document.activeElement !== input) input.value = state.query;
   const note = $("sample-note");
   if (state.dataMode === "official") {
     note.textContent = "";
@@ -2288,11 +2565,8 @@ function fillWorkbench(post) {
   if (href) {
     const linkP = makeEl("p");
     const link = makeEl("a", "open-origin");
-    link.href = href;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
     setText(link, "打开原帖");
-    link.addEventListener("click", (event) => openOriginal(href, event));
+    bindOriginalLink(link, href);
     linkP.append(link);
     card.append(linkP);
   }
@@ -2346,10 +2620,8 @@ function fillDebateSlot(posts) {
     const href = safeHttpUrl(post.url);
     if (href) {
       const link = makeEl("a", "open-origin");
-      link.href = href;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
       setText(link, "打开原帖");
+      bindOriginalLink(link, href);
       item.append(link);
     }
     slot.append(item);
@@ -2709,9 +2981,20 @@ function openWorkbenchSlot(key) {
   window.setTimeout(reveal, VIEW_MS);
 }
 
+function syncPetMenuItems() {
+  const menu = $("pet-menu");
+  if (!menu) return;
+  const entryOnly = state.view === "entry";
+  menu.querySelectorAll("li").forEach((item) => {
+    const act = item.querySelector("button[data-act]");
+    item.hidden = entryOnly && (!act || act.dataset.act !== "enter");
+  });
+}
+
 function openPetMenu() {
   closePetMood();
   interruptPet("menu");
+  syncPetMenuItems();
   syncFollowLabels();
   $("pet-menu").classList.remove("hidden");
 }
@@ -3240,11 +3523,12 @@ function bindChrome() {
       }
     });
   }
+  bindKeywordDrag();
   $("search-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (state.view !== "entry") return;
     const input = $("search-input");
-    void runSearch(input ? input.value : state.query, { enterResults: false });
+    const stayOnEntry = state.view === "entry";
+    void runSearch(input ? input.value : state.query, { enterResults: stayOnEntry ? false : true });
   });
   $("enter-from-zhihu").addEventListener("click", () => enterZhiTan());
   document.addEventListener("click", (event) => {
