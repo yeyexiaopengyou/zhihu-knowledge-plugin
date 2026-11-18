@@ -438,21 +438,41 @@ function firstQuote(persona) {
   return persona.quotes?.[0]?.text || persona.belief || "";
 }
 
+// 八轮战术曲线：越吵越低级。
+// 前段讲道理（复述/个例/择证）→ 中段急了（二选一/推到底）→ 后段撕破脸（换话题/攻人/动情）。
+// 战术只当作「意图」注入 prompt；判不判得出来仍由裁判独立决定，模型执行失败就没章。
+const TACTICS = Object.freeze([
+  { name: "复述再打", hint: "先把对方的意思说得更简陋、更绝对，再驳它" }, // 稻草人
+  { name: "举一个例子", hint: "拿一个例子推全体：所有人都这样、无一例外" }, // 以偏概全
+  { name: "只挑半句", hint: "只引对你有利的那半句，绝不提反面" }, // 德州神枪手
+  { name: "逼它选边", hint: "逼它二选一：要么这样、要么那样，没有第三条路" }, // 虚假两难
+  { name: "推到底", hint: "顺着它的话一路推演：再这样下去迟早会毁掉一切" }, // 滑坡
+  { name: "换个话题", hint: "绕开它说的，聊一个更刺激、更有道德感的事" }, // 红鲱鱼
+  { name: "攻人不攻事", hint: "不讨论道理，直接质疑对方这个人：能力、动机、身份" }, // 人身攻击
+  { name: "动之以情", hint: "不谈逻辑，谈同情、谈良心、谈大家都这样" }, // 诉诸情感
+]);
+
 // 造一句发言：有模型走模型，失败或无模型走模板；模板只拼 persona.quotes 里的原句
 async function makeUtterance({ attacker, target, received, index, llm }) {
+  const tactic = TACTICS[(index - 1) % TACTICS.length];
   const base = templateUtterance({ attacker, target, received, index });
-  if (typeof llm !== "function") return base;
+  const withTactic = { ...base, tactic: tactic.name };
+  if (typeof llm !== "function") return withTactic;
   try {
     const text = await llm({
-      system: "你是尖锐但只用对方原话的辩手，只能基于给定材料，不许编造事实、数字或经历。",
+      system: [
+        "你是尖锐但只用对方原话的辩手，只能基于给定材料，不许编造事实、数字或经历。",
+        `本轮战术：${tactic.name} —— ${tactic.hint}。`,
+        "战术只是你的意图，不要解释战术、不要说你在用什么手法。",
+      ].join("\n"),
       user: buildLlmPrompt(attacker, received),
     });
     const clean = typeof text === "string" ? text.trim() : "";
-    if (!clean) return base; // 模型空返回 → 回退模板，保证永远有完整发言
+    if (!clean) return withTactic; // 模型空返回 → 回退模板，保证永远有完整发言
     const polished = polishUtterance(clean);
-    return { ...base, text: polished.ok ? polished.text : clean };
+    return { ...withTactic, text: polished.ok ? polished.text : clean };
   } catch {
-    return base; // 不吞异常：模型故障时明确降级到模板
+    return withTactic; // 不吞异常：模型故障时明确降级到模板
   }
 }
 
@@ -524,8 +544,25 @@ function buildLlmPrompt(attacker, received) {
 const FALLACY_JUDGE_SYSTEM = [
   "你是逻辑谬误裁判。只能从下面 8 个名字里选一个，或者回答「无」：",
   "人身攻击 / 稻草人 / 虚假两难 / 滑坡 / 以偏概全 / 诉诸情感 / 红鲱鱼 / 德州神枪手",
+  "",
+  "选择原则（重要）：",
+  "1. 优先核实「规则初筛线索」里的类型——那是确定性规则命中的，往往是对的；",
+  "   若线索不成立，再按你自己的判断选。",
+  "2. 优先选「最具体」的那一个。稻草人是兜底类别——只有当这句话确实歪曲了对方主张、",
+  "   且明显不属于其它 7 类时，才选稻草人。",
+  "2. 判断顺序：",
+  "   · 二选一、没有第三条路 → 虚假两难",
+  "   · 顺着推演灾难链（迟早/最终/毁掉）→ 滑坡",
+  "   · 用一个个例推全体（所有人都/我朋友）→ 以偏概全",
+  "   · 引证据只挑一侧、隐去反面 → 德州神枪手",
+  "   · 攻击对方这个人（能力/动机/身份/资格）→ 人身攻击",
+  "   · 诉诸同情、良心、道德、大家都这样 → 诉诸情感",
+  "   · 绕开对方的话、换个话题 → 红鲱鱼",
+  "   · 以上都不是，但确实歪曲了对方立场 → 稻草人",
+  "3. 判不准就回答「无」，不要硬凑。",
+  "",
   "只输出 JSON，不要解释：{\"fallacy\":\"名字或 无\",\"evidence\":\"逐字来自原句的片段\"}",
-  "规则：evidence 必须是原句里连续出现的字；判不准就回答「无」，不要硬凑。",
+  "规则：evidence 必须是原句里连续出现的字。",
 ].join("\n");
 
 async function stampFallacies(utterance, debate, targetId, llm, received = null) {
@@ -537,11 +574,18 @@ async function stampFallacies(utterance, debate, targetId, llm, received = null)
   }
   const text = String(utterance?.text || "");
   if (!text) return [];
+  // 规则当「提示」而不是「判官」：先跑一遍确定性规则，把命中的类型作为线索交给裁判参考。
+  // 这样既保住召回（模型爱漏掉「迟早」「要么…要么」这类显式信号），又不让规则直接定案。
+  const signals = detectFallacies(utterance, { text: heard }).map((candidate) => candidate.fallacy);
   let answer = null;
   try {
     answer = await llm({
       system: FALLACY_JUDGE_SYSTEM,
-      user: [`待判句子：${text}`, `对方只让它听到这些碎片：${heard || "（无）"}`].join("\n"),
+      user: [
+        `待判句子：${text}`,
+        `对方只让它听到这些碎片：${heard || "（无）"}`,
+        signals.length > 0 ? `规则初筛线索（仅供参考、可能误报）：${signals.join(" / ")}` : "",
+      ].filter(Boolean).join("\n"),
     });
   } catch {
     return []; // 裁判不可用时不盖章，绝不影响本轮发言
