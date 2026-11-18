@@ -166,7 +166,18 @@ export function buildPersona(post, label, index = 0) {
     belief: pickBelief(sentences), // 摘要第一句，超 40 字截断
     neverYield: pickNeverYield(sentences), // 只许一条
     quotes: pickQuotes(sentences), // 2–3 句，每句都是 summary 子串
+    basisNote: buildBasisNote(post, sentences), // 「依据来自哪篇」，用户可据此复核
   };
+}
+
+// 「说明依据来自哪篇」：交代这张卡取自哪篇回答的哪几句，让用户能点回去核对
+function buildBasisNote(post, sentences) {
+  const title = String(post?.title || "").trim() || "（无标题回答）";
+  const author = String(post?.authorName || "").trim();
+  const who = author ? `作者「${author}」` : "该答主";
+  const first = String(sentences?.[0] || "").slice(0, 24);
+  const tail = first ? `，取其中「${first}…」及后续句子提炼` : "，按其公开摘要提炼";
+  return `依据《${title}》——${who}的这篇回答${tail}。`;
 }
 
 function pickBelief(sentences) {
@@ -798,6 +809,104 @@ function failClosed() {
   return null;
 }
 
+// ===================== 4.8 交接给「收藏卡带」的辩驳总结 =====================
+// 它解决的问题：一场辩驳结束后，必须交出一份「可被用户勾选收藏」的记录。
+// 三块内容：
+//   ① sources  —— 最贴近原答主、**没有经过碎片化**的材料（persona.quotes / belief），
+//                 即「这个立场原本是怎么说的」，可点回原帖核对；
+//   ② stamps   —— 这场里被判定的逻辑谬误（谁、第几轮、原句）；
+//   ③ takeaways—— 讨论这么多观点之后**得到的新东西**（规则提炼，不编造）。
+export function buildDigest(debate) {
+  const personas = Array.isArray(debate?.personas) ? debate.personas : [];
+  const rounds = Array.isArray(debate?.rounds) ? debate.rounds : [];
+
+  const sources = personas.map((persona) => ({
+    personaId: persona.personaId,
+    name: persona.name,
+    stanceLabel: persona.stanceLabel,
+    contentId: persona.source?.contentId || "",
+    title: persona.source?.title || "",
+    url: persona.source?.url || "",
+    basisNote: persona.basisNote || "",
+    // 未经碎片化的原文子串 —— 全场失真最低的材料
+    keptQuotes: (persona.quotes || []).map((quote) => quote.text),
+    belief: persona.belief || "",
+    neverYield: persona.neverYield || "",
+  }));
+
+  const stamps = [];
+  const standpoints = [];
+  for (const round of rounds) {
+    for (const stamp of round.stamps || []) {
+      stamps.push({
+        round: round.index,
+        personaId: round.attacker,
+        fallacy: stamp.fallacy,
+        evidenceText: stamp.evidenceText,
+      });
+    }
+    const utterance = round.utterance || {};
+    if (utterance.restatement) {
+      standpoints.push({
+        round: round.index,
+        personaId: round.attacker,
+        tactic: utterance.tactic || "",
+        restatement: utterance.restatement,
+      });
+    }
+  }
+
+  const fallacyCount = {};
+  for (const stamp of stamps) fallacyCount[stamp.fallacy] = (fallacyCount[stamp.fallacy] || 0) + 1;
+  const topFallacy = Object.entries(fallacyCount).sort((a, b) => b[1] - a[1])[0];
+
+  const takeaways = [];
+  const short = (text, max) => {
+    const value = String(text || "").trim();
+    return value.length > max ? `${value.slice(0, max)}…` : value;
+  };
+  if (personas.length > 0) {
+    takeaways.push(`这场辩驳涉及 ${personas.length} 个立场：${personas.map((p) => short(p.stanceLabel, 12)).join(" / ")}`);
+  }
+  if (rounds.length > 0) {
+    takeaways.push(`共交锋 ${rounds.length} 轮，其中 ${stamps.length} 处被判为逻辑谬误`);
+  }
+  if (topFallacy) {
+    takeaways.push(`最常见的谬误是「${topFallacy[0]}」（${topFallacy[1]} 次）——说明这一边主要靠${describeFallacy(topFallacy[0])}来占上风`);
+  }
+  if (sources.length > 1) {
+    takeaways.push(`双方真正没谈拢的是：${sources.map((s) => `「${short(s.neverYield || s.belief, 20)}」`).join(" vs ")}`);
+  }
+  takeaways.push("以上只是把话说清楚后的原样并列，谁对谁错仍需你自己判断");
+
+  return {
+    debateId: debate?.debateId || "",
+    topicQuery: debate?.topicQuery || "",
+    sourceContentId: debate?.sourceContentId || "",
+    state: debate?.state || "in_progress",
+    rounds: rounds.length,
+    sources,
+    stamps,
+    standpoints,
+    takeaways,
+  };
+}
+
+// 把谬误名翻译成一句人话，供 takeaways 使用
+function describeFallacy(name) {
+  const map = {
+    人身攻击: "攻击对方这个人、而不是论据",
+    稻草人: "把对方的观点说极端了再打",
+    虚假两难: "逼人在两个坏选项里选",
+    滑坡: "把后果一路推演到灾难",
+    以偏概全: "拿一个例子推全体",
+    诉诸情感: "用情绪和道德代替论证",
+    红鲱鱼: "把话题拽到别处",
+    德州神枪手: "只挑对自己有利的证据",
+  };
+  return map[name] || name;
+}
+
 export async function handleDebate(req, res, route) {
   try {
     const method = req.method || "GET";
@@ -832,6 +941,13 @@ async function dispatch(route, payload) {
     }
     const round = await getEngine().runRound(debate, index);
     return { round, debate: { ...debate, rounds: [...(debate.rounds || []), round] } };
+  }
+  if (route === "/api/debate/digest") {
+    const { debate } = payload || {};
+    if (!debate || !Array.isArray(debate.personas)) {
+      throw new HttpError(400, "invalid_params", "缺少 debate，或 debate.personas 不是数组");
+    }
+    return buildDigest(debate); // 交给「收藏卡带」勾选收藏的记录
   }
   throw new HttpError(404, "not_found", "未找到该辩驳接口");
 }
