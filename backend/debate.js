@@ -41,9 +41,11 @@ import {
   FALLACY_JUDGE_SYSTEM,
   detectFallacies,
   parseFallacyAnswer,
+  parseDebaterAnswer,
 } from "./fallacies.js";
 
 export { detectFallacies } from "./fallacies.js";
+export { parseDebaterAnswer } from "./fallacies.js";
 
 // LLM 客户端（含六层成本防线）在 ./llm.js：辩驳引擎只依赖「一个 async 函数」这个形状，
 // 换模型 / 换供应商 / 接看山算力都只改那一个文件。
@@ -564,13 +566,19 @@ async function makeUtterance({ attacker, target, received, index, llm, scenario 
   // 超预算：本轮用模板发言先交出去（界面不会卡住），并标记降级原因，供 UI 决定是否轻提示
   if (outcome.timedOut) return { ...withTactic, degraded: "utterance_timeout" };
   try {
-    const text = outcome.value;
-    const clean = typeof text === "string" ? text.trim() : "";
-    if (!clean) return withTactic; // 模型空返回 → 回退模板，保证永远有完整发言
-    const polished = polishUtterance(clean);
+    const parsed = parseDebaterAnswer(outcome.value);
+    if (!parsed.ok) return withTactic; // 模型空返回/格式崩了 → 回退模板，保证永远有完整发言
+    const polished = polishUtterance(parsed.say);
+    const text = polished.ok ? polished.text : parsed.say;
     // synthetic=false 很关键：模型这句是真的说出口的攻击，下一轮对手切碎片时就该切它。
     // 模板句（synthetic=true）才是「不许再切一遍」的那种，否则会复读嵌套。
-    return { ...withTactic, text: polished.ok ? polished.text : clean, synthetic: false };
+    return {
+      ...withTactic,
+      text,
+      // 模型给了「他听成」就用它（比规则拼的 extremize 像人话）；没给就沿用模板那套
+      ...(parsed.heard ? { guessedClaim: `他听成：${parsed.heard}` } : {}),
+      synthetic: false,
+    };
   } catch {
     return withTactic; // 不吞异常：模型故障时明确降级到模板
   }
@@ -637,7 +645,7 @@ export function buildLlmPrompt(attacker, received, scenario = null) {
   ];
   // 情景问卷（可选）：只在有值时追加，缺省时行为与改造前完全一致
   if (scenario) lines.push(`读者处境（只作背景，不许编造超出此范围的事实）：${scenario}`);
-  lines.push("请只用我的原话，写一句不超过 40 字、尖锐、不解释的攻击。");
+  lines.push("按系统要求输出 JSON（say 必须原样带上上面那些碎片里的词，不许补全或改写）。");
   return lines.join("\n");
 }
 

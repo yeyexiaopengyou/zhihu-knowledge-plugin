@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   clusterPersonas, buildPersona, cutFragments, polishUtterance,
-  detectFallacies, createDebateEngine, handleDebate, stanceClause,
+  detectFallacies, createDebateEngine, handleDebate, stanceClause, parseDebaterAnswer,
 } from "../debate.js";
 
 // 读取真实样本帖，确保测试用的是契约里的真实字段而非编造数据
@@ -338,6 +338,38 @@ test("环形轮转已被替换：3 个分身时也会出现还手（不再各打
     assert.equal(a2, t1, `第 ${i + 2} 轮应由上一轮被攻击者还手`);
     assert.equal(t2, a1);
   }
+});
+
+// ---------- 辩手输出解析：JSON 约定与「没按格式也不能没话说」 ----------
+test("parseDebaterAnswer 解出 say / heard；带代码块也能解", () => {
+  const plain = parseDebaterAnswer('{"say":"你无非就是想说别辞职","heard":"所有情况都别辞职"}');
+  assert.equal(plain.say, "你无非就是想说别辞职");
+  assert.equal(plain.heard, "所有情况都别辞职");
+  assert.equal(plain.ok, true);
+
+  const fenced = parseDebaterAnswer('```json\n{"say":"照你这么说就别干了","heard":"只有干或不干"}\n```');
+  assert.equal(fenced.say, "照你这么说就别干了");
+  assert.equal(fenced.heard, "只有干或不干");
+});
+
+test("模型没按 JSON 走时，整段当发言，不丢内容", () => {
+  const loose = parseDebaterAnswer("照你这么说，那干脆别干了。");
+  assert.equal(loose.say, "照你这么说，那干脆别干了。");
+  assert.equal(loose.heard, "");
+  assert.equal(loose.ok, true);
+
+  const empty = parseDebaterAnswer('{"say":"","heard":"x"}');
+  assert.equal(empty.ok, false, "say 为空应判失败，由调用方回退模板");
+});
+
+test("模型给了 heard 就用它做「他听成」，不再走规则拼句", async () => {
+  const llm = async () => '{"say":"你无非就是想说别辞职","heard":"所有情况都别辞职"}';
+  const engine = createDebateEngine({ llm });
+  const debate = engine.createDebate({ posts, sourceContentId: "sample-answer-001" });
+  const round = await engine.runRound(debate, 1);
+  assert.equal(round.utterance.text, "你无非就是想说别辞职");
+  assert.equal(round.utterance.guessedClaim, "他听成：所有情况都别辞职");
+  assert.equal(round.utterance.synthetic, false, "模型发言必须标记为可被下轮切碎");
 });
 
 // ---------- 测试辅助 ----------

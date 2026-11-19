@@ -87,24 +87,71 @@ export const TACTIC_MODULES = Object.freeze([
 ]);
 
 // ---------- 辩手 system prompt：把"目标谬误"的制造公式热插进来 ----------
+// 两条实测教训（推翻了最初的写法）：
+//   ① 只给「本轮战术：逼它选边」这种抽象标签无效——模型会把它当学术名词，然后退回默认吵架模式（曲解=稻草人）。
+//      所以每轮必须给：制造公式 + 可用句式 + 禁用词。
+//   ② 「他听成的那句」用模板拼出来永远像病句（碎片本身就是半句）。改成让模型在同一次调用里一起写，
+//      **不多花一次调用**，输出从纯文本换成两字段 JSON。
 export function buildDebaterSystem(tactic) {
   const lines = [
-    "你是尖锐的辩手，只能基于给定材料发言，不许编造事实、数字或经历。",
-    `本轮指定谬误：${tactic.fallacy}（战术叫法：${tactic.name}）`,
-    `【制造方式】${tactic.formula}`,
-    `【建议句式】${tactic.phrases.join(" / ")}`,
+    "你在扮演知乎评论区里的一个人：他刚刷到对方半句话，剩下的没看完就开骂了。",
+    "只能用给定的材料说话，不许编造事实、数字、人名、地点、机构或亲身经历。",
+    "",
+    `本轮战术：${tactic.name}（对应谬误：${tactic.fallacy}）`,
+    `【怎么打】${tactic.formula}`,
+    `【可用句式】${tactic.phrases.join(" / ")}`,
     `【本轮禁用】${tactic.bans.join("；")}`,
-    "战术是你的意图，不要解释战术、不要说你在用什么手法。",
-    "输出一句话，不超过 40 个汉字。",
+    "",
+    "## 输出格式：只输出一个 JSON 对象，不要解释、不要 markdown 代码块",
+    '{"say":"你那句攻击（≤40字）","heard":"你把对方那半句听成了什么（≤14字）"}',
+    "",
+    "say 的要求：",
+    "1. 必须原样带上「我听到的碎片」里的至少一个词，不许补全、不许改写——让人看出你只听了一半。",
+    "2. 像评论区真人吵架，不要「我认为」「从逻辑上讲」这种书面腔。",
+    "3. 不要解释你在用什么手法，不许出现「谬误」「战术」「论证」这类词。",
+    "4. 整句不要再用引号包起来。",
+    "",
+    "heard 的要求：",
+    "1. 写对方那句话在你脑子里变成了什么，不是复述碎片。",
+    "2. 要往极端方向理解，但只许加语气，不许给对方的原话添新事实。",
   ];
   // 负向约束：目标不是稻草人时，禁止把对方的观点改写成更好打的版本
   if (tactic.fallacy !== "稻草人") {
     lines.push(
+      "",
       "【绝对禁令】你必须先正面承接对手字面上的真实意思；严禁用「你的意思是……」来曲解、夸大或篡改对手的观点。",
       "你只能在承认对手原话的前提下，用本轮指定谬误的攻击方式。",
     );
   }
   return lines.join("\n");
+}
+
+// 解析辩手输出：{"say","heard"}。
+// 模型没按格式走时不能丢发言——整段当 say，heard 留空交给规则兜底（宁可少一句「他听成」，也不能没话说）。
+export function parseDebaterAnswer(answer) {
+  const raw = typeof answer === "string" ? answer : "";
+  const cleaned = raw.replace(/```json/giu, "").replace(/```/gu, "").trim();
+  const strip = (value) => String(value || "").trim().replace(/^["「『]|["」』]$/gu, "").trim();
+  let data = null;
+  try {
+    data = JSON.parse(cleaned);
+  } catch {
+    const braced = cleaned.match(/\{[\s\S]*\}/u);
+    if (braced) {
+      try { data = JSON.parse(braced[0]); } catch { data = null; }
+    }
+  }
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    const say = strip(data.say);
+    const heard = strip(data.heard);
+    return {
+      say: say.length > 60 ? say.slice(0, 60) : say,
+      heard: heard.length > 20 ? heard.slice(0, 20) : heard,
+      ok: say.length > 0, // say 为空视为语法失败，调用方回退模板
+    };
+  }
+  const fallback = strip(cleaned).length > 60 ? strip(cleaned).slice(0, 60) : strip(cleaned);
+  return { say: fallback, heard: "", ok: fallback.length > 0 };
 }
 
 // ---------- 裁判 system prompt：判据与"制造特征"一一对应 ----------
@@ -128,7 +175,8 @@ export const FALLACY_JUDGE_SYSTEM = [
   "3. 判不准就回答「无」，不要硬凑。",
   "",
   "只输出 JSON，不要解释：{\"fallacy\":\"名字或 无\",\"evidence\":\"逐字来自原句的片段\"}",
-  "规则：evidence 必须是原句里连续出现的字。",
+  "evidence 只截**谬误那一段**（≤20 字），不要把整句抄下来；抄整句等于什么都没指出来。",
+  "evidence 必须是原句里连续出现的字。",
 ].join("\n");
 
 // ---------- 规则判定：不调用模型就能拿到候选 ----------
