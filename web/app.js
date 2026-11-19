@@ -1245,6 +1245,10 @@ function bindKeywordDrag() {
     state.rankKeywords = next;
     kwDrag.i = j;
     renderKwBar(j);
+    const again = list.querySelector(`.kw-pill[data-i="${j}"]`);
+    if (again) {
+      try { again.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+    }
   });
   const endDrag = (event) => {
     if (!kwDrag || (event && event.pointerId !== kwDrag.id)) return;
@@ -1847,6 +1851,33 @@ function postTime(post) {
   return Date.parse(post.editTime || post.createTime || "") || 0;
 }
 
+
+function keywordPresence(post, word) {
+  const needle = String(word || "").toLocaleLowerCase();
+  if (!needle) return { title: false, count: 0 };
+  const title = compactText(post && post.title ? post.title : "").toLocaleLowerCase();
+  const hay = postPlainText(post).toLocaleLowerCase();
+  let count = 0;
+  let pos = 0;
+  while ((pos = hay.indexOf(needle, pos)) !== -1) {
+    count += 1;
+    pos += needle.length;
+  }
+  return { title: title.includes(needle), count };
+}
+
+// 从左到右优先：先比标题是否命中，再比出现次数。返回负值表示 a 更靠前。
+function compareKeywordRank(a, b) {
+  const keys = state.rankKeywords || [];
+  for (let i = 0; i < keys.length; i += 1) {
+    const pa = keywordPresence(a, keys[i]);
+    const pb = keywordPresence(b, keys[i]);
+    if (pa.title !== pb.title) return pa.title ? -1 : 1;
+    if (pa.count !== pb.count) return pb.count - pa.count;
+  }
+  return 0;
+}
+
 function mixedScore(post) {
   const votes = Number(post.voteUpCount) || 0;
   const comments = Number(post.commentCount) || 0;
@@ -1854,14 +1885,6 @@ function mixedScore(post) {
   const recency = Math.max(0, 180 - ageDays);
   let score = votes + comments * 12 + recency * 20;
   if (state.preferLived) score += (Number(post.experienceWeight) || 0) * 8000;
-  const keys = state.rankKeywords || [];
-  if (keys.length) {
-    const hay = postPlainText(post).toLocaleLowerCase();
-    keys.forEach((word, i) => {
-      const needle = String(word || "").toLocaleLowerCase();
-      if (needle && hay.includes(needle)) score += (keys.length - i) * 800;
-    });
-  }
   return score;
 }
 
@@ -2420,12 +2443,12 @@ function visiblePosts() {
   if (state.selectedTags.size) {
     list = list.filter((post) => (post.tags || []).some((tag) => state.selectedTags.has(tag)));
   }
-  if (state.sort === "votes") {
-    list.sort((a, b) => (b.voteUpCount || 0) - (a.voteUpCount || 0));
-  } else if (state.sort === "time") {
-    list.sort((a, b) => postTime(b) - postTime(a));
+  if (state.sort === "time") {
+    list.sort((a, b) => compareKeywordRank(a, b) || postTime(b) - postTime(a));
+  } else if (state.sort === "votes") {
+    list.sort((a, b) => compareKeywordRank(a, b) || (b.voteUpCount || 0) - (a.voteUpCount || 0));
   } else {
-    list.sort((a, b) => mixedScore(b) - mixedScore(a));
+    list.sort((a, b) => compareKeywordRank(a, b) || mixedScore(b) - mixedScore(a));
   }
   return list;
 }
