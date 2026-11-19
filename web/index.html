@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261118f" />
+  <link rel="stylesheet" href="./styles.css?v=20261119j" />
 </head>
 <body data-view="entry">
   <header class="chrome">
@@ -32,6 +32,20 @@
           <span id="hud-coins">0</span>
         </div>
         <span id="hud-levelup" class="arcade-hud-levelup" hidden>LEVEL UP</span>
+      </div>
+      <div class="chrome-filter" id="chrome-filter">
+        <div id="chrome-sort" class="chrome-sort chip-row" role="group" aria-label="排序"></div>
+        <button type="button" id="filter-entry" class="filter-entry" aria-expanded="false" aria-controls="filter-popover">筛选</button>
+        <div id="filter-popover" class="filter-popover hidden" hidden role="dialog" aria-label="筛选和排序">
+          <div class="tag-row">
+            <div id="filter-popover-tags"></div>
+          </div>
+          <div class="sort-row" role="group" aria-label="排序">
+            <span class="toolbar-label">排序</span>
+            <div id="filter-popover-sort" class="chip-row"></div>
+            <div id="filter-popover-lived" class="chip-row"></div>
+          </div>
+        </div>
       </div>
       <button type="button" id="nav-account" class="account-entry">账户</button>
     </nav>
@@ -94,8 +108,10 @@
         </aside>
 
         <div class="results-main">
-          <div id="result-list" class="result-list"></div>
-          <p id="empty-filter" class="empty-filter hidden">没有符合当前筛选的示意问答。</p>
+          <div class="results-feed" id="results-feed">
+            <div id="result-list" class="result-list"></div>
+            <p id="empty-filter" class="empty-filter hidden">没有符合当前筛选的示意问答。</p>
+          </div>
 
           <section id="contrast" class="contrast" aria-labelledby="contrast-title">
             <h2 id="contrast-title">对照说法</h2>
@@ -224,6 +240,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261118f"></script>
+  <script src="./app.js?v=20261119j"></script>
 </body>
 </html>

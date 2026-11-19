@@ -23,9 +23,9 @@ const TAG_HINTS = [
   { tag: "风险与代价", keys: ["风险", "代价", "亏损", "撑过"] },
 ];
 const SORTS = [
-  { id: "mixed", label: "综合" },
-  { id: "votes", label: "按赞同" },
-  { id: "time", label: "按时间" },
+  { id: "mixed", label: "综合", short: "综合" },
+  { id: "votes", label: "按赞同", short: "赞同" },
+  { id: "time", label: "按时间", short: "时间" },
 ];
 const AVATAR_COLORS = ["#1772f6", "#e6a23c", "#67c23a", "#f56c6c", "#9b59b6", "#13c2c2"];
 const FOX_SCALE = 3;
@@ -1920,6 +1920,100 @@ function syncChromeHeight() {
   if (!chrome) return;
   const h = Math.ceil(chrome.getBoundingClientRect().height);
   if (h > 0) document.documentElement.style.setProperty("--chrome-height", `${h}px`);
+  if (h > 0 && !document.documentElement.classList.contains("is-results-compact")) {
+    document.documentElement.style.setProperty("--chrome-slot", `${h}px`);
+  }
+}
+
+function resultsScrollY() {
+  const root = document.scrollingElement || document.documentElement;
+  return root ? root.scrollTop : window.scrollY || 0;
+}
+
+function syncResultsCompact() {
+  const onResults = state.view === "results";
+  const y = onResults ? resultsScrollY() : 0;
+  const was = document.documentElement.classList.contains("is-results-compact");
+  const compact = onResults && (was ? y > 8 : y > 24);
+  document.documentElement.classList.toggle("is-results-compact", compact);
+  if (!onResults && was) document.documentElement.classList.remove("is-results-compact");
+  if (!compact) closeFilterPopover();
+  if (compact !== was) syncChromeHeight();
+  syncColumnStick();
+}
+
+function resetPageScroll() {
+  const root = document.scrollingElement || document.documentElement;
+  if (root) root.scrollTop = 0;
+  window.scrollTo(0, 0);
+  document.documentElement.classList.remove("is-results-compact");
+  closeFilterPopover();
+  resetColumnStick();
+  syncChromeHeight();
+}
+
+
+let stickScrollY = 0;
+
+function resultsStickEnabled() {
+  return state.view === "results" && window.matchMedia("(min-width: 861px)").matches;
+}
+
+function resultsStickTopGap() {
+  const chromeH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--chrome-height")) || 0;
+  return chromeH + 12;
+}
+
+function resultsStickBottomGap() {
+  const root = document.documentElement;
+  if (root.getAttribute("data-theme") === "arcade" && root.getAttribute("data-surface") === "app") {
+    const ticker = parseFloat(getComputedStyle(root).getPropertyValue("--ticker-h")) || 0;
+    return ticker + 12;
+  }
+  return 12;
+}
+
+function columnStickNodes() {
+  return [$("results-feed"), $("contrast")].filter(Boolean);
+}
+
+function resetColumnStick() {
+  stickScrollY = resultsScrollY();
+  columnStickNodes().forEach((el) => {
+    el.style.top = "";
+  });
+}
+
+function syncColumnStick(options) {
+  const y = resultsScrollY();
+  const cols = columnStickNodes();
+  if (!resultsStickEnabled()) {
+    cols.forEach((el) => {
+      el.style.top = "";
+    });
+    stickScrollY = y;
+    return;
+  }
+  const reclamp = options && options.reclamp;
+  const delta = reclamp ? 0 : y - stickScrollY;
+  stickScrollY = y;
+  const header = resultsStickTopGap();
+  const footer = resultsStickBottomGap();
+  const vh = window.innerHeight;
+  cols.forEach((el) => {
+    const height = el.offsetHeight;
+    const maxTop = header;
+    const minTop = Math.min(maxTop, vh - footer - height);
+    if (height <= vh - header - footer) {
+      el.style.top = maxTop + "px";
+      return;
+    }
+    const prev = parseFloat(el.style.top);
+    const computed = parseFloat(getComputedStyle(el).top);
+    const base = Number.isFinite(prev) ? prev : (Number.isFinite(computed) ? computed : maxTop);
+    const next = Math.min(maxTop, Math.max(minTop, base - delta));
+    el.style.top = next + "px";
+  });
 }
 
 function restPose() {
@@ -2102,6 +2196,11 @@ function showView(name) {
       el.classList.remove("is-leaving");
     });
   }, VIEW_MS);
+  resetPageScroll();
+  window.requestAnimationFrame(() => {
+    syncResultsCompact();
+    syncChromeHeight();
+  });
 }
 
 async function enterZhiTan() {
@@ -2129,15 +2228,64 @@ async function enterZhiTan() {
   showView("results");
 }
 
-function bindOriginalLink(link, href) {
-  if (!link || !href) return link;
-  link.href = href;
-  link.target = "zhtan-original";
-  link.rel = "";
-  link.addEventListener("click", (event) => {
+function extensionRuntime() {
+  const api = globalThis.chrome;
+  return api && api.runtime && api.runtime.id ? api.runtime : null;
+}
+
+function fallbackOpenOriginal(href, keep) {
+  const win = window.open(href, keep ? "_blank" : "zhtan-original");
+  if (win) {
+    try { win.focus(); } catch (err) { /* ignore */ }
+  }
+}
+
+function openOriginalInBrowser(href, keep) {
+  const safe = safeHttpUrl(href);
+  if (!safe) return;
+  const runtime = extensionRuntime();
+  if (runtime && runtime.sendMessage) {
+    try {
+      runtime.sendMessage({ type: "zhtan-open-original", url: safe, keep: !!keep }, () => {
+        const message = runtime.lastError && runtime.lastError.message;
+        if (!message) return;
+        if (/Receiving end does not exist|Extension context invalidated/i.test(message)) {
+          fallbackOpenOriginal(safe, keep);
+        }
+      });
+    } catch (err) {
+      fallbackOpenOriginal(safe, keep);
+    }
+    return;
+  }
+  fallbackOpenOriginal(safe, keep);
+}
+
+function bindOriginalButton(btn, href, keep) {
+  if (!btn || !href) return btn;
+  btn.type = "button";
+  btn.addEventListener("click", (event) => {
+    event.preventDefault();
     event.stopPropagation();
+    const extraKeep = event.metaKey || event.ctrlKey || event.shiftKey;
+    openOriginalInBrowser(href, !!keep || extraKeep);
   });
-  return link;
+  return btn;
+}
+
+function appendOriginalActions(parent, href) {
+  if (!parent || !href) return;
+  const wrap = document.createElement("span");
+  wrap.className = "open-origin-group";
+  const openBtn = makeEl("button", "open-origin");
+  setText(openBtn, "打开原帖");
+  bindOriginalButton(openBtn, href, false);
+  const keepBtn = makeEl("button", "open-origin-keep");
+  setText(keepBtn, "保留上一篇");
+  keepBtn.title = "不覆盖当前原帖，再开一个新标签";
+  bindOriginalButton(keepBtn, href, true);
+  wrap.append(openBtn, keepBtn);
+  parent.append(wrap);
 }
 
 function openOriginal(url, event) {
@@ -2148,10 +2296,8 @@ function openOriginal(url, event) {
     return;
   }
   if (event && event.currentTarget && event.currentTarget.tagName === "A") return;
-  const win = window.open(href, "zhtan-original");
-  if (win) {
-    try { win.focus(); } catch (err) { /* ignore */ }
-  }
+  const keep = !!(event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey));
+  openOriginalInBrowser(href, keep);
 }
 
 function tagCounts(posts) {
@@ -2354,13 +2500,47 @@ function renderDemoTopics() {
   });
 }
 
-function renderFilters() {
+function isFilterPopoverOpen() {
+  const el = $("filter-popover");
+  return !!(el && !el.hidden && !el.classList.contains("hidden"));
+}
+
+function closeFilterPopover() {
+  const el = $("filter-popover");
+  const btn = $("filter-entry");
+  if (el) {
+    el.hidden = true;
+    el.classList.add("hidden");
+  }
+  if (btn) btn.setAttribute("aria-expanded", "false");
+  document.documentElement.classList.remove("is-filter-open");
+}
+
+function setFilterPopover(open) {
+  const el = $("filter-popover");
+  const btn = $("filter-entry");
+  if (!el) return;
+  const show = !!open
+    && state.view === "results"
+    && document.documentElement.classList.contains("is-results-compact");
+  el.hidden = !show;
+  el.classList.toggle("hidden", !show);
+  if (btn) btn.setAttribute("aria-expanded", show ? "true" : "false");
+  document.documentElement.classList.toggle("is-filter-open", show);
+}
+
+function syncFilterEntry() {
+  const btn = $("filter-entry");
+  if (!btn) return;
+  const n = state.selectedTags.size + (state.preferLived ? 1 : 0);
+  btn.textContent = n ? "筛选 " + n : "筛选";
+  btn.classList.toggle("is-active", n > 0);
+  btn.setAttribute("aria-expanded", isFilterPopoverOpen() ? "true" : "false");
+}
+
+function fillTagBox(tagBox) {
+  if (!tagBox) return;
   const layers = visibleFilterLayers();
-  const allowed = new Set(layers.all);
-  [...state.selectedTags].forEach((tag) => {
-    if (!allowed.has(tag)) state.selectedTags.delete(tag);
-  });
-  const tagBox = $("tag-filters");
   tagBox.replaceChildren();
   const appendLayer = (tags, layer) => {
     if (!tags.length) return;
@@ -2380,11 +2560,14 @@ function renderFilters() {
   appendLayer(layers.general, "general");
   appendLayer(layers.extra, "extra");
   tagBox.classList.toggle("is-empty", !layers.all.length);
+}
 
-  const sortBox = $("sort-options");
+function fillSortBox(sortBox, short) {
+  if (!sortBox) return;
   sortBox.innerHTML = SORTS.map((item) => {
     const on = state.sort === item.id;
-    return `<button type="button" class="chip" data-sort="${item.id}" aria-pressed="${on}">${item.label}</button>`;
+    const label = short ? (item.short || item.label) : item.label;
+    return `<button type="button" class="chip" data-sort="${item.id}" aria-pressed="${on}">${label}</button>`;
   }).join("");
   sortBox.querySelectorAll(".chip").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -2392,19 +2575,35 @@ function renderFilters() {
       renderResults();
     });
   });
+}
 
-  const livedBox = $("lived-toggle");
-  if (livedBox) {
-    if (topicHasLivedSignal()) {
-      livedBox.innerHTML = `<button type="button" class="chip" data-lived="1" aria-pressed="${state.preferLived}">更像真实经历</button>`;
-      livedBox.querySelector("button").addEventListener("click", () => {
-        state.preferLived = !state.preferLived;
-        renderResults();
-      });
-    } else {
-      livedBox.innerHTML = "";
-    }
+function fillLivedBox(livedBox) {
+  if (!livedBox) return;
+  if (topicHasLivedSignal()) {
+    livedBox.innerHTML = `<button type="button" class="chip" data-lived="1" aria-pressed="${state.preferLived}">更像真实经历</button>`;
+    livedBox.querySelector("button").addEventListener("click", () => {
+      state.preferLived = !state.preferLived;
+      renderResults();
+    });
+  } else {
+    livedBox.innerHTML = "";
   }
+}
+
+function renderFilters() {
+  const layers = visibleFilterLayers();
+  const allowed = new Set(layers.all);
+  [...state.selectedTags].forEach((tag) => {
+    if (!allowed.has(tag)) state.selectedTags.delete(tag);
+  });
+  fillTagBox($("tag-filters"));
+  fillTagBox($("filter-popover-tags"));
+  fillSortBox($("sort-options"), false);
+  fillSortBox($("filter-popover-sort"), false);
+  fillSortBox($("chrome-sort"), true);
+  fillLivedBox($("lived-toggle"));
+  fillLivedBox($("filter-popover-lived"));
+  syncFilterEntry();
 }
 
 function renderCards() {
@@ -2461,12 +2660,7 @@ function renderCards() {
       });
     article.append(meta, tagRow);
     const href = safeHttpUrl(post.url);
-    if (href) {
-      const link = makeEl("a", "open-origin");
-      setText(link, "打开原帖");
-      bindOriginalLink(link, href);
-      article.append(link);
-    }
+    if (href) appendOriginalActions(article, href);
     article.addEventListener("click", () => openWorkbench(post));
     list.append(article);
   });
@@ -2585,6 +2779,18 @@ function renderResults() {
   renderContrast();
   applyTheme(state.theme, false);
   syncArcadeDecor();
+  window.requestAnimationFrame(() => syncColumnStick({ reclamp: true }));
+}
+
+function fillPreservedSummary(el, value) {
+  const raw = String(value || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  el.replaceChildren();
+  if (!raw) return;
+  raw.split("\n").forEach((line) => {
+    const row = makeEl("span", "post-summary-line");
+    setText(row, line);
+    el.append(row);
+  });
 }
 
 function fillWorkbench(post) {
@@ -2593,10 +2799,8 @@ function fillWorkbench(post) {
   if (!post) return;
   const title = makeEl("h2");
   setText(title, post.title || "");
-  // 摘要保留原文换行：接口返回的 summary 用 \n 分段，交给 CSS 的 white-space 呈现，
-  // 不要在 JS 里压成空格，否则段落会连成一片。
-  const summary = makeEl("p", "post-summary");
-  setText(summary, post.summary || "");
+  const summary = makeEl("div", "post-summary");
+  fillPreservedSummary(summary, post.summary || "");
   const authorWrap = makeEl("p");
   const author = makeEl("strong");
   setText(author, post.authorName || "");
@@ -2605,10 +2809,7 @@ function fillWorkbench(post) {
   const href = safeHttpUrl(post.url);
   if (href) {
     const linkP = makeEl("p");
-    const link = makeEl("a", "open-origin");
-    setText(link, "打开原帖");
-    bindOriginalLink(link, href);
-    linkP.append(link);
+    appendOriginalActions(linkP, href);
     card.append(linkP);
   }
   const hint = makeEl("p", "hint");
@@ -2659,12 +2860,7 @@ function fillDebateSlot(posts) {
     setText(summary, snippet.length > 72 ? `${snippet.slice(0, 72)}…` : snippet);
     item.append(heading, meta, summary);
     const href = safeHttpUrl(post.url);
-    if (href) {
-      const link = makeEl("a", "open-origin");
-      setText(link, "打开原帖");
-      bindOriginalLink(link, href);
-      item.append(link);
-    }
+    if (href) appendOriginalActions(item, href);
     slot.append(item);
   });
 }
@@ -3547,12 +3743,31 @@ function bindPet() {
 
 function bindChrome() {
   syncChromeHeight();
+  window.addEventListener("scroll", syncResultsCompact, { passive: true });
+  window.addEventListener("resize", () => {
+    syncChromeHeight();
+    syncResultsCompact();
+    syncColumnStick({ reclamp: true });
+  });
   $("brand").addEventListener("click", (event) => {
     event.preventDefault();
     if (state.view === "entry") enterZhiTan();
     else showView("results");
   });
   $("nav-account").addEventListener("click", () => showView("account"));
+  const filterEntry = $("filter-entry");
+  if (filterEntry) {
+    filterEntry.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setFilterPopover(!isFilterPopoverOpen());
+    });
+  }
+  document.addEventListener("click", (event) => {
+    if (!isFilterPopoverOpen()) return;
+    if (event.target.closest("#filter-popover, #filter-entry, #chrome-sort")) return;
+    closeFilterPopover();
+  });
   const hud = $("arcade-hud");
   if (hud) {
     const openAccount = () => showView("account");
@@ -3595,6 +3810,7 @@ function bindChrome() {
       closeConnectDialog();
       closePetMenu();
       closePetMood();
+      closeFilterPopover();
     }
   });
   const arcadeRead = $("arcade-read");

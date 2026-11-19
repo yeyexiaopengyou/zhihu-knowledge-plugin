@@ -3,6 +3,32 @@
   var lastHref = "";
   var shadowRoot = null;
   var hiddenForSession = false;
+  var staleContext = false;
+
+  function runtimeAlive() {
+    try {
+      return Boolean(chrome.runtime && chrome.runtime.id);
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function extensionUrl(path) {
+    if (!runtimeAlive()) return "";
+    try {
+      return chrome.runtime.getURL(path);
+    } catch (err) {
+      return "";
+    }
+  }
+
+  function markStale() {
+    staleContext = true;
+    setError("扩展已更新，请刷新这个知乎页面后再进入。");
+    if (!shadowRoot) return;
+    var btn = shadowRoot.querySelector(".btn");
+    if (btn) btn.disabled = true;
+  }
 
   function cleanTitle(raw) {
     return String(raw || "")
@@ -143,7 +169,8 @@
     ].join("");
     shadowRoot.appendChild(wrap);
     var logo = shadowRoot.querySelector(".logo");
-    logo.src = chrome.runtime.getURL("icons/icon48.png");
+    var icon = extensionUrl("icons/icon48.png");
+    if (icon) logo.src = icon;
     shadowRoot.querySelector(".btn").addEventListener("click", onClick);
     return host;
   }
@@ -161,6 +188,10 @@
       var stale = document.getElementById(HOST_ID);
       if (stale) stale.remove();
       shadowRoot = null;
+      return;
+    }
+    if (!runtimeAlive()) {
+      if (shadowRoot) markStale();
       return;
     }
     var ctx = readContext();
@@ -185,23 +216,40 @@
     var ui = copyFor(ctx);
     if (ui.disabled) return;
     setError("");
-    chrome.runtime.sendMessage(
-      {
-        type: "zhtan-open",
-        view: ctx.view,
-        query: ctx.query || "",
-        url: ctx.url || "",
-        title: ctx.title || ctx.query || ""
-      },
-      function () {
-        if (chrome.runtime.lastError) {
-          setError("入口暂时不可用，请到扩展页刷新知探后再试。");
+    if (!runtimeAlive()) {
+      markStale();
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage(
+        {
+          type: "zhtan-open",
+          view: ctx.view,
+          query: ctx.query || "",
+          url: ctx.url || "",
+          title: ctx.title || ctx.query || ""
+        },
+        function () {
+          try {
+            if (chrome.runtime && chrome.runtime.lastError) {
+              if (!runtimeAlive()) markStale();
+              else setError("入口暂时不可用，请到扩展页刷新知探后再试。");
+            }
+          } catch (err) {
+            markStale();
+          }
         }
-      }
-    );
+      );
+    } catch (err) {
+      markStale();
+    }
   }
 
   function tick() {
+    if (staleContext || !runtimeAlive()) {
+      if (!staleContext) markStale();
+      return;
+    }
     if (location.href !== lastHref) {
       lastHref = location.href;
       render();
