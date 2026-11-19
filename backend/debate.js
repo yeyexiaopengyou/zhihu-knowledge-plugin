@@ -82,7 +82,7 @@ export function clusterPersonas(posts, { maxGroups = 5 } = {}) {
   let groups = groupByTag(list); // 规则 1：相同主标签归一组
   if (groups.length < 3) groups = groupBySummaryPrefix(list); // 规则 2：按摘要首句前缀
   if (groups.length < 3) groups = groupByVote(list, maxGroups); // 规则 3：按热度等量切块
-  groups = mergeSmallGroups(groups, maxGroups); // 规则 4：单组过小则并入相邻组
+  groups = mergeSmallGroups(groups, maxGroups, (id) => labelOf(list.find((post) => post.contentId === id)));
   return groups.slice(0, maxGroups).map((group, index) => ({
     groupId: `g${index + 1}`,
     label: group.label,
@@ -141,17 +141,33 @@ function groupByVote(posts, maxGroups) {
   return groups;
 }
 
-// 规则 4：人数不足 2 的组并入相邻组，避免「一个人单独一派」的空对立
-function mergeSmallGroups(groups, maxGroups) {
-  const merged = [];
-  for (const group of groups) {
-    if (group.sourceIds.length < 2 && merged.length > 0 && merged.length >= maxGroups - 1) {
-      merged[merged.length - 1].sourceIds.push(...group.sourceIds);
-    } else {
-      merged.push({ label: group.label, sourceIds: [...group.sourceIds] });
-    }
+// 规则 4：把组数收敛到 maxGroups 以内。**只做数量收敛，不做语义分类**：
+// 组太多就每次并掉最小的两组，组太少就把最大的一组对半拆开。
+// 为什么不按关键词把帖子分成「两派」：那是硬造立场。真实回答里很多人是「看情况」，
+// 二分之后每个人都被塞进一个不属于他的阵营，比多一个分身难看得多。
+function mergeSmallGroups(groups, maxGroups, labelForId = null) {
+  const list = groups.map((group) => ({ label: group.label, sourceIds: [...group.sourceIds] }));
+  const limit = Math.max(2, maxGroups || 5);
+  while (list.length > limit) {
+    const sorted = [...list].sort((a, b) => a.sourceIds.length - b.sourceIds.length);
+    const [first, second] = sorted;
+    // 合并最小的两组，保留人多的那组的标签（它更能代表这一派）
+    const keep = second.sourceIds.length > first.sourceIds.length ? second : first;
+    const drop = keep === first ? second : first;
+    keep.sourceIds = [...keep.sourceIds, ...drop.sourceIds];
+    list.splice(list.indexOf(drop), 1);
   }
-  return merged;
+  // 组数不足就拆最大的一组：真实接口的 tags 常为空，按摘要聚类经常给出比上限少的组
+  while (list.length < limit) {
+    const biggest = [...list].sort((a, b) => b.sourceIds.length - a.sourceIds.length)[0];
+    if (!biggest || biggest.sourceIds.length < 4) break; // 少于 4 人再拆就会出「一个人单独一派」
+    const cut = Math.ceil(biggest.sourceIds.length / 2);
+    const half = biggest.sourceIds.slice(cut);
+    biggest.sourceIds = biggest.sourceIds.slice(0, cut);
+    const label = (labelForId && labelForId(half[0])) || biggest.label;
+    list.splice(list.indexOf(biggest) + 1, 0, { label, sourceIds: half });
+  }
+  return list;
 }
 
 // 拼中文短标签：优先「主标签·立场句」，但**总长 ≤ 16 字**（契约与测试都卡这条）。
@@ -418,8 +434,15 @@ export function createDebateEngine({ llm = null } = {}) {
       throw new TypeError("runRound 需要一个含至少 2 个分身的 debate");
     }
     const count = debate.personas.length;
-    const attacker = debate.personas[(index - 1) % count];
-    const target = debate.personas[index % count];
+    // 配对：两轮一个来复——第 2k-1 轮 X 打 Y，第 2k 轮 Y 立刻还手打 X。
+    // 原来的环形轮转（A→B、B→C、C→A…）乍看公平，实际**没有人回应过上一轮的攻击**：
+    // 3 个分身时就会变成「乙一直打丙、丙一直打甲」，看着像三个人各说各话。改成来复后，
+    // 每一对都真的来回吵两轮，被攻击的人马上还手（且碎片切的就是对方刚说的那句）。
+    const pairIndex = Math.floor((index - 1) / 2);
+    const firstInPair = debate.personas[pairIndex % count];
+    const secondInPair = debate.personas[(pairIndex + 1) % count];
+    const attacker = index % 2 === 1 ? firstInPair : secondInPair;
+    const target = index % 2 === 1 ? secondInPair : firstInPair;
     // 返工 3：只接受 target 的「非模板」真实发言作为切碎片来源；取不到就退化成引用其 quote，
     // 并用 receivedFrom 标注来源类型（utterance=真实发言 / quote=引用原回答），供 UI 区分「引用 ≠ 发言」。
     const realText = lastRealUtteranceText(debate, target.personaId);
@@ -545,7 +568,9 @@ async function makeUtterance({ attacker, target, received, index, llm, scenario 
     const clean = typeof text === "string" ? text.trim() : "";
     if (!clean) return withTactic; // 模型空返回 → 回退模板，保证永远有完整发言
     const polished = polishUtterance(clean);
-    return { ...withTactic, text: polished.ok ? polished.text : clean };
+    // synthetic=false 很关键：模型这句是真的说出口的攻击，下一轮对手切碎片时就该切它。
+    // 模板句（synthetic=true）才是「不许再切一遍」的那种，否则会复读嵌套。
+    return { ...withTactic, text: polished.ok ? polished.text : clean, synthetic: false };
   } catch {
     return withTactic; // 不吞异常：模型故障时明确降级到模板
   }
@@ -691,7 +716,9 @@ async function dispatch(route, payload) {
   if (route === "/api/debate/start") {
     const { posts, sourceContentId, maxGroups = 5, scenario = null, scenarioText = "" } = payload || {};
     // 入参设上限：防止有人传 1000 组把聚类和后续轮次撑爆
-    const groups = Math.min(Math.max(Number(maxGroups) || 3, 2), 6);
+    // 默认 4 个分身：真实接口的 tags 常为空，聚类容易只出 3 组；组数收敛会补到 4 组。
+    // 分身数不影响耗时（每轮恒定 2 次模型调用），只影响「谁和谁吵」。
+    const groups = Math.min(Math.max(Number(maxGroups) || 4, 2), 6);
     return getEngine().createDebate({
       posts, sourceContentId, maxGroups: groups,
       scenario: normalizeScenario(scenario, scenarioText),

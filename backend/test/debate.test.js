@@ -308,6 +308,38 @@ test("clusterPersonas 的 label 不出现半截话特征（不以虚词/标点�
   }
 });
 
+// ---------- 来复配对：被攻击的人下一轮立刻还手，且切的是对方刚说的那句 ----------
+test("两轮一个来复：第 2 轮由第 1 轮被攻击者还手，碎片取自对方刚说的发言", async () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts, sourceContentId: "sample-answer-001", maxGroups: 4 });
+  const first = await engine.runRound(debate, 1);
+  assert.equal(first.target, debate.personas[1].personaId);
+  const state = { ...debate, rounds: [first] };
+  const second = await engine.runRound(state, 2);
+  // 还手：第 2 轮的攻击者就是第 1 轮被打的那个人
+  assert.equal(second.attacker, first.target);
+  assert.equal(second.target, first.attacker);
+  // 来复要有来回：环形的轮转（A→B、B→C）做不到这一点
+  assert.equal(second.received.from, "quote"); // 模板句不算「真实发言」，退化为引用原答
+});
+
+test("环形轮转已被替换：3 个分身时也会出现还手（不再各打各的）", async () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts, sourceContentId: "sample-answer-001", maxGroups: 3 });
+  const pairs = [];
+  for (let index = 1; index <= 6; index += 1) {
+    const round = await engine.runRound(debate, index);
+    pairs.push(`${round.attacker}>${round.target}`);
+  }
+  // 期望：1 与 2 互为镜像，3 与 4 互为镜像，5 与 6 互为镜像
+  for (let i = 0; i < pairs.length; i += 2) {
+    const [a1, t1] = pairs[i].split(">");
+    const [a2, t2] = pairs[i + 1].split(">");
+    assert.equal(a2, t1, `第 ${i + 2} 轮应由上一轮被攻击者还手`);
+    assert.equal(t2, a1);
+  }
+});
+
 // ---------- 测试辅助 ----------
 function isSubsequence(a, b) {
   let index = 0;

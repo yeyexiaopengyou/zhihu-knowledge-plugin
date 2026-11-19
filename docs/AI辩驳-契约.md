@@ -108,6 +108,25 @@
 | `stamps[].evidenceText` | 必须是本次 `utterance.text` 的子串 |
 | `stamps[].fallacy` | 只能取第 5 节的 8 个名字 |
 
+**配对规则：两轮一个来复（不是环形轮转）**
+
+| 轮 | 谁打谁 | 对方听到的碎片来自 |
+|---|---|---|
+| 1 | 甲 → 乙 | 乙的原答（还没发过言，退化到 `quote`） |
+| 2 | **乙 → 甲**（还手） | 甲第 1 轮**刚说的那句** |
+| 3 | 乙 → 丙 | 丙的原答 |
+| 4 | **丙 → 乙**（还手） | 乙第 3 轮刚说的那句 |
+| 5 | 丙 → 丁 | 丁的原答 |
+| 6 | **丁 → 丙**（还手） | 丙第 5 轮刚说的那句 |
+| 7 | 丁 → 甲 | 甲的原答 |
+| 8 | **甲 → 丁**（还手） | 丁第 7 轮刚说的那句 |
+
+之前是环形轮转（A→B、B→C、C→A），**没有人回头打上轮打自己的人**，看起来像三人各说各话，已废弃。
+`received.from` 会标 `utterance`（切的是真实发言）或 `quote`（还没有发言，退化为引用原答），前端可据此区分「引用 ≠ 发言」。
+
+**`utterance.synthetic`**：`true` 表示这句是模板拼的，**下一轮不得再切它**（否则会「你无非是想说你无非是想说…」复读嵌套）；
+模型生成的那句是 `false`——它是真的说出口的攻击，对手下一轮就该切它。
+
 ### 3.4 与「收藏卡带」的交接
 
 辩驳结束，把 `Debate` 原样交出即可。**不要**在这边做总结、不要做小卡——那是收藏卡带模块的事，而且要等用户勾选完才能总结。
@@ -221,7 +240,7 @@ README 提到工作台要「按相似问题检索其他观点」。**后端不�
 
 | 方法 | 路径 | 入参 | 出参 |
 |---|---|---|---|
-| POST | `/api/debate/start` | `{ posts[], sourceContentId, maxGroups=5, scenario?, scenarioText? }` | `Debate`（含 personas，rounds 为空） |
+| POST | `/api/debate/start` | `{ posts[], sourceContentId, maxGroups=4, scenario?, scenarioText? }` | `Debate`（含 personas，rounds 为空） |
 | POST | `/api/debate/round` | `{ debate, index, stampsMode?, budgetMs? }`（`index` 为 1–20 的整数） | `{ round, debate }` —— **`debate` 是追加后的一整场，必须赋回本地变量再调下一轮** |
 | POST | `/api/debate/digest` | `{ debate }` | `Digest`（见 3.6） |
 | GET | `/api/debate/health` | — | `{ status, mode, llm }`，`llm` 是调用计数与最近状态 |
