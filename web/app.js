@@ -2497,30 +2497,10 @@ function renderEntry() {
 function renderDemoTopics() {
   const box = $("demo-topics");
   if (!box) return;
-  const topics = state.topics || [];
-  if (state.dataMode === "official" || topics.length < 2) {
-    box.replaceChildren();
-    box.hidden = true;
-    box.classList.add("hidden");
-    return;
-  }
-  box.hidden = false;
-  box.classList.remove("hidden");
+  // Demo topic chips stay off the formal results page.
   box.replaceChildren();
-  const label = makeEl("p", "demo-topics-label");
-  setText(label, "示意问题");
-  box.append(label);
-  topics.forEach((topic) => {
-    const btn = makeEl("button", "demo-topic");
-    btn.type = "button";
-    btn.dataset.id = topic.id;
-    btn.setAttribute("aria-pressed", topic.id === state.topicId ? "true" : "false");
-    setText(btn, topic.query || "");
-    btn.addEventListener("click", () => {
-      void runSearch(topic.query);
-    });
-    box.append(btn);
-  });
+  box.hidden = true;
+  box.classList.add("hidden");
 }
 
 function isFilterPopoverOpen() {
@@ -3764,6 +3744,170 @@ function bindPet() {
   }, 4200);
 }
 
+
+const ARCADE_SPARK = {
+  colors: ["#00F0FF", "#FF2BD6"],
+  size: 11,
+  radius: 26,
+  count: 6,
+  width: 1.6,
+  duration: 360,
+  ease(t) { return 1 - Math.pow(1 - t, 3); },
+};
+
+function isArcadeAppTheme() {
+  const root = document.documentElement;
+  return root.getAttribute("data-theme") === "arcade" && root.getAttribute("data-surface") === "app";
+}
+
+function isArcadeSparkTarget(node) {
+  if (!node || !node.closest) return false;
+  if (node.closest("#pet, .pet, .pet-menu, .pet-bubble, .pet-mood, .kw-pill, input, textarea, select, a, .post-preview, .zhihu-card, .arcade-read, #connect-dialog")) return false;
+  return Boolean(node.closest("button, .chip, #arcade-hud"));
+}
+
+function bindArcadeSparks() {
+  if (document.documentElement.dataset.arcadeSparks === "on") return;
+  document.documentElement.dataset.arcadeSparks = "on";
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const layer = document.createElement("div");
+  layer.id = "arcade-spark-layer";
+  layer.setAttribute("aria-hidden", "true");
+  document.body.appendChild(layer);
+
+  const bursts = [];
+  let raf = 0;
+  let lastPress = { time: -1e9, x: 0, y: 0 };
+  const MAX = 16;
+
+  const remove = (burst) => {
+    if (burst.canvas && burst.canvas.parentNode) burst.canvas.remove();
+    const i = bursts.indexOf(burst);
+    if (i >= 0) bursts.splice(i, 1);
+  };
+
+  const drawSpark = (ctx, burst, spark, elapsed) => {
+    const s = burst.settings;
+    const life = reduced.matches ? 280 : s.duration * spark.life;
+    const p = elapsed / life;
+    if (p >= 1) return false;
+    const e = reduced.matches ? 0.55 : s.ease(Math.min(1, Math.max(0, p)));
+    const distance = s.radius * spark.reach * e;
+    const width = s.width * spark.scale;
+    const fadeStart = 0.55;
+    const t = Math.min(1, Math.max(0, (p - fadeStart) / (1 - fadeStart)));
+    const fade = 1 - (t * t * (3 - 2 * t));
+    if (fade <= 0) return true;
+    const length = s.size * spark.scale * (reduced.matches ? 0.5 : Math.pow(1 - p, 1.6));
+    const x1 = burst.x + Math.cos(spark.angle) * distance;
+    const y1 = burst.y + Math.sin(spark.angle) * distance;
+    const reach2 = distance + Math.max(0.01, length);
+    const x2 = burst.x + Math.cos(spark.angle) * reach2;
+    const y2 = burst.y + Math.sin(spark.angle) * reach2;
+    ctx.strokeStyle = spark.color;
+    ctx.lineCap = "round";
+    ctx.globalAlpha = fade;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    return true;
+  };
+
+  const frame = (now) => {
+    raf = 0;
+    for (const burst of [...bursts]) {
+      const elapsed = now - burst.start;
+      const ctx = burst.ctx;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, burst.canvas.width, burst.canvas.height);
+      ctx.setTransform(burst.ratio, 0, 0, burst.ratio, -burst.left * burst.ratio, -burst.top * burst.ratio);
+      let alive = false;
+      for (const spark of burst.sparks) {
+        if (drawSpark(ctx, burst, spark, elapsed)) alive = true;
+      }
+      ctx.globalAlpha = 1;
+      if (!alive) remove(burst);
+    }
+    if (bursts.length) raf = requestAnimationFrame(frame);
+  };
+
+  const spawn = (clientX, clientY) => {
+    if (!isArcadeAppTheme()) return;
+    const s = ARCADE_SPARK;
+    const step = (Math.PI * 2) / s.count;
+    const offset = Math.floor(Math.random() * s.colors.length);
+    const sparks = Array.from({ length: s.count }, (_, i) => ({
+      angle: step * i + (Math.random() - 0.5) * 0.35,
+      reach: 1 + (Math.random() - 0.5) * 0.25,
+      scale: 1 + (Math.random() - 0.5) * 0.3,
+      life: 1 + (Math.random() - 0.5) * 0.2,
+      color: s.colors[(i + offset) % s.colors.length],
+    }));
+    const reach = s.radius * 1.2 + s.size + 8;
+    const box = {
+      left: Math.max(clientX - reach, 0),
+      top: Math.max(clientY - reach, 0),
+      right: Math.min(clientX + reach, window.innerWidth),
+      bottom: Math.min(clientY + reach, window.innerHeight),
+    };
+    if (box.right - box.left < 1 || box.bottom - box.top < 1) return;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil((box.right - box.left) * ratio);
+    canvas.height = Math.ceil((box.bottom - box.top) * ratio);
+    canvas.style.cssText = [
+      "position:absolute",
+      "left:" + box.left + "px",
+      "top:" + box.top + "px",
+      "width:" + (box.right - box.left) + "px",
+      "height:" + (box.bottom - box.top) + "px",
+      "display:block",
+      "pointer-events:none",
+    ].join(";");
+    layer.appendChild(canvas);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      canvas.remove();
+      return;
+    }
+    bursts.push({
+      x: clientX,
+      y: clientY,
+      start: performance.now(),
+      sparks,
+      settings: s,
+      canvas,
+      ctx,
+      ratio,
+      left: box.left,
+      top: box.top,
+    });
+    while (bursts.length > MAX) remove(bursts[0]);
+    if (!raf) raf = requestAnimationFrame(frame);
+  };
+
+  const onPointerDown = (event) => {
+    if (event.pointerType !== "mouse" || event.button !== 0) return;
+    if (!isArcadeSparkTarget(event.target)) return;
+    lastPress = { time: performance.now(), x: event.clientX, y: event.clientY };
+    spawn(event.clientX, event.clientY);
+  };
+
+  const onClick = (event) => {
+    if (!isArcadeSparkTarget(event.target)) return;
+    if ("pointerType" in event && event.pointerType === "mouse") return;
+    const recent =
+      performance.now() - lastPress.time < 700 &&
+      Math.hypot(event.clientX - lastPress.x, event.clientY - lastPress.y) < 12;
+    if (!recent) spawn(event.clientX, event.clientY);
+  };
+
+  document.addEventListener("pointerdown", onPointerDown, true);
+  document.addEventListener("click", onClick, true);
+}
+
 function bindChrome() {
   syncChromeHeight();
   window.addEventListener("scroll", syncResultsCompact, { passive: true });
@@ -3841,6 +3985,7 @@ function bindChrome() {
   document.querySelectorAll(".mode-pick").forEach((btn) => {
     btn.addEventListener("click", () => applyTheme(btn.dataset.mode, true));
   });
+  bindArcadeSparks();
 }
 
 

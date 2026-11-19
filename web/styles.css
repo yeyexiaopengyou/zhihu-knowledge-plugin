@@ -2804,3 +2804,11 @@ html.is-results-compact[data-theme="arcade"][data-surface="app"] body[data-view=
     animation: none;
   }
 }
+
+#arcade-spark-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 45;
+  overflow: visible;
+}
