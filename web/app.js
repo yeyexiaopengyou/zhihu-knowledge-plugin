@@ -2867,6 +2867,24 @@ function fillWorkbench(post) {
 
 const DEBATE_ROUND_TOTAL = 8;
 const DEBATE_MAX_GROUPS = 4;
+const DEBATE_AUTOPLAY_GAP = 900;
+const DEBATE_PERSONA_COLORS = {
+  p1: "#9C31FF",
+  p2: "#98E63C",
+  p3: "#FF25F5",
+  p4: "#5DCA62",
+};
+const DEBATE_COLOR_LIST = ["#9C31FF", "#98E63C", "#FF25F5", "#5DCA62"];
+const DEBATE_DRIFT_SLOTS = [
+  { top: "8%", left: "6%" },
+  { top: "14%", left: "68%" },
+  { top: "28%", left: "22%" },
+  { top: "38%", left: "78%" },
+  { top: "52%", left: "10%" },
+  { top: "64%", left: "58%" },
+  { top: "76%", left: "30%" },
+  { top: "86%", left: "74%" },
+];
 
 const debateCtl = {
   seq: 0,
@@ -2877,9 +2895,17 @@ const debateCtl = {
   total: DEBATE_ROUND_TOTAL,
   busy: false,
   finished: false,
+  sides: {},
+  autoplay: false,
+  autoplayTimer: 0,
+  prefetch: null,
+  digestDone: false,
+  modalBound: false,
+  lastFocus: null,
 };
 
 function resetDebateCtl() {
+  stopDebateAutoplay();
   debateCtl.debate = null;
   debateCtl.posts = [];
   debateCtl.sourceContentId = "";
@@ -2887,6 +2913,9 @@ function resetDebateCtl() {
   debateCtl.total = DEBATE_ROUND_TOTAL;
   debateCtl.busy = false;
   debateCtl.finished = false;
+  debateCtl.sides = {};
+  debateCtl.prefetch = null;
+  debateCtl.digestDone = false;
 }
 
 function debateIsCurrent(seq) {
@@ -2952,20 +2981,177 @@ function debateErrorText(res) {
   return (res && res.message && String(res.message).trim()) || "这一轮没有完成";
 }
 
+function debateIsOffline(res) {
+  const code = res && res.code;
+  return code === "client_timeout" || code === "network_error";
+}
+
 function debateRoot() {
   const slot = $("debate-slot");
   return slot ? slot.querySelector(".debate-root") : null;
 }
 
-function setDebateBusy(busy, label) {
-  debateCtl.busy = !!busy;
+function debateModal() {
+  return $("debate-modal");
+}
+
+function debateStageEl() {
+  const modal = ensureDebateModal();
+  return modal ? modal.querySelector(".dm-stage") : null;
+}
+
+function debateStreamEl() {
+  return debateStageEl();
+}
+
+function debatePrefersReducedMotion() {
+  return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function debateNowClock() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm} · CH-02`;
+}
+
+function debatePersonaColor(persona, index) {
+  const id = String((persona && persona.personaId) || "").toLowerCase();
+  if (DEBATE_PERSONA_COLORS[id]) return DEBATE_PERSONA_COLORS[id];
+  const name = String((persona && (persona.name || persona.stanceLabel)) || "");
+  if (name.includes("甲")) return "#9C31FF";
+  if (name.includes("乙")) return "#98E63C";
+  if (name.includes("丙")) return "#FF25F5";
+  if (name.includes("丁")) return "#5DCA62";
+  const idx = Number.isFinite(index) ? index : 0;
+  return DEBATE_COLOR_LIST[((idx % 4) + 4) % 4];
+}
+
+function debateStampColor(fallacy) {
+  const text = String(fallacy || "");
+  if (text.includes("人身攻击") || text.includes("诉诸情感")) return "#FF25F5";
+  return "#9C31FF";
+}
+
+function padDebateIndex(value) {
+  const n = Math.max(0, Number(value) || 0);
+  return String(n).padStart(2, "0");
+}
+
+function assignDebateSides(debate) {
+  const sides = Object.assign({}, debateCtl.sides);
+  const personas = debate && Array.isArray(debate.personas) ? debate.personas : [];
+  personas.forEach((persona, i) => {
+    const id = persona && persona.personaId;
+    if (!id || sides[id]) return;
+    sides[id] = i % 2 === 0 ? "left" : "right";
+  });
+  debateCtl.sides = sides;
+  return sides;
+}
+
+function debateExpectedAttacker(debate, index) {
+  const personas = ((debate && debate.personas) || []).filter(Boolean);
+  const count = personas.length;
+  if (!count) return null;
+  if (count === 1) return personas[0];
+  const n = Math.max(1, Number(index) || 1);
+  const pairIndex = Math.floor((n - 1) / 2);
+  const first = personas[pairIndex % count];
+  const second = personas[(pairIndex + 1) % count];
+  return (n % 2 === 1 ? first : second) || first;
+}
+
+function makeDebateChip(color) {
+  const chip = makeEl("span", "debate-chip");
+  const top = makeEl("span", "debate-chip-pins");
+  const bottom = makeEl("span", "debate-chip-pins");
+  for (let i = 0; i < 4; i += 1) {
+    top.append(makeEl("i", "debate-chip-pin"));
+    bottom.append(makeEl("i", "debate-chip-pin"));
+  }
+  const die = makeEl("span", "debate-chip-die");
+  die.style.background = color;
+  chip.append(top, die, bottom);
+  return chip;
+}
+
+function makeDebatePersonaCard(persona, index, withTags) {
+  const color = debatePersonaColor(persona, index);
+  const card = makeEl("article", withTags ? "dm-card" : "debate-persona");
+  card.style.setProperty("--persona", color);
+  if (persona && persona.personaId) card.dataset.persona = persona.personaId;
+  card.append(makeDebateChip(color));
+  const body = makeEl("div", withTags ? "dm-card-body" : "debate-persona-body");
+  const head = makeEl("div", "debate-persona-head");
+  const name = makeEl("strong", "debate-persona-name");
+  setText(name, (persona && (persona.name || persona.personaId)) || "分身");
+  const stance = makeEl("span", "debate-persona-stance");
+  setText(stance, (persona && persona.stanceLabel) || "");
+  head.append(name, stance);
+  const hex = makeEl("span", "debate-persona-hex");
+  setText(hex, color);
+  const source = makeEl("p", "debate-persona-source");
+  appendDebateSource(source, persona && persona.source);
+  body.append(head, hex, source);
+  card.append(body);
+  return card;
+}
+
+function renderDebatePersonas(debate) {
+  const personas = (debate && Array.isArray(debate.personas) ? debate.personas : []).filter(Boolean).slice(0, DEBATE_MAX_GROUPS);
+  const fill = (box, withTags) => {
+    if (!box) return;
+    box.replaceChildren();
+    personas.forEach((persona, index) => {
+      box.append(makeDebatePersonaCard(persona, index, withTags));
+    });
+  };
   const root = debateRoot();
-  if (!root) return;
-  const btn = root.querySelector(".debate-start");
-  if (!btn) return;
-  btn.disabled = !!busy;
-  if (label) setText(btn, label);
-  else if (!busy) setText(btn, debateCtl.finished ? "再来一场" : "发起辩驳");
+  if (root) {
+    let box = root.querySelector(".debate-personas");
+    if (!box) {
+      box = makeEl("div", "debate-personas");
+      const toolbar = root.querySelector(".debate-toolbar");
+      if (toolbar) root.insertBefore(box, toolbar);
+      else root.append(box);
+    }
+    fill(box, false);
+  }
+  const modal = ensureDebateModal();
+  if (modal) fill(modal.querySelector(".dm-cards"), true);
+  updateDebateChrome();
+}
+
+function markDebateFighters(attackerId, targetId) {
+  const modal = ensureDebateModal();
+  if (!modal) return;
+  const cards = Array.from(modal.querySelectorAll(".dm-card"));
+  cards.forEach((card) => {
+    card.classList.remove("is-atk", "is-hit", "is-flash");
+    Array.from(card.querySelectorAll(".dm-tag")).forEach((tag) => tag.remove());
+    const id = card.dataset.persona;
+    if (attackerId && id === attackerId) {
+      card.classList.add("is-atk");
+      const tag = makeEl("span", "dm-tag is-atk");
+      setText(tag, "ATK");
+      card.append(tag);
+    } else if (targetId && id === targetId) {
+      card.classList.add("is-hit");
+      const tag = makeEl("span", "dm-tag is-hit");
+      setText(tag, "HIT");
+      card.append(tag);
+    }
+  });
+  if (!debatePrefersReducedMotion()) {
+    const fighters = cards.filter((card) => card.classList.contains("is-atk") || card.classList.contains("is-hit"));
+    fighters.forEach((card) => {
+      card.classList.remove("is-flash");
+      void card.offsetWidth;
+      card.classList.add("is-flash");
+      window.setTimeout(() => card.classList.remove("is-flash"), 160);
+    });
+  }
 }
 
 function appendDebateSource(parent, source) {
@@ -2982,34 +3168,6 @@ function appendDebateSource(parent, source) {
   setText(btn, title);
   bindOriginalButton(btn, href, false);
   parent.append(btn);
-}
-
-function renderDebatePersonas(debate) {
-  const root = debateRoot();
-  if (!root) return;
-  let box = root.querySelector(".debate-personas");
-  if (!box) {
-    box = makeEl("div", "debate-personas");
-    const toolbar = root.querySelector(".debate-toolbar");
-    if (toolbar) root.insertBefore(box, toolbar);
-    else root.append(box);
-  }
-  box.replaceChildren();
-  const personas = (debate && Array.isArray(debate.personas) ? debate.personas : []).slice(0, DEBATE_MAX_GROUPS);
-  personas.forEach((persona) => {
-    const card = makeEl("article", "debate-persona");
-    const name = makeEl("strong", "debate-persona-name");
-    setText(name, persona.name || persona.personaId || "分身");
-    const stance = makeEl("span", "debate-persona-stance");
-    setText(stance, persona.stanceLabel || "");
-    const head = makeEl("div", "debate-persona-head");
-    head.append(name, stance);
-    card.append(head);
-    const source = makeEl("p", "debate-persona-source");
-    appendDebateSource(source, persona.source);
-    card.append(source);
-    box.append(card);
-  });
 }
 
 function highlightDebateUtterance(text, stamps) {
@@ -3045,61 +3203,193 @@ function highlightDebateUtterance(text, stamps) {
   return el;
 }
 
-function appendDebateRound(round, debate) {
+function debateWaveSegments(completeness) {
+  const value = Number(completeness);
+  if (!Number.isFinite(value) || value <= 0.1) return 8;
+  if (value <= 0.2) return 6;
+  if (value <= 0.3) return 4;
+  if (value <= 0.4) return 2;
+  return 1;
+}
+
+function makeDebateWave(completeness) {
+  const wrap = makeEl("span", "debate-signal-wave");
+  wrap.setAttribute("aria-hidden", "true");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 120 16");
+  svg.setAttribute("width", "100%");
+  svg.setAttribute("height", "16");
+  svg.setAttribute("preserveAspectRatio", "none");
+  const base = document.createElementNS("http://www.w3.org/2000/svg", "line");
+  base.setAttribute("x1", "0");
+  base.setAttribute("y1", "14");
+  base.setAttribute("x2", "120");
+  base.setAttribute("y2", "14");
+  base.setAttribute("stroke", "#3A3366");
+  base.setAttribute("stroke-width", "1");
+  base.setAttribute("stroke-dasharray", "2 2");
+  base.setAttribute("shape-rendering", "crispEdges");
+  svg.append(base);
+  const segs = debateWaveSegments(completeness);
+  const total = 120;
+  const gap = segs > 1 ? 4 : 0;
+  const usable = total - gap * Math.max(0, segs - 1);
+  const width = usable / segs;
+  let x = 0;
+  for (let i = 0; i < segs; i += 1) {
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    const x1 = x;
+    const x2 = x + width;
+    const mid = (x1 + x2) / 2;
+    const yA = i % 2 === 0 ? 3 : 11;
+    const yB = i % 2 === 0 ? 11 : 3;
+    line.setAttribute("points", `${x1.toFixed(1)},8 ${mid.toFixed(1)},${yA} ${x2.toFixed(1)},8`);
+    line.setAttribute("fill", "none");
+    line.setAttribute("stroke", "#5DCA62");
+    line.setAttribute("stroke-width", "1");
+    line.setAttribute("shape-rendering", "crispEdges");
+    svg.append(line);
+    x = x2 + gap;
+  }
+  wrap.append(svg);
+  return wrap;
+}
+
+function collectDebateDriftWords(debate) {
+  const words = [];
+  const push = (text) => {
+    const raw = String(text || "").replace(/\s+/g, "");
+    if (raw.length < 2 || raw.length > 4) return;
+    if (words.includes(raw)) return;
+    words.push(raw);
+  };
+  (((debate && debate.rounds) || [])).forEach((round) => {
+    const tactic = round && round.utterance && round.utterance.tactic;
+    push(tactic);
+    const fragments = round && round.received && Array.isArray(round.received.fragments) ? round.received.fragments : [];
+    fragments.forEach(push);
+  });
+  return words.slice(0, 8);
+}
+
+function renderDebateDrift(debate) {
+  const stage = debateStageEl();
+  if (!stage) return;
+  let layer = stage.querySelector(".dm-drift");
+  if (!layer) {
+    layer = makeEl("div", "dm-drift");
+    stage.prepend(layer);
+  }
+  const words = collectDebateDriftWords(debate);
+  layer.replaceChildren();
+  words.forEach((word, i) => {
+    const slot = DEBATE_DRIFT_SLOTS[i] || DEBATE_DRIFT_SLOTS[0];
+    const el = makeEl("span", "dm-drift-word");
+    setText(el, word);
+    el.style.top = slot.top;
+    el.style.left = slot.left;
+    if (debatePrefersReducedMotion()) el.style.animation = "none";
+    layer.append(el);
+  });
+}
+
+function updateDebateChrome() {
+  const personas = ((debateCtl.debate && debateCtl.debate.personas) || []).filter(Boolean);
+  const count = personas.length || 0;
+  const clock = debateNowClock();
+  const current = Math.min(Math.max((debateCtl.nextIndex || 1) - 1, debateCtl.finished ? debateCtl.total : 0), debateCtl.total);
+  const shown = debateCtl.finished ? debateCtl.total : current;
+  const cross = `CROSS ${padDebateIndex(shown)}/${padDebateIndex(debateCtl.total)}`;
   const root = debateRoot();
-  if (!root) return;
-  const stream = root.querySelector(".debate-stream");
-  if (!stream || !round) return;
+  if (root) {
+    const mid = root.querySelector("[data-role='debate-clock']");
+    const chips = root.querySelector("[data-role='debate-chips']");
+    if (mid) setText(mid, clock);
+    if (chips) setText(chips, `${count} CHIPS`);
+  }
+  const modal = debateModal();
+  if (modal) {
+    const counter = modal.querySelector(".dm-counter");
+    const clockEl = modal.querySelector("[data-role='debate-clock']");
+    if (clockEl) setText(clockEl, clock);
+    if (counter && counter.textContent !== cross) {
+      setText(counter, cross);
+      if (!debatePrefersReducedMotion()) {
+        counter.classList.remove("is-jump");
+        void counter.offsetWidth;
+        counter.classList.add("is-jump");
+        window.setTimeout(() => counter.classList.remove("is-jump"), 180);
+      }
+    } else if (counter) {
+      setText(counter, cross);
+    }
+  }
+  syncDebateControls();
+}
+
+function scrollDebateLatest(el) {
+  const stage = debateStageEl();
+  if (!stage) return;
+  stage.scrollTop = stage.scrollHeight;
+  if (el && typeof el.scrollIntoView === "function") {
+    el.scrollIntoView({ block: "end", inline: "nearest" });
+  }
+}
+
+function shakeDebatePanel() {
+  const panel = ensureDebateModal() && ensureDebateModal().querySelector(".dm-panel");
+  if (!panel || debatePrefersReducedMotion()) return;
+  panel.classList.remove("is-shake");
+  void panel.offsetWidth;
+  panel.classList.add("is-shake");
+  window.setTimeout(() => panel.classList.remove("is-shake"), 140);
+}
+
+function markDebateStampHistory() {
+  const stage = debateStageEl();
+  if (!stage) return;
+  const rounds = Array.from(stage.querySelectorAll(".dm-bubble[data-round], .debate-round[data-round]"));
+  const last = rounds[rounds.length - 1];
+  rounds.forEach((round) => {
+    const stamps = Array.from(round.querySelectorAll(".debate-stamp"));
+    stamps.forEach((stamp) => {
+      if (round === last) stamp.classList.remove("is-history");
+      else stamp.classList.add("is-history");
+    });
+  });
+}
+
+function renderDebateRoundContent(article, round, debate) {
   const total = debateCtl.total || DEBATE_ROUND_TOTAL;
-  const article = makeEl("article", "debate-round");
-  const head = makeEl("div", "debate-round-head");
-  const index = makeEl("span", "debate-round-index");
-  setText(index, `${Number(round.index) || debateCtl.nextIndex}/${total}`);
-  head.append(index);
   const attacker = debatePersonaById(debate, round.attacker);
   const target = debatePersonaById(debate, round.target);
-  if (attacker || target) {
-    const vs = makeEl("span", "debate-round-vs");
-    setText(vs, `${(attacker && attacker.name) || "分身"} → ${(target && target.name) || "对方"}`);
-    head.append(vs);
-  }
+  const color = debatePersonaColor(attacker, 0);
+  article.replaceChildren();
+  article.classList.add("dm-bubble");
+  article.style.setProperty("--persona", color);
+  const line = makeEl("span", "dm-bubble-line");
+  article.append(line);
+
+  const indexNum = Number(round.index) || debateCtl.nextIndex;
+  const head = makeEl("div", "debate-round-head");
+  const index = makeEl("span", "debate-round-index");
+  setText(index, `CROSS ${padDebateIndex(indexNum)}`);
+  head.append(index);
+  const vs = makeEl("span", "debate-round-vs");
+  setText(vs, `${(attacker && attacker.name) || "分身"} → ${(target && target.name) || "对方"}`);
+  head.append(vs);
   const tacticName = round.utterance && round.utterance.tactic;
   if (tacticName) {
     const tactic = makeEl("span", "debate-tactic");
-    setText(tactic, tacticName);
+    setText(tactic, `战术 · ${tacticName}`);
     head.append(tactic);
   }
   if (Array.isArray(round.degraded) ? round.degraded.length : round.degraded) {
     const deg = makeEl("span", "debate-degraded");
-    setText(deg, "本轮降级");
+    setText(deg, "DEGRADED");
     head.append(deg);
   }
   article.append(head);
-
-  const received = round.received || {};
-  const signal = makeEl("div", "debate-signal");
-  const signalLabel = makeEl("span", "debate-signal-label");
-  setText(signalLabel, "信号残缺");
-  const track = makeEl("span", "debate-signal-track");
-  track.setAttribute("aria-hidden", "true");
-  const fill = makeEl("span", "debate-signal-fill");
-  const completeness = Number(received.completeness);
-  const width = Number.isFinite(completeness) ? Math.max(8, Math.min(100, completeness * 100)) : 20;
-  fill.style.width = `${width}%`;
-  track.append(fill);
-  signal.append(signalLabel, track);
-  article.append(signal);
-
-  const fragments = Array.isArray(received.fragments) ? received.fragments.map((item) => String(item || "")).filter(Boolean) : [];
-  if (fragments.length) {
-    const row = makeEl("div", "debate-fragments");
-    fragments.forEach((text) => {
-      const tag = makeEl("span", "debate-fragment");
-      setText(tag, text);
-      row.append(tag);
-    });
-    article.append(row);
-  }
 
   const stamps = Array.isArray(round.stamps) ? round.stamps : [];
   article.append(highlightDebateUtterance(round.utterance && round.utterance.text, stamps));
@@ -3107,52 +3397,142 @@ function appendDebateRound(round, debate) {
   const guessed = round.utterance && round.utterance.guessedClaim;
   if (guessed) {
     const guess = makeEl("p", "debate-guess");
-    const text = String(guessed);
-    setText(guess, text.indexOf("他听成") === 0 ? text : `他听成：${text}`);
+    guess.append(document.createTextNode("他听成 · "));
+    const quote = makeEl("span", "debate-guess-quote");
+    const text = String(guessed).replace(/^他听成[·:：]\s*/, "");
+    setText(quote, text);
+    guess.append(quote);
     article.append(guess);
   }
+
+  const received = round.received || {};
+  const fragments = Array.isArray(received.fragments) ? received.fragments.map((item) => String(item || "")).filter(Boolean) : [];
+  if (fragments.length) {
+    const row = makeEl("p", "debate-fragments");
+    setText(row, `裂口 · ${fragments.join(" ")}`);
+    article.append(row);
+  }
+
+  const signal = makeEl("div", "debate-signal");
+  const signalLabel = makeEl("span", "debate-signal-label");
+  setText(signalLabel, "信号残缺");
+  signal.append(signalLabel, makeDebateWave(received.completeness));
+  article.append(signal);
 
   const stampRow = makeEl("div", "debate-stamps");
   if (!stamps.length) {
     const empty = makeEl("span", "debate-stamp-empty");
-    setText(empty, "本轮没抓到明显谬误");
+    setText(empty, "本轮无判定");
     stampRow.append(empty);
   } else {
     stamps.forEach((stamp) => {
       const chip = makeEl("span", "debate-stamp");
-      setText(chip, stamp.fallacy || "谬误");
+      const fallacy = stamp.fallacy || "谬误";
+      chip.dataset.fallacy = fallacy;
+      chip.style.setProperty("--stamp", debateStampColor(fallacy));
+      setText(chip, fallacy);
       stampRow.append(chip);
     });
   }
   if (round.stampsBy === "rule") {
+    Array.from(stampRow.querySelectorAll(".debate-stamp")).forEach((chip) => chip.classList.add("is-history"));
     const by = makeEl("span", "debate-stamp-by");
-    setText(by, "规则裁判");
+    setText(by, "规则判");
     stampRow.append(by);
   }
   article.append(stampRow);
-  stream.append(article);
+}
+
+function appendDebateRound(round, debate, existing) {
+  const stream = debateStageEl();
+  if (!stream || !round) return null;
+  clearDebateStageHint();
+  const index = Number(round.index) || debateCtl.nextIndex;
+  const key = String(index);
+  let article = existing || stream.querySelector(`[data-round="${key}"]`);
+  const isNew = !article;
+  if (!article) {
+    article = makeEl("article", "dm-bubble debate-round");
+    stream.append(article);
+  }
+  article.dataset.round = key;
+  article.classList.remove("is-pending");
+  renderDebateRoundContent(article, round, debate);
+  if (debatePrefersReducedMotion()) article.style.animation = "none";
+  markDebateFighters(round.attacker, round.target);
+  markDebateStampHistory();
+  const latestStamps = article.querySelectorAll(".debate-stamp:not(.is-history)");
+  if (latestStamps.length && !debatePrefersReducedMotion()) {
+    latestStamps.forEach((stamp) => {
+      stamp.classList.remove("is-smash");
+      void stamp.offsetWidth;
+      stamp.classList.add("is-smash");
+    });
+    shakeDebatePanel();
+  }
+  renderDebateDrift(debate);
+  updateDebateChrome();
+  scrollDebateLatest(article);
+  return article;
 }
 
 function appendDebateMessage(kind, text) {
-  const root = debateRoot();
-  if (!root) return null;
-  const stream = root.querySelector(".debate-stream");
+  const stream = debateStageEl();
   if (!stream) return null;
-  const box = makeEl("div", kind === "error" ? "debate-error" : "debate-note");
+  clearDebateStageHint();
+  const box = makeEl("div", kind === "error" ? "dm-error debate-error" : "debate-note");
   const p = makeEl("p");
   setText(p, text);
   box.append(p);
   stream.append(box);
+  scrollDebateLatest(box);
   return box;
 }
 
+function showDebateOffline() {
+  const stage = debateStageEl();
+  if (!stage) return;
+  clearDebateStageHint();
+  if (stage.querySelector(".dm-offline")) return;
+  const box = makeEl("div", "dm-offline");
+  const title = makeEl("strong");
+  setText(title, "连不上本地中转站");
+  const hint = makeEl("p");
+  setText(hint, "node backend/server.js");
+  box.append(title, hint);
+  stage.append(box);
+}
+
+function clearDebateStageHint() {
+  const stage = debateStageEl();
+  if (!stage) return;
+  const hint = stage.querySelector(".dm-stage-hint");
+  if (hint) hint.remove();
+  const offline = stage.querySelector(".dm-offline");
+  if (offline && ((debateCtl.debate && debateCtl.debate.personas) || []).length) offline.remove();
+}
+
+function showDebateStageHint(text) {
+  const stage = debateStageEl();
+  if (!stage) return;
+  let hint = stage.querySelector(".dm-stage-hint");
+  if (!hint) {
+    hint = makeEl("p", "dm-stage-hint");
+    stage.append(hint);
+  }
+  setText(hint, text);
+}
+
 function renderDebateDigest(digest) {
-  const root = debateRoot();
-  if (!root || !digest) return;
-  let box = root.querySelector(".debate-digest");
+  const modal = ensureDebateModal();
+  if (!modal || !digest) return;
+  const panel = modal.querySelector(".dm-panel");
+  let box = modal.querySelector(".debate-digest");
   if (!box) {
     box = makeEl("section", "debate-digest");
-    root.append(box);
+    const ctl = modal.querySelector(".dm-ctl");
+    if (ctl) panel.insertBefore(box, ctl);
+    else panel.append(box);
   }
   box.replaceChildren();
   const title = makeEl("h3", "debate-digest-title");
@@ -3181,32 +3561,187 @@ function renderDebateDigest(digest) {
     group.append(h, ul);
     box.append(group);
   });
+  debateCtl.digestDone = true;
+  syncDebateControls();
+  scrollDebateLatest(box);
 }
 
-function buildDebateShell(slot, statusText) {
-  slot.replaceChildren();
-  slot.classList.add("is-filled");
-  const root = makeEl("div", "debate-root");
-  const label = makeEl("span", "debate-label");
-  setText(label, "AI 辩驳");
-  const personas = makeEl("div", "debate-personas");
-  const toolbar = makeEl("div", "debate-toolbar");
-  const startBtn = makeEl("button", "debate-start");
-  startBtn.type = "button";
-  setText(startBtn, "发起辩驳");
-  startBtn.addEventListener("click", () => {
-    void playDebate(debateCtl.seq || workbenchSeq);
-  });
-  toolbar.append(startBtn);
-  const stream = makeEl("div", "debate-stream");
-  root.append(label, personas, toolbar, stream);
-  if (statusText) {
-    const status = makeEl("p", "debate-status");
-    setText(status, statusText);
-    toolbar.append(status);
+function ensureDebateModal() {
+  let modal = $("debate-modal");
+  if (!modal) {
+    modal = makeEl("div", "dm");
+    modal.id = "debate-modal";
+    modal.hidden = true;
+    document.body.append(modal);
   }
-  slot.append(root);
-  return root;
+  if (!modal.querySelector(".dm-panel")) {
+    modal.classList.add("dm");
+    const mask = makeEl("div", "dm-mask");
+    const panel = makeEl("section", "dm-panel");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.setAttribute("aria-label", "AI 辩驳");
+    const bar = makeEl("header", "dm-bar");
+    const title = makeEl("span");
+    setText(title, "DEBATE");
+    const clock = makeEl("span");
+    clock.dataset.role = "debate-clock";
+    setText(clock, debateNowClock());
+    const counter = makeEl("span", "dm-counter");
+    setText(counter, `CROSS ${padDebateIndex(0)}/${padDebateIndex(DEBATE_ROUND_TOTAL)}`);
+    const close = makeEl("button", "dm-close");
+    close.type = "button";
+    close.setAttribute("aria-label", "关闭");
+    setText(close, "×");
+    close.addEventListener("click", closeDebateModal);
+    bar.append(title, clock, counter, close);
+    const cards = makeEl("div", "dm-cards");
+    const stage = makeEl("div", "dm-stage");
+    const ctl = makeEl("footer", "dm-ctl");
+    const next = makeEl("button", "dm-next");
+    next.type = "button";
+    setText(next, "下一轮");
+    next.addEventListener("click", () => {
+      void playDebateRound(debateCtl.seq || workbenchSeq);
+    });
+    const auto = makeEl("button", "dm-auto");
+    auto.type = "button";
+    setText(auto, "自动播放");
+    auto.addEventListener("click", () => toggleDebateAutoplay(debateCtl.seq || workbenchSeq));
+    const digest = makeEl("button", "dm-digest");
+    digest.type = "button";
+    digest.hidden = true;
+    setText(digest, "生成可收藏记录");
+    digest.addEventListener("click", () => {
+      void requestDebateDigest(debateCtl.seq || workbenchSeq);
+    });
+    const hint = makeEl("span", "dm-hint");
+    setText(hint, "ESC 关闭");
+    ctl.append(next, auto, digest, hint);
+    panel.append(bar, cards, stage, ctl);
+    modal.append(mask, panel);
+  }
+  if (!debateCtl.modalBound) {
+    debateCtl.modalBound = true;
+    document.addEventListener("keydown", onDebateModalKeydown);
+  }
+  return modal;
+}
+
+function onDebateModalKeydown(event) {
+  if (event.key !== "Escape") return;
+  const modal = debateModal();
+  if (!modal || modal.hidden) return;
+  const connect = $("connect-dialog");
+  if (connect && !connect.classList.contains("hidden")) return;
+  event.preventDefault();
+  closeDebateModal();
+}
+
+function openDebateModal() {
+  const modal = ensureDebateModal();
+  debateCtl.lastFocus = document.activeElement;
+  modal.hidden = false;
+  document.documentElement.classList.add("is-debate-open");
+  if (debateCtl.debate) renderDebatePersonas(debateCtl.debate);
+  updateDebateChrome();
+  const stage = debateStageEl();
+  if (stage && !stage.querySelector(".dm-bubble, .dm-error, .dm-offline, .debate-round")) {
+    showDebateStageHint("信号接入中");
+  }
+  const close = modal.querySelector(".dm-close");
+  if (close) close.focus();
+}
+
+function closeDebateModal() {
+  stopDebateAutoplay();
+  const modal = debateModal();
+  if (modal) modal.hidden = true;
+  document.documentElement.classList.remove("is-debate-open");
+  const back = debateCtl.lastFocus;
+  if (back && typeof back.focus === "function") {
+    try { back.focus(); } catch (err) { /* ignore */ }
+  }
+  syncDebateControls();
+}
+
+function isDebateModalOpen() {
+  const modal = debateModal();
+  return !!(modal && !modal.hidden);
+}
+
+function stopDebateAutoplay() {
+  debateCtl.autoplay = false;
+  if (debateCtl.autoplayTimer) {
+    window.clearTimeout(debateCtl.autoplayTimer);
+    debateCtl.autoplayTimer = 0;
+  }
+  syncDebateControls();
+}
+
+function toggleDebateAutoplay(seq) {
+  if (debateCtl.autoplay) {
+    stopDebateAutoplay();
+    return;
+  }
+  debateCtl.autoplay = true;
+  syncDebateControls();
+  if (!debateCtl.busy && !debateCtl.finished) void playDebateRound(seq);
+}
+
+function scheduleDebateAutoplay(seq) {
+  if (!debateCtl.autoplay || debateCtl.finished) return;
+  if (debateCtl.autoplayTimer) window.clearTimeout(debateCtl.autoplayTimer);
+  debateCtl.autoplayTimer = window.setTimeout(() => {
+    debateCtl.autoplayTimer = 0;
+    if (debateCtl.autoplay && debateIsCurrent(seq) && !debateCtl.finished) {
+      void playDebateRound(seq);
+    }
+  }, DEBATE_AUTOPLAY_GAP);
+}
+
+function syncDebateControls() {
+  const busy = !!debateCtl.busy;
+  const finished = !!debateCtl.finished;
+  const ready = !!debateCtl.debate;
+  const root = debateRoot();
+  if (root) {
+    const start = root.querySelector(".debate-start");
+    if (start) {
+      start.disabled = busy && !isDebateModalOpen();
+      if (!busy) setText(start, ready && ((debateCtl.nextIndex || 1) > 1 || finished) ? "查看辩驳" : "发起辩驳");
+    }
+  }
+  const modal = debateModal();
+  if (!modal) return;
+  const next = modal.querySelector(".dm-next");
+  const auto = modal.querySelector(".dm-auto");
+  const digest = modal.querySelector(".dm-digest");
+  if (next) {
+    next.disabled = busy || finished || !ready;
+    setText(next, busy ? "推理中" : "下一轮");
+  }
+  if (auto) {
+    auto.disabled = (!ready || finished) && !debateCtl.autoplay;
+    setText(auto, debateCtl.autoplay ? "暂停" : "自动播放");
+  }
+  if (digest) {
+    const show = finished || (debateCtl.nextIndex || 1) > debateCtl.total;
+    digest.hidden = !show;
+    digest.disabled = !!debateCtl.digestDone || busy;
+    setText(digest, debateCtl.digestDone ? "已生成" : "生成可收藏记录");
+  }
+}
+
+function setDebateBusy(busy, label) {
+  debateCtl.busy = !!busy;
+  const root = debateRoot();
+  const btn = root && root.querySelector(".debate-start");
+  if (btn) {
+    if (label && !isDebateModalOpen()) setText(btn, label);
+    if (!isDebateModalOpen()) btn.disabled = !!busy;
+  }
+  syncDebateControls();
 }
 
 function setDebateStatus(text) {
@@ -3226,9 +3761,55 @@ function setDebateStatus(text) {
   setText(status, text);
 }
 
+function buildDebateShell(slot, statusText) {
+  slot.replaceChildren();
+  slot.classList.add("is-filled");
+  const root = makeEl("div", "debate-root");
+  const bar = makeEl("div", "debate-statusbar");
+  const left = makeEl("span");
+  setText(left, "STATUS");
+  const mid = makeEl("span");
+  mid.dataset.role = "debate-clock";
+  setText(mid, debateNowClock());
+  const chips = makeEl("span");
+  chips.dataset.role = "debate-chips";
+  setText(chips, "0 CHIPS");
+  bar.append(left, mid, chips);
+  const label = makeEl("span", "debate-label");
+  setText(label, "AI 辩驳");
+  const personas = makeEl("div", "debate-personas");
+  const toolbar = makeEl("div", "debate-toolbar");
+  const startBtn = makeEl("button", "debate-start");
+  startBtn.type = "button";
+  setText(startBtn, "发起辩驳");
+  startBtn.addEventListener("click", () => {
+    void playDebate(debateCtl.seq || workbenchSeq);
+  });
+  toolbar.append(startBtn);
+  root.append(bar, label, personas, toolbar);
+  if (statusText) {
+    const status = makeEl("p", "debate-status");
+    setText(status, statusText);
+    toolbar.append(status);
+  }
+  slot.append(root);
+  ensureDebateModal();
+  return root;
+}
+
 function resetDebateSlot() {
   const slot = $("debate-slot");
   if (!slot) return;
+  closeDebateModal();
+  const modal = debateModal();
+  if (modal) {
+    const stage = modal.querySelector(".dm-stage");
+    const cards = modal.querySelector(".dm-cards");
+    const digest = modal.querySelector(".debate-digest");
+    if (stage) stage.replaceChildren();
+    if (cards) cards.replaceChildren();
+    if (digest) digest.remove();
+  }
   resetDebateCtl();
   slot.classList.remove("is-filled");
   slot.replaceChildren();
@@ -3247,6 +3828,17 @@ function fillDebateSlot(posts, sourcePost, seq) {
   debateCtl.debate = null;
   debateCtl.nextIndex = 1;
   debateCtl.finished = false;
+  debateCtl.sides = {};
+  debateCtl.prefetch = null;
+  debateCtl.digestDone = false;
+  stopDebateAutoplay();
+  const modal = debateModal();
+  if (modal) {
+    const stage = modal.querySelector(".dm-stage");
+    const digest = modal.querySelector(".debate-digest");
+    if (stage) stage.replaceChildren();
+    if (digest) digest.remove();
+  }
   if (pool.length < 2) {
     buildDebateShell(slot, "至少还需要一篇相关帖，才能组成一场辩驳。");
     const btn = slot.querySelector(".debate-start");
@@ -3288,18 +3880,22 @@ async function requestDebateStart(seq) {
   });
   if (!debateIsCurrent(seq)) return false;
   if (!res.ok) {
-    const box = appendDebateMessage("error", debateErrorText(res));
-    if (box) {
-      const retry = makeEl("button", "debate-retry");
-      retry.type = "button";
-      setText(retry, "重新准备分身");
-      retry.addEventListener("click", () => {
-        if (debateCtl.busy) return;
-        box.remove();
-        setDebateStatus("正在准备分身…");
-        void prepareDebate(seq);
-      });
-      box.append(retry);
+    setDebateStatus(debateErrorText(res));
+    if (debateIsOffline(res)) showDebateOffline();
+    else {
+      const box = appendDebateMessage("error", debateErrorText(res));
+      if (box) {
+        const retry = makeEl("button", "debate-retry");
+        retry.type = "button";
+        setText(retry, "重新准备分身");
+        retry.addEventListener("click", () => {
+          if (debateCtl.busy) return;
+          box.remove();
+          setDebateStatus("正在准备分身…");
+          void prepareDebate(seq);
+        });
+        box.append(retry);
+      }
     }
     return false;
   }
@@ -3311,12 +3907,13 @@ async function requestDebateStart(seq) {
   debateCtl.debate = debate;
   debateCtl.nextIndex = 1;
   debateCtl.finished = false;
+  debateCtl.sides = {};
+  debateCtl.prefetch = null;
+  debateCtl.digestDone = false;
+  assignDebateSides(debate);
   if (debate.hint) console.log("[debate hint]", debate.hint);
   renderDebatePersonas(debate);
-  const stream = debateRoot() && debateRoot().querySelector(".debate-stream");
-  if (stream) stream.replaceChildren();
-  const digest = debateRoot() && debateRoot().querySelector(".debate-digest");
-  if (digest) digest.remove();
+  updateDebateChrome();
   return true;
 }
 
@@ -3330,13 +3927,18 @@ async function requestDebateRound(seq, index) {
 }
 
 async function requestDebateDigest(seq) {
-  const res = await gatewayPost("/api/debate/digest", { debate: debateCtl.debate });
-  if (!debateIsCurrent(seq)) return;
-  if (!res.ok) {
-    appendDebateMessage("note", "辩驳已结束，收尾记录这次没取到。");
-    return;
+  setDebateBusy(true, "推理中");
+  try {
+    const res = await gatewayPost("/api/debate/digest", { debate: debateCtl.debate });
+    if (!debateIsCurrent(seq)) return;
+    if (!res.ok) {
+      appendDebateMessage("note", "辩驳已结束，收尾记录这次没取到。");
+      return;
+    }
+    renderDebateDigest(res.data || {});
+  } finally {
+    if (debateIsCurrent(seq)) setDebateBusy(false);
   }
-  renderDebateDigest(res.data || {});
 }
 
 function appendRoundRetry(index, seq, message, res) {
@@ -3354,80 +3956,127 @@ function appendRoundRetry(index, seq, message, res) {
   retry.addEventListener("click", () => {
     if (debateCtl.busy) return;
     box.remove();
-    void continueDebate(seq, index);
+    void playDebateRound(seq, index);
   });
   box.append(retry);
 }
 
-async function continueDebate(seq, startIndex) {
-  if (!debateIsCurrent(seq)) return;
-  setDebateBusy(true, "推理中…");
-  setDebateStatus("");
-  try {
-    let index = startIndex || debateCtl.nextIndex || 1;
-    while (index <= debateCtl.total) {
-      if (!debateIsCurrent(seq)) return;
-      const result = await requestDebateRound(seq, index);
-      if (result.stale || !debateIsCurrent(seq)) return;
-      if (!result.ok) {
-        const code = result.res && result.res.code;
-        if (code === "budget_exhausted") {
-          appendDebateMessage("note", debateErrorText(result.res));
-          const debate = debateFromResponse(result.res && result.res.data);
-          if (debate) {
-            debateCtl.debate = debate;
-            if (debate.hint) console.log("[debate hint]", debate.hint);
-          }
-          // still try to show a degraded round if present
-          const round = result.res && result.res.data && result.res.data.round;
-          if (round) {
-            appendDebateRound(round, debateCtl.debate);
-            debateCtl.nextIndex = index + 1;
-            index += 1;
-            continue;
-          }
-        }
-        appendRoundRetry(index, seq, debateErrorText(result.res), result.res);
-        return;
-      }
-      const debate = debateFromResponse(result.res.data);
+function takeDebatePrefetch(index) {
+  const item = debateCtl.prefetch;
+  if (!item || Number(item.index) !== Number(index)) return null;
+  debateCtl.prefetch = null;
+  return item;
+}
+
+function startDebatePrefetch(seq, index) {
+  if (!debateCtl.debate || index < 1 || index > debateCtl.total) return;
+  if (debateCtl.prefetch && Number(debateCtl.prefetch.index) === Number(index)) return;
+  const request = requestDebateRound(seq, index);
+  debateCtl.prefetch = { index, request };
+}
+
+function applyDebateRoundResult(seq, index, result) {
+  if (result.stale || !debateIsCurrent(seq)) return "stale";
+  if (!result.ok) {
+    const code = result.res && result.res.code;
+    if (code === "budget_exhausted") {
+      appendDebateMessage("note", debateErrorText(result.res));
+      const debate = debateFromResponse(result.res && result.res.data);
       if (debate) {
         debateCtl.debate = debate;
+        assignDebateSides(debate);
         if (debate.hint) console.log("[debate hint]", debate.hint);
       }
-      const round = (result.res.data && result.res.data.round) || ((debateCtl.debate && debateCtl.debate.rounds) || []).slice(-1)[0];
-      if (round) appendDebateRound(round, debateCtl.debate);
-      debateCtl.nextIndex = index + 1;
-      index += 1;
+      const round = result.res && result.res.data && result.res.data.round;
+      if (round) {
+        appendDebateRound(round, debateCtl.debate);
+        debateCtl.nextIndex = index + 1;
+        if (debateCtl.nextIndex > debateCtl.total) debateCtl.finished = true;
+        else startDebatePrefetch(seq, debateCtl.nextIndex);
+        updateDebateChrome();
+        return "ok";
+      }
     }
+    if (debateIsOffline(result.res)) showDebateOffline();
+    else appendRoundRetry(index, seq, debateErrorText(result.res), result.res);
+    stopDebateAutoplay();
+    return "error";
+  }
+  const debate = debateFromResponse(result.res.data);
+  if (debate) {
+    debateCtl.debate = debate;
+    if (!Object.keys(debateCtl.sides).length) assignDebateSides(debate);
+    if (debate.hint) console.log("[debate hint]", debate.hint);
+  }
+  const round = (result.res.data && result.res.data.round) || ((debateCtl.debate && debateCtl.debate.rounds) || []).slice(-1)[0];
+  if (round) appendDebateRound(round, debateCtl.debate);
+  debateCtl.nextIndex = index + 1;
+  if (debateCtl.nextIndex > debateCtl.total) debateCtl.finished = true;
+  else startDebatePrefetch(seq, debateCtl.nextIndex);
+  updateDebateChrome();
+  return "ok";
+}
+
+async function playDebateRound(seq, startIndex) {
+  if (!debateIsCurrent(seq)) return;
+  if (debateCtl.busy) return;
+  if (!debateCtl.debate) {
+    setDebateBusy(true, "推理中");
+    const ready = await requestDebateStart(seq);
     if (!debateIsCurrent(seq)) return;
+    setDebateBusy(false);
+    if (!ready) return;
+  }
+  if (debateCtl.finished) {
+    updateDebateChrome();
+    return;
+  }
+  const index = startIndex || debateCtl.nextIndex || 1;
+  if (index > debateCtl.total) {
     debateCtl.finished = true;
-    await requestDebateDigest(seq);
+    updateDebateChrome();
+    return;
+  }
+  setDebateBusy(true, "推理中");
+  setDebateStatus("");
+  try {
+    const cached = takeDebatePrefetch(index);
+    let result = cached ? await cached.request : await requestDebateRound(seq, index);
+    if (!debateIsCurrent(seq)) return;
+    if (cached && !result.ok && !result.stale) {
+      result = await requestDebateRound(seq, index);
+      if (!debateIsCurrent(seq)) return;
+    }
+    const status = applyDebateRoundResult(seq, index, result);
+    if (status === "ok" && debateCtl.autoplay && !debateCtl.finished) scheduleDebateAutoplay(seq);
   } finally {
     if (debateIsCurrent(seq)) setDebateBusy(false);
   }
 }
 
-async function playDebate(seq) {
-  if (!debateIsCurrent(seq) || debateCtl.busy) return;
-  const stream = debateRoot() && debateRoot().querySelector(".debate-stream");
-  if (stream) stream.replaceChildren();
-  const digest = debateRoot() && debateRoot().querySelector(".debate-digest");
-  if (digest) digest.remove();
-  setDebateStatus("");
-  const readyNow = !!(debateCtl.debate && !debateCtl.finished && debateCtl.nextIndex === 1);
-  if (!readyNow) {
-    setDebateBusy(true, "推理中…");
-    const ready = await requestDebateStart(seq);
-    if (!debateIsCurrent(seq)) return;
-    if (!ready) {
-      setDebateBusy(false, "发起辩驳");
-      return;
-    }
-  }
-  await continueDebate(seq, 1);
+async function continueDebate(seq, startIndex) {
+  await playDebateRound(seq, startIndex);
 }
 
+async function playDebate(seq) {
+  if (!debateIsCurrent(seq)) return;
+  openDebateModal();
+  if (!debateCtl.debate) {
+    setDebateBusy(true, "推理中");
+    const ready = await prepareDebate(seq);
+    if (!debateIsCurrent(seq)) return;
+    setDebateBusy(false);
+    if (!ready) return;
+    showDebateStageHint("信号接入中");
+  }
+  if (!debateCtl.finished && (debateCtl.nextIndex || 1) === 1) {
+    debateCtl.autoplay = true;
+    syncDebateControls();
+    void playDebateRound(seq, 1);
+  } else {
+    updateDebateChrome();
+  }
+}
 
 async function hydrateWorkbench(post, seq) {
   const id = String(post.contentId || "");
