@@ -1977,9 +1977,11 @@ function resetPageScroll() {
 
 
 let stickScrollY = 0;
+let stickResizeObserver = null;
 
 function resultsStickEnabled() {
-  return state.view === "results" && window.matchMedia("(min-width: 861px)").matches;
+  return (state.view === "results" || state.view === "workbench")
+    && window.matchMedia("(min-width: 861px)").matches;
 }
 
 function resultsStickTopGap() {
@@ -1996,24 +1998,55 @@ function resultsStickBottomGap() {
   return 12;
 }
 
+function workbenchStickNodes() {
+  const tools = document.querySelector("#view-workbench .workbench > aside.pane");
+  return [$("post-card"), tools].filter(Boolean);
+}
+
+function allStickNodes() {
+  const seen = new Set();
+  const list = [];
+  [$("results-feed"), $("contrast")].concat(workbenchStickNodes()).forEach((el) => {
+    if (el && !seen.has(el)) {
+      seen.add(el);
+      list.push(el);
+    }
+  });
+  return list;
+}
+
 function columnStickNodes() {
+  if (state.view === "workbench") return workbenchStickNodes();
   return [$("results-feed"), $("contrast")].filter(Boolean);
+}
+
+function clearColumnStickStyles(nodes) {
+  (nodes || allStickNodes()).forEach((el) => {
+    el.style.top = "";
+  });
+}
+
+function watchColumnStick() {
+  if (typeof ResizeObserver === "undefined") return;
+  if (!stickResizeObserver) {
+    stickResizeObserver = new ResizeObserver(() => {
+      syncColumnStick({ reclamp: true });
+    });
+  }
+  allStickNodes().forEach((el) => stickResizeObserver.observe(el));
 }
 
 function resetColumnStick() {
   stickScrollY = resultsScrollY();
-  columnStickNodes().forEach((el) => {
-    el.style.top = "";
-  });
+  clearColumnStickStyles();
+  watchColumnStick();
 }
 
 function syncColumnStick(options) {
   const y = resultsScrollY();
   const cols = columnStickNodes();
   if (!resultsStickEnabled()) {
-    cols.forEach((el) => {
-      el.style.top = "";
-    });
+    clearColumnStickStyles();
     stickScrollY = y;
     return;
   }
@@ -2832,50 +2865,582 @@ function fillWorkbench(post) {
   card.append(back);
 }
 
+const DEBATE_ROUND_TOTAL = 8;
+const DEBATE_MAX_GROUPS = 4;
+
+const debateCtl = {
+  seq: 0,
+  debate: null,
+  posts: [],
+  sourceContentId: "",
+  nextIndex: 1,
+  total: DEBATE_ROUND_TOTAL,
+  busy: false,
+  finished: false,
+};
+
+function resetDebateCtl() {
+  debateCtl.debate = null;
+  debateCtl.posts = [];
+  debateCtl.sourceContentId = "";
+  debateCtl.nextIndex = 1;
+  debateCtl.total = DEBATE_ROUND_TOTAL;
+  debateCtl.busy = false;
+  debateCtl.finished = false;
+}
+
+function debateIsCurrent(seq) {
+  return seq === workbenchSeq;
+}
+
+function debateFromResponse(data) {
+  if (!data || typeof data !== "object") return null;
+  if (data.debate && typeof data.debate === "object" && (data.debate.debateId || Array.isArray(data.debate.personas))) {
+    return data.debate;
+  }
+  if (data.debateId || Array.isArray(data.personas)) return data;
+  return null;
+}
+
+function packDebatePost(post) {
+  if (!post || typeof post !== "object") return null;
+  const contentId = String(post.contentId || "").trim();
+  if (!contentId) return null;
+  return {
+    contentId,
+    title: post.title || "",
+    summary: post.summary || "",
+    url: post.url || "",
+    authorName: post.authorName || "",
+    voteUpCount: Number(post.voteUpCount) || 0,
+  };
+}
+
+function collectDebatePosts(sourcePost, relatedPosts) {
+  const list = [];
+  const seen = new Set();
+  const push = (post) => {
+    const packed = packDebatePost(post);
+    if (!packed || seen.has(packed.contentId)) return;
+    seen.add(packed.contentId);
+    list.push(packed);
+  };
+  push(sourcePost);
+  (relatedPosts || []).forEach(push);
+  const activeId = String((sourcePost && sourcePost.contentId) || state.activePostId || "");
+  if (activeId) {
+    const fromList = (state.posts || []).find((item) => String(item.contentId) === activeId);
+    push(fromList);
+  }
+  (state.posts || []).forEach(push);
+  return list;
+}
+
+function debatePersonaById(debate, personaId) {
+  return ((debate && debate.personas) || []).find((item) => item && item.personaId === personaId) || null;
+}
+
+function debateErrorText(res) {
+  const code = res && res.code;
+  if (code === "invalid_params") return (res.message && String(res.message).trim()) || "参数有误，请稍后再试。";
+  if (code === "timeout") return "模型响应慢，稍后再试";
+  if (code === "rate_limited") return "太快了，缓一下";
+  if (code === "budget_exhausted") return "当天额度用完，本轮按降级处理";
+  if (code === "client_timeout" || code === "network_error") {
+    return "连不上本地中转站，请确认已运行 node backend/server.js";
+  }
+  return (res && res.message && String(res.message).trim()) || "这一轮没有完成";
+}
+
+function debateRoot() {
+  const slot = $("debate-slot");
+  return slot ? slot.querySelector(".debate-root") : null;
+}
+
+function setDebateBusy(busy, label) {
+  debateCtl.busy = !!busy;
+  const root = debateRoot();
+  if (!root) return;
+  const btn = root.querySelector(".debate-start");
+  if (!btn) return;
+  btn.disabled = !!busy;
+  if (label) setText(btn, label);
+  else if (!busy) setText(btn, debateCtl.finished ? "再来一场" : "发起辩驳");
+}
+
+function appendDebateSource(parent, source) {
+  const href = safeHttpUrl(source && source.url);
+  const title = ((source && source.title) || "").trim() || "原帖";
+  if (!href) {
+    const span = makeEl("span", "debate-source-text");
+    setText(span, title);
+    parent.append(span);
+    return;
+  }
+  const btn = makeEl("button", "debate-source");
+  btn.type = "button";
+  setText(btn, title);
+  bindOriginalButton(btn, href, false);
+  parent.append(btn);
+}
+
+function renderDebatePersonas(debate) {
+  const root = debateRoot();
+  if (!root) return;
+  let box = root.querySelector(".debate-personas");
+  if (!box) {
+    box = makeEl("div", "debate-personas");
+    const toolbar = root.querySelector(".debate-toolbar");
+    if (toolbar) root.insertBefore(box, toolbar);
+    else root.append(box);
+  }
+  box.replaceChildren();
+  const personas = (debate && Array.isArray(debate.personas) ? debate.personas : []).slice(0, DEBATE_MAX_GROUPS);
+  personas.forEach((persona) => {
+    const card = makeEl("article", "debate-persona");
+    const name = makeEl("strong", "debate-persona-name");
+    setText(name, persona.name || persona.personaId || "分身");
+    const stance = makeEl("span", "debate-persona-stance");
+    setText(stance, persona.stanceLabel || "");
+    const head = makeEl("div", "debate-persona-head");
+    head.append(name, stance);
+    card.append(head);
+    const source = makeEl("p", "debate-persona-source");
+    appendDebateSource(source, persona.source);
+    card.append(source);
+    box.append(card);
+  });
+}
+
+function highlightDebateUtterance(text, stamps) {
+  const el = makeEl("p", "debate-utterance");
+  const raw = String(text || "");
+  const ranges = [];
+  (stamps || []).forEach((stamp) => {
+    const ev = String((stamp && stamp.evidenceText) || "");
+    if (!ev) return;
+    const start = raw.indexOf(ev);
+    if (start < 0) return;
+    ranges.push({ start, end: start + ev.length });
+  });
+  ranges.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+  const picked = [];
+  ranges.forEach((range) => {
+    if (picked.some((item) => !(range.end <= item.start || range.start >= item.end))) return;
+    picked.push(range);
+  });
+  if (!picked.length) {
+    setText(el, raw);
+    return el;
+  }
+  let cursor = 0;
+  picked.forEach((range) => {
+    if (range.start > cursor) el.append(document.createTextNode(raw.slice(cursor, range.start)));
+    const mark = makeEl("mark", "debate-evidence");
+    setText(mark, raw.slice(range.start, range.end));
+    el.append(mark);
+    cursor = range.end;
+  });
+  if (cursor < raw.length) el.append(document.createTextNode(raw.slice(cursor)));
+  return el;
+}
+
+function appendDebateRound(round, debate) {
+  const root = debateRoot();
+  if (!root) return;
+  const stream = root.querySelector(".debate-stream");
+  if (!stream || !round) return;
+  const total = debateCtl.total || DEBATE_ROUND_TOTAL;
+  const article = makeEl("article", "debate-round");
+  const head = makeEl("div", "debate-round-head");
+  const index = makeEl("span", "debate-round-index");
+  setText(index, `${Number(round.index) || debateCtl.nextIndex}/${total}`);
+  head.append(index);
+  const attacker = debatePersonaById(debate, round.attacker);
+  const target = debatePersonaById(debate, round.target);
+  if (attacker || target) {
+    const vs = makeEl("span", "debate-round-vs");
+    setText(vs, `${(attacker && attacker.name) || "分身"} → ${(target && target.name) || "对方"}`);
+    head.append(vs);
+  }
+  const tacticName = round.utterance && round.utterance.tactic;
+  if (tacticName) {
+    const tactic = makeEl("span", "debate-tactic");
+    setText(tactic, tacticName);
+    head.append(tactic);
+  }
+  if (Array.isArray(round.degraded) ? round.degraded.length : round.degraded) {
+    const deg = makeEl("span", "debate-degraded");
+    setText(deg, "本轮降级");
+    head.append(deg);
+  }
+  article.append(head);
+
+  const received = round.received || {};
+  const signal = makeEl("div", "debate-signal");
+  const signalLabel = makeEl("span", "debate-signal-label");
+  setText(signalLabel, "信号残缺");
+  const track = makeEl("span", "debate-signal-track");
+  track.setAttribute("aria-hidden", "true");
+  const fill = makeEl("span", "debate-signal-fill");
+  const completeness = Number(received.completeness);
+  const width = Number.isFinite(completeness) ? Math.max(8, Math.min(100, completeness * 100)) : 20;
+  fill.style.width = `${width}%`;
+  track.append(fill);
+  signal.append(signalLabel, track);
+  article.append(signal);
+
+  const fragments = Array.isArray(received.fragments) ? received.fragments.map((item) => String(item || "")).filter(Boolean) : [];
+  if (fragments.length) {
+    const row = makeEl("div", "debate-fragments");
+    fragments.forEach((text) => {
+      const tag = makeEl("span", "debate-fragment");
+      setText(tag, text);
+      row.append(tag);
+    });
+    article.append(row);
+  }
+
+  const stamps = Array.isArray(round.stamps) ? round.stamps : [];
+  article.append(highlightDebateUtterance(round.utterance && round.utterance.text, stamps));
+
+  const guessed = round.utterance && round.utterance.guessedClaim;
+  if (guessed) {
+    const guess = makeEl("p", "debate-guess");
+    const text = String(guessed);
+    setText(guess, text.indexOf("他听成") === 0 ? text : `他听成：${text}`);
+    article.append(guess);
+  }
+
+  const stampRow = makeEl("div", "debate-stamps");
+  if (!stamps.length) {
+    const empty = makeEl("span", "debate-stamp-empty");
+    setText(empty, "本轮没抓到明显谬误");
+    stampRow.append(empty);
+  } else {
+    stamps.forEach((stamp) => {
+      const chip = makeEl("span", "debate-stamp");
+      setText(chip, stamp.fallacy || "谬误");
+      stampRow.append(chip);
+    });
+  }
+  if (round.stampsBy === "rule") {
+    const by = makeEl("span", "debate-stamp-by");
+    setText(by, "规则裁判");
+    stampRow.append(by);
+  }
+  article.append(stampRow);
+  stream.append(article);
+}
+
+function appendDebateMessage(kind, text) {
+  const root = debateRoot();
+  if (!root) return null;
+  const stream = root.querySelector(".debate-stream");
+  if (!stream) return null;
+  const box = makeEl("div", kind === "error" ? "debate-error" : "debate-note");
+  const p = makeEl("p");
+  setText(p, text);
+  box.append(p);
+  stream.append(box);
+  return box;
+}
+
+function renderDebateDigest(digest) {
+  const root = debateRoot();
+  if (!root || !digest) return;
+  let box = root.querySelector(".debate-digest");
+  if (!box) {
+    box = makeEl("section", "debate-digest");
+    root.append(box);
+  }
+  box.replaceChildren();
+  const title = makeEl("h3", "debate-digest-title");
+  setText(title, "收尾记录");
+  box.append(title);
+  const blocks = [
+    ["各方立场", digest.standpoints],
+    ["带走的几点", digest.takeaways],
+    ["落下的印章", digest.stamps],
+  ];
+  blocks.forEach(([label, items]) => {
+    if (!Array.isArray(items) || !items.length) return;
+    const group = makeEl("div", "debate-digest-block");
+    const h = makeEl("h4");
+    setText(h, label);
+    const ul = makeEl("ul");
+    items.forEach((item) => {
+      const li = makeEl("li");
+      if (item && typeof item === "object") {
+        setText(li, item.text || item.takeaway || item.fallacy || item.label || item.name || JSON.stringify(item));
+      } else {
+        setText(li, item);
+      }
+      ul.append(li);
+    });
+    group.append(h, ul);
+    box.append(group);
+  });
+}
+
+function buildDebateShell(slot, statusText) {
+  slot.replaceChildren();
+  slot.classList.add("is-filled");
+  const root = makeEl("div", "debate-root");
+  const label = makeEl("span", "debate-label");
+  setText(label, "AI 辩驳");
+  const personas = makeEl("div", "debate-personas");
+  const toolbar = makeEl("div", "debate-toolbar");
+  const startBtn = makeEl("button", "debate-start");
+  startBtn.type = "button";
+  setText(startBtn, "发起辩驳");
+  startBtn.addEventListener("click", () => {
+    void playDebate(debateCtl.seq || workbenchSeq);
+  });
+  toolbar.append(startBtn);
+  const stream = makeEl("div", "debate-stream");
+  root.append(label, personas, toolbar, stream);
+  if (statusText) {
+    const status = makeEl("p", "debate-status");
+    setText(status, statusText);
+    toolbar.append(status);
+  }
+  slot.append(root);
+  return root;
+}
+
+function setDebateStatus(text) {
+  const root = debateRoot();
+  if (!root) return;
+  const toolbar = root.querySelector(".debate-toolbar");
+  if (!toolbar) return;
+  let status = toolbar.querySelector(".debate-status");
+  if (!text) {
+    if (status) status.remove();
+    return;
+  }
+  if (!status) {
+    status = makeEl("p", "debate-status");
+    toolbar.append(status);
+  }
+  setText(status, text);
+}
+
 function resetDebateSlot() {
   const slot = $("debate-slot");
   if (!slot) return;
+  resetDebateCtl();
   slot.classList.remove("is-filled");
   slot.replaceChildren();
   setText(slot, "AI 辩驳");
 }
 
-function fillDebateSlot(posts) {
+function fillDebateSlot(posts, sourcePost, seq) {
   const slot = $("debate-slot");
   if (!slot) return;
-  slot.replaceChildren();
-  const label = makeEl("span");
-  setText(label, "AI 辩驳");
-  slot.append(label);
-  if (!posts || !posts.length) {
-    slot.classList.remove("is-filled");
+  const currentSeq = seq == null ? workbenchSeq : seq;
+  debateCtl.seq = currentSeq;
+  const source = sourcePost || (state.posts || []).find((item) => String(item.contentId) === String(state.activePostId || "")) || null;
+  const pool = collectDebatePosts(source, posts);
+  debateCtl.posts = pool;
+  debateCtl.sourceContentId = String((source && source.contentId) || (pool[0] && pool[0].contentId) || "");
+  debateCtl.debate = null;
+  debateCtl.nextIndex = 1;
+  debateCtl.finished = false;
+  if (pool.length < 2) {
+    buildDebateShell(slot, "至少还需要一篇相关帖，才能组成一场辩驳。");
+    const btn = slot.querySelector(".debate-start");
+    if (btn) btn.disabled = true;
     return;
   }
-  slot.classList.add("is-filled");
-  posts.forEach((post) => {
-    const item = makeEl("article", "related-post");
-    const heading = makeEl("strong");
-    setText(heading, post.title || "");
-    const meta = makeEl("p");
-    setText(meta, post.authorName || "");
-    const summary = makeEl("p");
-    const snippet = String(post.summary || "");
-    setText(summary, snippet.length > 72 ? `${snippet.slice(0, 72)}…` : snippet);
-    item.append(heading, meta, summary);
-    const href = safeHttpUrl(post.url);
-    if (href) appendOriginalActions(item, href);
-    slot.append(item);
-  });
+  buildDebateShell(slot, "正在准备分身…");
+  const btn = slot.querySelector(".debate-start");
+  if (btn) btn.disabled = true;
+  void prepareDebate(currentSeq);
 }
+
+async function prepareDebate(seq) {
+  const started = await requestDebateStart(seq);
+  if (!debateIsCurrent(seq)) return started;
+  const btn = debateRoot() && debateRoot().querySelector(".debate-start");
+  if (!started) {
+    if (btn) btn.disabled = false;
+    setDebateBusy(false, "发起辩驳");
+    return false;
+  }
+  setDebateStatus("");
+  if (btn) btn.disabled = false;
+  setDebateBusy(false, "发起辩驳");
+  return true;
+}
+
+async function requestDebateStart(seq) {
+  const posts = debateCtl.posts || [];
+  const sourceContentId = debateCtl.sourceContentId;
+  if (posts.length < 2 || !sourceContentId) {
+    setDebateStatus("至少还需要一篇相关帖，才能组成一场辩驳。");
+    return false;
+  }
+  const res = await gatewayPost("/api/debate/start", {
+    posts,
+    sourceContentId,
+    maxGroups: DEBATE_MAX_GROUPS,
+  });
+  if (!debateIsCurrent(seq)) return false;
+  if (!res.ok) {
+    const box = appendDebateMessage("error", debateErrorText(res));
+    if (box) {
+      const retry = makeEl("button", "debate-retry");
+      retry.type = "button";
+      setText(retry, "重新准备分身");
+      retry.addEventListener("click", () => {
+        if (debateCtl.busy) return;
+        box.remove();
+        setDebateStatus("正在准备分身…");
+        void prepareDebate(seq);
+      });
+      box.append(retry);
+    }
+    return false;
+  }
+  const debate = debateFromResponse(res.data);
+  if (!debate) {
+    appendDebateMessage("error", "分身没有准备好，请再试一次。");
+    return false;
+  }
+  debateCtl.debate = debate;
+  debateCtl.nextIndex = 1;
+  debateCtl.finished = false;
+  if (debate.hint) console.log("[debate hint]", debate.hint);
+  renderDebatePersonas(debate);
+  const stream = debateRoot() && debateRoot().querySelector(".debate-stream");
+  if (stream) stream.replaceChildren();
+  const digest = debateRoot() && debateRoot().querySelector(".debate-digest");
+  if (digest) digest.remove();
+  return true;
+}
+
+async function requestDebateRound(seq, index) {
+  const res = await gatewayPost("/api/debate/round", {
+    debate: debateCtl.debate,
+    index,
+  });
+  if (!debateIsCurrent(seq)) return { ok: false, stale: true, res };
+  return { ok: !!res.ok, stale: false, res };
+}
+
+async function requestDebateDigest(seq) {
+  const res = await gatewayPost("/api/debate/digest", { debate: debateCtl.debate });
+  if (!debateIsCurrent(seq)) return;
+  if (!res.ok) {
+    appendDebateMessage("note", "辩驳已结束，收尾记录这次没取到。");
+    return;
+  }
+  renderDebateDigest(res.data || {});
+}
+
+function appendRoundRetry(index, seq, message, res) {
+  const box = appendDebateMessage("error", message);
+  if (!box) return;
+  const retry = makeEl("button", "debate-retry");
+  retry.type = "button";
+  setText(retry, "重试这一轮");
+  if (res && res.code === "rate_limited") {
+    retry.disabled = true;
+    window.setTimeout(() => {
+      if (debateIsCurrent(seq)) retry.disabled = false;
+    }, 3000);
+  }
+  retry.addEventListener("click", () => {
+    if (debateCtl.busy) return;
+    box.remove();
+    void continueDebate(seq, index);
+  });
+  box.append(retry);
+}
+
+async function continueDebate(seq, startIndex) {
+  if (!debateIsCurrent(seq)) return;
+  setDebateBusy(true, "推理中…");
+  setDebateStatus("");
+  try {
+    let index = startIndex || debateCtl.nextIndex || 1;
+    while (index <= debateCtl.total) {
+      if (!debateIsCurrent(seq)) return;
+      const result = await requestDebateRound(seq, index);
+      if (result.stale || !debateIsCurrent(seq)) return;
+      if (!result.ok) {
+        const code = result.res && result.res.code;
+        if (code === "budget_exhausted") {
+          appendDebateMessage("note", debateErrorText(result.res));
+          const debate = debateFromResponse(result.res && result.res.data);
+          if (debate) {
+            debateCtl.debate = debate;
+            if (debate.hint) console.log("[debate hint]", debate.hint);
+          }
+          // still try to show a degraded round if present
+          const round = result.res && result.res.data && result.res.data.round;
+          if (round) {
+            appendDebateRound(round, debateCtl.debate);
+            debateCtl.nextIndex = index + 1;
+            index += 1;
+            continue;
+          }
+        }
+        appendRoundRetry(index, seq, debateErrorText(result.res), result.res);
+        return;
+      }
+      const debate = debateFromResponse(result.res.data);
+      if (debate) {
+        debateCtl.debate = debate;
+        if (debate.hint) console.log("[debate hint]", debate.hint);
+      }
+      const round = (result.res.data && result.res.data.round) || ((debateCtl.debate && debateCtl.debate.rounds) || []).slice(-1)[0];
+      if (round) appendDebateRound(round, debateCtl.debate);
+      debateCtl.nextIndex = index + 1;
+      index += 1;
+    }
+    if (!debateIsCurrent(seq)) return;
+    debateCtl.finished = true;
+    await requestDebateDigest(seq);
+  } finally {
+    if (debateIsCurrent(seq)) setDebateBusy(false);
+  }
+}
+
+async function playDebate(seq) {
+  if (!debateIsCurrent(seq) || debateCtl.busy) return;
+  const stream = debateRoot() && debateRoot().querySelector(".debate-stream");
+  if (stream) stream.replaceChildren();
+  const digest = debateRoot() && debateRoot().querySelector(".debate-digest");
+  if (digest) digest.remove();
+  setDebateStatus("");
+  const readyNow = !!(debateCtl.debate && !debateCtl.finished && debateCtl.nextIndex === 1);
+  if (!readyNow) {
+    setDebateBusy(true, "推理中…");
+    const ready = await requestDebateStart(seq);
+    if (!debateIsCurrent(seq)) return;
+    if (!ready) {
+      setDebateBusy(false, "发起辩驳");
+      return;
+    }
+  }
+  await continueDebate(seq, 1);
+}
+
 
 async function hydrateWorkbench(post, seq) {
   const id = String(post.contentId || "");
   if (!id) return;
+  let sourcePost = post;
   try {
     const json = await gatewayGet(`/api/posts/${encodeURIComponent(id)}`);
     if (seq !== workbenchSeq) return;
     const detailed = normalizeGatewayPost(json && json.post);
-    if (detailed) fillWorkbench(decoratePostTags(detailed));
+    if (detailed) {
+      sourcePost = decoratePostTags(detailed);
+      fillWorkbench(sourcePost);
+    }
   } catch (err) {
     /* keep the list card */
   }
@@ -2890,10 +3455,10 @@ async function hydrateWorkbench(post, seq) {
     const related = (Array.isArray(json && json.posts) ? json.posts : [])
       .map(normalizeGatewayPost)
       .filter(Boolean);
-    fillDebateSlot(related.length ? related : fallback);
+    fillDebateSlot(related.length ? related : fallback, sourcePost, seq);
   } catch (err) {
     if (seq !== workbenchSeq) return;
-    fillDebateSlot(fallback);
+    fillDebateSlot(fallback, sourcePost, seq);
   }
 }
 

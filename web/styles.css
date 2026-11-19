@@ -176,7 +176,8 @@ html[data-surface="app"] body[data-view="results"] .chrome {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
-html:has(body[data-view="results"]) {
+html:has(body[data-view="results"]),
+html:has(body[data-view="workbench"]) {
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -184,30 +185,39 @@ html:has(body[data-view="results"]) {
   scroll-padding-top: var(--chrome-height);
 }
 
-body[data-view="results"] {
+body[data-view="results"],
+body[data-view="workbench"] {
   overflow: visible;
   padding-top: var(--chrome-slot, var(--chrome-height));
 }
 
-html:has(body[data-view="results"])::-webkit-scrollbar {
+html:has(body[data-view="results"])::-webkit-scrollbar,
+html:has(body[data-view="workbench"])::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
-html:has(body[data-view="results"])::-webkit-scrollbar-thumb {
+html:has(body[data-view="results"])::-webkit-scrollbar-thumb,
+html:has(body[data-view="workbench"])::-webkit-scrollbar-thumb {
   background: rgba(77, 100, 102, 0.35);
   border-radius: 8px;
 }
 
 html:has(body[data-view="results"]) .stage,
-body[data-view="results"] .stage {
+body[data-view="results"] .stage,
+html:has(body[data-view="workbench"]) .stage,
+body[data-view="workbench"] .stage {
   overflow: visible;
 }
 
 html:has(body[data-view="results"]) .chrome,
 html[data-surface="app"] body[data-view="results"] .chrome,
 html[data-theme="arcade"][data-surface="app"] body[data-view="results"] .chrome,
-html[data-theme="warm"][data-surface="app"] body[data-view="results"] .chrome {
+html[data-theme="warm"][data-surface="app"] body[data-view="results"] .chrome,
+html:has(body[data-view="workbench"]) .chrome,
+html[data-surface="app"] body[data-view="workbench"] .chrome,
+html[data-theme="arcade"][data-surface="app"] body[data-view="workbench"] .chrome,
+html[data-theme="warm"][data-surface="app"] body[data-view="workbench"] .chrome {
   position: fixed;
   top: 0;
   left: 0;
@@ -1730,12 +1740,14 @@ html[data-surface="zhihu"] .arcade-read {
 }
 
 
-html[data-theme="arcade"][data-surface="app"]:has(body[data-view="results"]) {
+html[data-theme="arcade"][data-surface="app"]:has(body[data-view="results"]),
+html[data-theme="arcade"][data-surface="app"]:has(body[data-view="workbench"]) {
   overflow-x: hidden;
   overflow-y: auto;
 }
 
-[data-theme="arcade"][data-surface="app"] body[data-view="results"] {
+[data-theme="arcade"][data-surface="app"] body[data-view="results"],
+[data-theme="arcade"][data-surface="app"] body[data-view="workbench"] {
   overflow: visible;
   padding-top: var(--chrome-slot, var(--chrome-height));
 }
@@ -2551,6 +2563,16 @@ html[data-surface="zhihu"] .arcade-ticker {
   #view-results.is-active #contrast {
     margin-top: 8px;
   }
+
+  #view-workbench.is-active #post-card,
+  #view-workbench.is-active .workbench > aside.pane {
+    position: static;
+    top: auto;
+    align-self: auto;
+    overflow: visible;
+    max-height: none;
+  }
+
   .pet { right: 8px; bottom: 8px; }
 
   [data-theme="arcade"][data-surface="app"] .chrome {
@@ -2603,6 +2625,16 @@ html[data-surface="zhihu"] .arcade-ticker {
   [data-theme="arcade"][data-surface="app"] #view-results.is-active #contrast {
     margin-top: 8px;
   }
+
+  #view-workbench.is-active #post-card,
+  #view-workbench.is-active .workbench > aside.pane {
+    position: static;
+    top: auto;
+    align-self: auto;
+    overflow: visible;
+    max-height: none;
+  }
+
 
   [data-theme="arcade"][data-surface="app"] #view-results.is-active .contrast-sides {
     grid-template-columns: 1fr;
@@ -2810,5 +2842,343 @@ html.is-results-compact[data-theme="arcade"][data-surface="app"] body[data-view=
   inset: 0;
   pointer-events: none;
   z-index: 45;
+  overflow: visible;
+}
+
+/* —— AI 辩驳工作台 —— */
+.debate-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.debate-label {
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+
+.debate-personas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.debate-persona {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.debate-persona-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.debate-persona-name {
+  font-size: 13px;
+}
+
+.debate-persona-stance {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.debate-persona-source {
+  margin: 6px 0 0;
+  min-width: 0;
+}
+
+.debate-source,
+.debate-source-text {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  word-break: break-word;
+}
+
+.debate-source-text {
+  color: var(--muted);
+  cursor: default;
+}
+
+.debate-source:hover,
+.debate-source:focus-visible {
+  text-decoration: underline;
+}
+
+.debate-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.debate-start,
+.debate-retry {
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--card);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.debate-start:disabled,
+.debate-retry:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.debate-retry {
+  background: transparent;
+  color: var(--accent);
+}
+
+.debate-status,
+.debate-note p,
+.debate-error p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.debate-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.debate-round {
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--cream);
+}
+
+.debate-round-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.debate-round-index {
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.debate-round-vs {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.debate-tactic,
+.debate-stamp,
+.debate-degraded,
+.debate-stamp-empty,
+.debate-stamp-by,
+.debate-fragment {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.debate-tactic {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.debate-degraded,
+.debate-stamp-by,
+.debate-stamp-empty {
+  opacity: 0.72;
+}
+
+.debate-signal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.debate-signal-label {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.debate-signal-track {
+  position: relative;
+  display: block;
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.debate-signal-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  opacity: 0.65;
+}
+
+.debate-fragments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 8px;
+}
+
+.debate-utterance {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 600;
+}
+
+.debate-evidence {
+  padding: 0 1px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: inherit;
+}
+
+.debate-guess {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.debate-stamps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.debate-stamp {
+  color: var(--text);
+}
+
+.debate-error,
+.debate-note {
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+}
+
+.debate-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.debate-digest {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.debate-digest-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.debate-digest-block h4 {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.debate-digest-block ul {
+  margin: 0 0 8px;
+  padding-left: 1.1em;
+  font-size: 13px;
+}
+
+.debate-digest-block ul:last-child {
+  margin-bottom: 0;
+}
+
+[data-theme="arcade"][data-surface="app"] .debate-start,
+[data-theme="arcade"][data-surface="app"] .debate-retry {
+  box-shadow: var(--bubble-glow);
+}
+
+[data-theme="arcade"][data-surface="app"] .debate-utterance {
+  font-family: var(--font-ui);
+}
+
+/* 工作台双栏吸附：与结果页同一套，一边先到底就停住，另一边继续滑 */
+#view-workbench.is-active {
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  transform: none;
+}
+
+#view-workbench.is-active .workbench {
+  align-items: start;
+}
+
+#view-workbench.is-active #post-card,
+#view-workbench.is-active .workbench > aside.pane {
+  min-width: 0;
+  min-height: 0;
+  align-self: start;
+  position: sticky;
+  top: calc(var(--chrome-height) + 12px);
+  max-height: none;
+  overflow: visible;
+}
+
+[data-theme="arcade"][data-surface="app"] #view-workbench.is-active {
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  transform: none;
+}
+
+[data-theme="arcade"][data-surface="app"] #view-workbench.is-active #post-card,
+[data-theme="arcade"][data-surface="app"] #view-workbench.is-active .workbench > aside.pane {
+  min-width: 0;
+  min-height: 0;
+  align-self: start;
+  position: sticky;
+  top: calc(var(--chrome-height) + 12px);
+  max-height: none;
   overflow: visible;
 }
