@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   clusterPersonas, buildPersona, cutFragments, polishUtterance,
-  detectFallacies, createDebateEngine, handleDebate,
+  detectFallacies, createDebateEngine, handleDebate, stanceClause,
 } from "../debate.js";
 
 // 读取真实样本帖，确保测试用的是契约里的真实字段而非编造数据
@@ -287,6 +287,25 @@ test("stampsMode fast：一轮只调 1 次模型，用规则盖章", async () =>
   const slow = await engine.runRound(debate, 2);
   assert.equal(calls, 2, "默认模式每轮 2 次调用：生成 + 裁判");
   assert.equal(slow.stampsBy, "model");
+});
+
+// ---------- 分身标签：真实数据上不能是半截话 ----------
+test("stanceClause 取的是原文连续子串、长度可控、不以标点收尾", () => {
+  for (const post of posts) {
+    const clause = stanceClause(post.summary);
+    assert.ok(clause.length >= 6 && clause.length <= 30, `长度应在 6–30：${clause}`);
+    assert.ok(post.summary.includes(clause), `必须是原文连续子串（只裁两端）：${clause}`);
+    assert.ok(!/[，,、；;：:。！？]$/u.test(clause), `不该以标点收尾：${clause}`);
+  }
+});
+
+test("clusterPersonas 的 label 不出现半截话特征（不以虚词/标点收尾）", () => {
+  const groups = clusterPersonas(posts, { maxGroups: 4 });
+  for (const group of groups) {
+    assert.ok(group.label.length > 0 && group.label.length <= 16, `label 长度 ≤16：${group.label}`);
+    assert.ok(!/[，,、；;：:。！？]$/u.test(group.label), `label 不该以标点收尾：${group.label}`);
+    assert.ok(!/^(这|那|但|而|所以|种|们)/u.test(group.label), `label 不该以残字开头：${group.label}`);
+  }
 });
 
 // ---------- 测试辅助 ----------

@@ -25,6 +25,13 @@ const SOFTENERS = Object.freeze([
   "也有道理", "我觉得", "其实", "可能", "也许", "或许", "当然", "理解", "尊重", "我们都",
 ]);
 
+// 立场句提取用：判断词（有它才像观点）、句首虚词（截出来的半句常以它们开头）、句尾标点。
+// 注意「这/那/我/你」**不能**放进 LEAD_JUNK：删掉第一个字会把「这种状态」变成「种状态」、
+// 「我们都要」变成「们都要」——真的知乎帖里这两类开头非常多，实测一眼就是乱码。
+const STANCE_SIGNALS = /(不要|别|应该|必须|值得|建议|重要|没用|只会|其实|真正|千万|一定要|不能|不如|没必要|最好|更难|更难找)/u;
+const LEAD_JUNK = /^(但是|但|而|所以|因为|不过|而且|然后|其实|可是|如果|虽然|因此|另外|还有|后来|同时|于是|总之|至于|比如|比方|然而|并且|是的|就是)/u;
+const TAIL_JUNK = /[，,、；;：:。！？\s]+$/u;
+
 // 谬误相关的全部内容（8 个名字、规则判定、八轮战术、辩手与裁判 prompt、输出解析）已拆到 fallacies.js。
 // 这里只导入引擎要用的部分，并 re-export detectFallacies 以兼容既有测试与调用方。
 import {
@@ -34,7 +41,6 @@ import {
   FALLACY_JUDGE_SYSTEM,
   detectFallacies,
   parseFallacyAnswer,
-  describeFallacy,
 } from "./fallacies.js";
 
 export { detectFallacies } from "./fallacies.js";
@@ -42,6 +48,8 @@ export { detectFallacies } from "./fallacies.js";
 // LLM 客户端（含六层成本防线）在 ./llm.js：辩驳引擎只依赖「一个 async 函数」这个形状，
 // 换模型 / 换供应商 / 接看山算力都只改那一个文件。
 import { createLlmFromEnv, llmStats } from "./llm.js";
+// 交接给「收藏卡带」的那份总结在 ./digest.js：它属于对方的输入，不属于辩驳引擎
+import { buildDigest } from "./digest.js";
 
 // ===================== 通用工具 =====================
 // 按中文句末标点切句，去空白与空句
@@ -96,18 +104,25 @@ function groupByTag(posts) {
   }));
 }
 
-// 规则 2：按摘要第一分句前缀（最长 12 字）聚类，用于标签过少时拉开立场
+// 规则 2：按「最像立场的那句分句」聚类（12 字做 key，只为分组稳定），label 用整句立场。
+// 真实接口实测 tags 常为空，所以这条在真实数据上其实是**主力规则**，不是兜底。
 function groupBySummaryPrefix(posts) {
   const buckets = new Map();
   for (const post of posts) {
-    const key = (splitSentences(post.summary)[0] || "其他看法").slice(0, 12);
+    const key = (stanceClause(post.summary) || "其他看法").slice(0, 12);
     if (!buckets.has(key)) buckets.set(key, []);
     buckets.get(key).push(post);
   }
   return [...buckets.entries()].map(([prefix, group]) => ({
-    label: prefix.slice(0, 16),
+    label: labelOf(group[0]) || prefix,
     sourceIds: group.map((post) => post.contentId),
   }));
+}
+
+// 分身标签：优先整句立场（≤16 字不切），没有就退回「其他看法」
+function labelOf(post) {
+  const clause = stanceClause(post?.summary);
+  return clause ? clause.slice(0, 16) : "";
 }
 
 // 规则 3：按 voteUpCount 从高到低切等量块（兜底，保证至少能出 3 组）
@@ -139,10 +154,45 @@ function mergeSmallGroups(groups, maxGroups) {
   return merged;
 }
 
-// 拼中文短标签：主标签 + 摘要首句概括，裁到 16 字内，绝不出现「组N」
+// 拼中文短标签：优先「主标签·立场句」，但**总长 ≤ 16 字**（契约与测试都卡这条）。
+// 为什么不能直接取首句前 10 字：真实回答的首句常是半截话（「但还有很大一部分人，」），
+// 截出来就是「特点是，不关心市场动向，」这种既带逗号又不成句的标签，UI 上非常难看。
+// 现在改成取「最像立场的那句完整分句」，塞不下时**整段让给立场句**，而不是把两边各切一半。
 function makeLabel(tag, post) {
-  const gist = (splitSentences(post?.summary)[0] || "").slice(0, 10);
-  return (gist ? `${tag}·${gist}` : tag).slice(0, 16);
+  const label = tag || "各执一词";
+  const gist = stanceClause(post?.summary);
+  if (!gist) return label.replace(TAIL_JUNK, "").slice(0, 16);
+  const combined = `${label}·${gist}`;
+  if (combined.length <= 16) return combined;
+  const alone = gist.slice(0, 16);
+  return alone.length >= label.length + 4 ? alone : combined.slice(0, 16);
+}
+
+// 从正文里挑一句「最像立场」的完整分句：优先带判断词、长度适中、不以虚词收尾。
+// 纯规则、无词典，只靠分句 + 打分，保证同一份数据每次结果一致。
+export function stanceClause(summary) {
+  const clauses = String(summary || "")
+    .split(/[。！？；;\n]+/u)
+    .flatMap((sentence) => sentence.split(/[，,、：:]/u))
+    .map((clause) => clause.replace(TAIL_JUNK, "").trim())
+    // 真实回答里大量「一、」「1.」「①」这类序号开头，留着会让标签变成「一 如果决定要…」
+    .map((clause) => clause.replace(/^[（(【\[]?\s*(?:[一二三四五六七八九十]+|[0-9]{1,2}|[①②③④⑤⑥⑦⑧⑨⑩])\s*[）)】\].、,:：]?\s*/u, "").trim())
+    .map((clause) => clause.replace(LEAD_JUNK, "").replace(/^(还|也|都|就|很|太|再|又)/u, "").trim())
+    .filter((clause) => clause.length >= 6 && clause.length <= 30);
+  if (clauses.length === 0) return "";
+  const scored = clauses.map((text, order) => ({ text, order, score: scoreClause(text) }));
+  scored.sort((a, b) => b.score - a.score || a.order - b.order);
+  return scored[0].text;
+}
+
+function scoreClause(text) {
+  let score = 0;
+  if (STANCE_SIGNALS.test(text)) score += 3; // 有判断词才像「立场」，不像叙述
+  if (text.length >= 10 && text.length <= 22) score += 2; // 太短没信息、太长塞不进标签
+  if (text.length <= 16) score += 2; // 能整句当标签就不用切（切了就成半截话）
+  if (/^(这|那|他|她|它)/u.test(text)) score -= 1; // 以指代开头，脱离上下文读不懂
+  if (/[0-9０-９]/u.test(text)) score -= 1; // 带数字的多半是经历叙述
+  return score;
 }
 
 // ===================== 4.2 buildPersona =====================
@@ -161,7 +211,7 @@ export function buildPersona(post, label, index = 0) {
       contentId: post.contentId, title: post.title, summary: post.summary, url: post.url,
     },
     stanceLabel: typeof label === "string" && label ? label : (post.tags?.[0] || "各执一词"),
-    belief: pickBelief(sentences), // 摘要第一句，超 40 字截断
+    belief: pickBelief(sentences, raw), // 优先「最像立场」的完整分句（见 pickBelief）
     neverYield: pickNeverYield(sentences), // 只许一条
     quotes: pickQuotes(sentences), // 2–3 句，每句都是 summary 子串
     basisNote: buildBasisNote(post, sentences), // 「依据来自哪篇」，用户可据此复核
@@ -169,12 +219,13 @@ export function buildPersona(post, label, index = 0) {
   };
 }
 
-// 「说明依据来自哪篇」：交代这张卡取自哪篇回答的哪几句，让用户能点回去核对
+// 「说明依据来自哪篇」：交代这张卡取自哪篇回答的哪一句，让用户能点回去核对
 function buildBasisNote(post, sentences) {
   const title = String(post?.title || "").trim() || "（无标题回答）";
   const author = String(post?.authorName || "").trim();
   const who = author ? `作者「${author}」` : "该答主";
-  const first = String(sentences?.[0] || "").slice(0, 24);
+  const quoted = stanceClause(post?.summary) || sentences?.[0] || "";
+  const first = String(quoted).slice(0, 24);
   const tail = first ? `，取其中「${first}…」及后续句子提炼` : "，按其公开摘要提炼";
   return `依据《${title}》——${who}的这篇回答${tail}。`;
 }
@@ -197,9 +248,17 @@ function buildAuthorInfo(post) {
   };
 }
 
-function pickBelief(sentences) {
-  const first = sentences[0] || "";
-  return first.length > 40 ? `${first.slice(0, 40)}…` : first;
+// 核心信念句。真实回答的首句常常是铺垫（「特点是，不关心市场动向，…」），拿它当立场句
+// 用户读不懂、模型也不好接。所以先取「最像立场」的完整分句，取不到才退回首句。
+// 两种结果都是 summary 的连续子串（只裁两端），契约那条「子串」要求不受影响。
+function pickBelief(sentences, raw = "") {
+  const claim = stanceClause(raw);
+  const source = claim && claim.length >= 8 ? claim : (sentences[0] || "");
+  if (source.length <= 40) return source;
+  // 超长时在标点处收尾，别把半句切给用户看
+  const head = source.slice(0, 40);
+  const cut = Math.max(head.lastIndexOf("，"), head.lastIndexOf(","), head.lastIndexOf("、"), head.lastIndexOf("；"));
+  return `${cut >= 8 ? head.slice(0, cut) : head}…`;
 }
 
 // 真实正文里的署名/来源样板句（短且含这些词），不能当成答主的观点
@@ -234,7 +293,7 @@ export function cutFragments(text, { maxFragments = 2, completeness = 0.08 } = {
   const source = typeof text === "string" ? text : "";
   if (!source) return { fragments: [], completeness: 0 };
   let fragments = (cutByTurn(source) || cutByQualifier(source) || cutByCondition(source) || cutByShortest(source))
-    .map((fragment) => fragment.trim())
+    .map((fragment) => stripFragmentEdge(fragment))
     .filter((fragment) => fragment.length >= 2 && isSubsequence(fragment, source)) // 子序列 + 长度 ≥ 2
     .slice(0, maxFragments);
 
@@ -252,10 +311,20 @@ export function cutFragments(text, { maxFragments = 2, completeness = 0.08 } = {
   // 前缀仍是子序列，既保住「误读方向」又不会把整句原样搬过去。
   if (fragments.length === 1 && ratio > limit) {
     const keep = Math.max(2, Math.floor(source.length * limit));
-    fragments = [fragments[0].slice(0, keep).trim()].filter((fragment) => fragment.length >= 2);
+    fragments = [stripFragmentEdge(fragments[0].slice(0, keep))].filter((fragment) => fragment.length >= 2);
     ratio = sumLength(fragments) / source.length;
   }
   return { fragments, completeness: Number(ratio.toFixed(2)) };
+}
+
+// 碎片两端磨平：去掉「但/而/所以」这类开头虚词与首尾标点。
+// 只删字符 → 仍然是原文子序列；纯粹为了 UI 里「他只听到的那半句」读起来不像乱码。
+const FRAGMENT_LEAD = /^(但是|但|而|所以|因为|不过|而且|然后|其实|可是|如果|虽然|因此|另外|后来|同时|于是|总之|至于|并且)/u;
+function stripFragmentEdge(fragment) {
+  return String(fragment || "")
+    .replace(FRAGMENT_LEAD, "")
+    .replace(/^[，,、；;：:]+|[，,、；;：:]+$/gu, "")
+    .trim();
 }
 
 // 转折截断：命中「不是 X，而是 Y」时，删掉否定铺垫「的不是」与整个「而是 Y」，
@@ -521,10 +590,15 @@ function toAffirmative(neverYield) {
   return text.replace(/[。！？]$/u, "") || "这点不能退";
 }
 
-// 把碎片极端化成「他听成的版本」，模拟误读；只加语气词，不改碎片本体
+// 把碎片极端化成「他听成的版本」，模拟误读；只加语气词，不改碎片本体。
+// 坑：碎片常是半截话（「还有很大一部」），无脑套「所有情况都X」会得到病句
+// 「所有情况都还有很大一部」。所以按碎片形状分两种说法，读起来才像人话。
+const VERB_LIKE = /^(要|得|应该|必须|会|能|可以|就是|只能|都是|把|让|搞|去|买|做|读|考|选|辞职|创业|考研|工作)/u;
 function extremize(fragment) {
-  const text = typeof fragment === "string" ? fragment.trim() : "";
-  return text ? `所有情况都${text}` : "你全盘否定";
+  const text = typeof fragment === "string" ? fragment.trim().replace(TAIL_JUNK, "") : "";
+  if (!text) return "你全盘否定";
+  if (!VERB_LIKE.test(text) || /[，,]/u.test(text)) return `你说的就是「${text}」`;
+  return `所有情况都${text}`;
 }
 
 // 组织给模型的提示词：喂进我方原话与听到的残缺碎片，强调只能用原话
@@ -591,91 +665,10 @@ function getEngine() {
 
 // LLM 客户端与成本防线（六层开关）已拆到 ./llm.js，这里只转出以兼容既有调用方与健康检查。
 export { createLlmFromEnv, llmStats };
-// ===================== 4.8 交接给「收藏卡带」的辩驳总结 =====================
-// 它解决的问题：一场辩驳结束后，必须交出一份「可被用户勾选收藏」的记录。
-// 三块内容：
-//   ① sources  —— 最贴近原答主、**没有经过碎片化**的材料（persona.quotes / belief），
-//                 即「这个立场原本是怎么说的」，可点回原帖核对；
-//   ② stamps   —— 这场里被判定的逻辑谬误（谁、第几轮、原句）；
-//   ③ takeaways—— 讨论这么多观点之后**得到的新东西**（规则提炼，不编造）。
-export function buildDigest(debate) {
-  const personas = Array.isArray(debate?.personas) ? debate.personas : [];
-  const rounds = Array.isArray(debate?.rounds) ? debate.rounds : [];
+// 「收藏卡带」要的那份总结（来源 / 印章 / takeaways）已拆到 ./digest.js。
+// 本文件只留辩驳引擎；这里转出，既有调用方与测试不用改。
+export { buildDigest };
 
-  const sources = personas.map((persona) => ({
-    personaId: persona.personaId,
-    name: persona.name,
-    stanceLabel: persona.stanceLabel,
-    contentId: persona.source?.contentId || "",
-    title: persona.source?.title || "",
-    url: persona.source?.url || "",
-    basisNote: persona.basisNote || "",
-    // 未经碎片化的原文子串 —— 全场失真最低的材料
-    keptQuotes: (persona.quotes || []).map((quote) => quote.text),
-    belief: persona.belief || "",
-    neverYield: persona.neverYield || "",
-  }));
-
-  const stamps = [];
-  const standpoints = [];
-  for (const round of rounds) {
-    for (const stamp of round.stamps || []) {
-      stamps.push({
-        round: round.index,
-        personaId: round.attacker,
-        fallacy: stamp.fallacy,
-        evidenceText: stamp.evidenceText,
-      });
-    }
-    const utterance = round.utterance || {};
-    if (utterance.restatement) {
-      standpoints.push({
-        round: round.index,
-        personaId: round.attacker,
-        tactic: utterance.tactic || "",
-        restatement: utterance.restatement,
-      });
-    }
-  }
-
-  const fallacyCount = {};
-  for (const stamp of stamps) fallacyCount[stamp.fallacy] = (fallacyCount[stamp.fallacy] || 0) + 1;
-  const topFallacy = Object.entries(fallacyCount).sort((a, b) => b[1] - a[1])[0];
-
-  const takeaways = [];
-  const short = (text, max) => {
-    const value = String(text || "").trim();
-    return value.length > max ? `${value.slice(0, max)}…` : value;
-  };
-  if (personas.length > 0) {
-    takeaways.push(`这场辩驳涉及 ${personas.length} 个立场：${personas.map((p) => short(p.stanceLabel, 12)).join(" / ")}`);
-  }
-  if (rounds.length > 0) {
-    takeaways.push(`共交锋 ${rounds.length} 轮，其中 ${stamps.length} 处被判为逻辑谬误`);
-  }
-  if (topFallacy) {
-    takeaways.push(`最常见的谬误是「${topFallacy[0]}」（${topFallacy[1]} 次）——说明这一边主要靠${describeFallacy(topFallacy[0])}来占上风`);
-  }
-  if (sources.length > 1) {
-    takeaways.push(`双方真正没谈拢的是：${sources.map((s) => `「${short(s.neverYield || s.belief, 20)}」`).join(" vs ")}`);
-  }
-  takeaways.push("以上只是把话说清楚后的原样并列，谁对谁错仍需你自己判断");
-
-  return {
-    debateId: debate?.debateId || "",
-    topicQuery: debate?.topicQuery || "",
-    sourceContentId: debate?.sourceContentId || "",
-    state: debate?.state || "in_progress",
-    rounds: rounds.length,
-    scenario: debate?.scenario || null,
-    sources,
-    stamps,
-    standpoints,
-    takeaways,
-  };
-}
-
-// 把谬误名翻译成一句人话，供 takeaways 使用
 export async function handleDebate(req, res, route) {
   try {
     const method = req.method || "GET";
