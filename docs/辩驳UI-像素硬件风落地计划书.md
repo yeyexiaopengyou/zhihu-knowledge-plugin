@@ -223,3 +223,62 @@
 
 视觉最终是你们的活。上面任何一条和你们现有规范冲突，**以你们为准**，但请在 PR 里写明「哪条没照、为什么」——
 尤其第 2 节色盘和第 5 节否决表，这两块是这次被判定"油腻"的直接原因，建议守死。
+
+---
+
+## 9. 落地路径：先做「样板间」，别一上来全局换色
+
+你们已经接好了功能（`.debate-*` 那套），**所以这次只改样式、不动逻辑**。分两步：
+
+**第一步（现在做）：作用域内换 token。** CSS 变量会向子树继承，所以在 `.debate-root` 上覆盖同名变量，
+辩驳这块立刻变成新色盘，**其它页面一行不碰**：
+
+```css
+.debate-root {
+  --bg: #09002C;      --panel: #15083B;  --card: #15083B;
+  --buff: #262044;    --line: #3A3366;   --metal: #5A557A;
+  --cream: #15083B;
+  --text: #EBE9F4;    --white: #EBE9F4;  --muted: #A6A2BC;
+  --purple: #9C31FF;  --acid: #98E63C;   --pink: #FF25F5;  --term: #5DCA62;
+  --accent: #9C31FF;  --accent-soft: rgba(156, 49, 255, 0.10);
+  --ink: #040014;     --radius: 0;
+  /* 辩驳块自己是深紫底，需要一块底板 */
+  background: #09002C;
+  padding: 12px 12px 14px;
+  border: 1px solid var(--line);
+}
+```
+
+**第二步（等样板间验收通过再做）：** 把这批值提升到 `[data-theme="arcade"]` 全局，让结果页与工作台统一。
+全局替换前必须回归：桌宠、问卷、帖主、卡带、结果页五处截图对比。
+
+> 为什么分两步：全局换色会一次动到别人的四块 UI，出了问题分不清是谁的锅；样板间只影响我们这一格，且可以随时回滚。
+
+---
+
+## 10. 现有 class 逐个改法（对着 `web/styles.css` 改）
+
+| 现有 class | 现在的问题 | 改成 |
+|---|---|---|
+| `.debate-personas` | `1fr 1fr` 两列，400px 宽下挤成一团 | 单列 `1fr`，`gap: 6px` |
+| `.debate-persona` | `--card` 底 + `--radius`，没有芯片感 | 底 `--panel`，外框 `1px solid rgba(255,255,255,.08)`，左侧加 44×28 芯片块 |
+| （新增）`.debate-chip` | — | 芯片本体：`--ink` 外壳 + 中心身份色块 + 外围 `2px solid var(--buff)`；上下各 4 根 `1px var(--metal)` 引脚 |
+| `.debate-persona-name` | 13px 普通 | 13px `--text`；身份色 Hex 另起一格 9px 像素字 `--acid` |
+| `.debate-persona-stance` | 12px `--muted` | 11px `--muted`，单行省略 |
+| `.debate-source` | `--accent` 普通文字 | 10px `--acid`，无下划线，hover 才出现 |
+| `.debate-start` | 实心 `--accent` + 圆角 | 直角、`--purple` 实底、`--ink` 字、`4px 4px 0 var(--ink)` 硬阴影 |
+| `.debate-retry` | 透明底 + `--accent` 边 | 1px `--pink` 边 + `--pink` 字，直角 |
+| `.debate-tactic` / `.debate-fragment` / `.debate-stamp-empty` | **`border-radius: 999px` 药丸** | **`border-radius: 0`**；战术角标 9px 像素字 `--acid` |
+| `.debate-round-index` | 13px 加粗 | 9px 像素字 `--acid`，`CROSS 03/08` |
+| `.debate-round-vs` | 12px `--muted` | 11px `--muted`，字符箭头 `→` |
+| `.debate-signal-track` / `.debate-signal-fill` | 6px 圆角进度条 + 半透明填充 | **删掉这两个**，换内联 SVG 断线波形（≤4 段，`shape-rendering="crispEdges"`，线色 `--term`） |
+| `.debate-fragment` | 药丸 + 边框 | 无边框无背景，9px 等宽 `--muted`，前缀 `裂口 · `，**不补省略号** |
+| `.debate-utterance` | 16px / 600 字重 | 16px / 400 / 行高 1.6，左侧 `2px solid var(--line)` 引线，四周 12px 内边距 |
+| `.debate-evidence` | `color-mix(... 22%)` 半透明高亮 | 实色 `--purple` 底 + `--ink` 字（**不许用透明度做高亮**） |
+| `.debate-guess` | 12px `--muted` | 12px `--muted`，引号内那一段 `--pink` |
+| `.debate-stamp` | 药丸 + `--text` 字 | **旋转 -6deg 的实色块**：`--purple` 底 / `--ink` 9px 像素字；`人身攻击`/`诉诸情感` 用 `--pink`；**只有最新一轮实色，历史轮次改 1px 描边** |
+| `.debate-degraded` / `.debate-stamp-by` | `opacity: .72` | 去掉透明度，改 1px 描边 + 9px `--muted` 字 |
+| `.debate-error` | 圆角框 | 直角 + `1px solid var(--pink)`，12px 字 |
+| （新增）`.debate-statusbar` | — | 顶部一行：左 `STATUS`、中 `23:41 · CH-02`、右 `4 CHIPS`，9px 像素字 `--muted`，下边 1px `--line` |
+
+**一条通用规则**：这个块里 `grep -n "999px\|opacity\|color-mix\|blur\|gradient" web/styles.css` 新增部分必须是 0。
