@@ -225,6 +225,7 @@
   var coverState = {
     enabled: false,
     busy: false,
+    leaving: false,
     stageH: 0,
     raf: 0,
     current: 0,
@@ -368,10 +369,10 @@
   var startCoast = function () {
     if (!coverState.enabled || reduceMotion()) return;
     if (Math.abs(inertia.vx) < 0.12) return;
-    inertia.vx *= 1.25;
+    inertia.vx *= 1.15;
     inertia.coasting = true;
     var last = performance.now();
-    var tau = 1150;
+    var tau = 2800;
     var step = function (now) {
       if (!inertia.coasting || !coverState.enabled) return;
       var dt = Math.max(1, Math.min(32, now - last));
@@ -386,7 +387,7 @@
         return;
       }
       setCoverScrollY(y);
-      if (Math.abs(inertia.vx) < 0.02) {
+      if (Math.abs(inertia.vx) < 0.012) {
         inertia.vx = 0;
         stopCoast();
         return;
@@ -480,11 +481,32 @@
     nodes.blackout.style.pointerEvents = "auto";
   };
 
+  var clearExitPin = function () {
+    if (!nodes) return;
+    [nodes.root, nodes.track, nodes.stage].forEach(function (el) {
+      if (!el) return;
+      el.style.position = "";
+      el.style.top = "";
+      el.style.left = "";
+      el.style.right = "";
+      el.style.inset = "";
+      el.style.width = "";
+      el.style.height = "";
+      el.style.minHeight = "";
+      el.style.overflow = "";
+      el.style.zIndex = "";
+      el.style.pointerEvents = "";
+      el.style.transform = "";
+      el.style.opacity = "";
+    });
+  };
+
   var hideLayers = function () {
-    document.documentElement.classList.remove("zhtan-cover-open", "zhtan-cover-pending-hide", "zhtan-cover-scrolling");
+    document.documentElement.classList.remove("zhtan-cover-open", "zhtan-cover-pending-hide", "zhtan-cover-scrolling", "zhtan-cover-exiting", "is-cover-exit-run");
     document.documentElement.removeAttribute("data-cover");
     document.documentElement.removeAttribute("data-cover-leaving");
     window.scrollTo(0, 0);
+    clearExitPin();
     nodes.root.classList.remove("is-show");
     nodes.root.hidden = true;
     nodes.blackout.style.transition = "none";
@@ -517,12 +539,61 @@
     resetMotion();
     hideLayers();
     coverState.busy = false;
+    coverState.leaving = false;
+  };
+
+  var pinCoverForExit = function () {
+    if (!nodes || !nodes.root || !nodes.stage || !nodes.track) return;
+    nodes.stage.style.position = "fixed";
+    nodes.stage.style.top = "0";
+    nodes.stage.style.left = "0";
+    nodes.stage.style.right = "0";
+    nodes.stage.style.width = "100%";
+    nodes.stage.style.height = "100dvh";
+    nodes.stage.style.zIndex = "100012";
+    nodes.root.style.position = "fixed";
+    nodes.root.style.inset = "0";
+    nodes.root.style.height = "100dvh";
+    nodes.root.style.minHeight = "100dvh";
+    nodes.root.style.overflow = "hidden";
+    nodes.root.style.zIndex = "100010";
+    nodes.root.style.pointerEvents = "none";
+    nodes.track.style.height = "100dvh";
+    nodes.track.style.overflow = "hidden";
+    window.scrollTo(0, 0);
+  };
+
+  var leaveToApp = async function () {
+    if (coverState.leaving) return;
+    coverState.leaving = true;
+    coverState.enabled = false;
+    stopCoast();
+    if (reduceMotion()) {
+      finishCover();
+      return;
+    }
+    pinCoverForExit();
+    document.documentElement.classList.remove("zhtan-cover-scrolling");
+    document.documentElement.classList.add("zhtan-cover-exiting");
+    if (coverState.enterResolver) {
+      var resolve = coverState.enterResolver;
+      coverState.enterResolver = null;
+      resolve();
+    }
+    await wait(48);
+    document.documentElement.classList.add("is-cover-exit-run");
+    await wait(820);
+    resetMotion();
+    hideLayers();
+    coverState.busy = false;
+    coverState.leaving = false;
   };
 
   function onGo() {
+    if (coverState.leaving) return;
     if (!coverState.enabled && !coverState.busy) return;
     markSeen();
-    finishCover();
+    void leaveToApp();
   }
 
   var showFrameUnderBlack = function () {
@@ -621,10 +692,10 @@
     if (wrap && inner) {
       bindMagnet(wrap, inner, {
         padding: 80,
-        magnetStrength: 2.6,
-        maxOffset: 16,
-        scale: 1.03,
-        tilt: 3
+        magnetStrength: 3.4,
+        maxOffset: 8,
+        scale: 1.015,
+        tilt: 1.5
       });
     }
     var goWrap = qs("zhtan-cover-go-wrap");
@@ -632,10 +703,10 @@
     if (goWrap && goInner) {
       bindMagnet(goWrap, goInner, {
         padding: 70,
-        magnetStrength: 2.6,
-        maxOffset: 14,
-        scale: 1.03,
-        tilt: 3
+        magnetStrength: 3.4,
+        maxOffset: 7,
+        scale: 1.015,
+        tilt: 1.5
       });
     }
   };

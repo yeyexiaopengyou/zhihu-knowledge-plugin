@@ -56,8 +56,47 @@ html.zhtan-cover-open.zhtan-cover-scrolling body {
   filter: none !important;
 }
 
-html.zhtan-cover-open:not([data-cover-leaving]) body > :not(.zhtan-cover-layer):not(script) {
+html.zhtan-cover-open:not([data-cover-leaving]):not(.zhtan-cover-exiting) body > :not(.zhtan-cover-layer):not(script) {
   display: none !important;
+}
+
+html.zhtan-cover-exiting,
+html.zhtan-cover-exiting body {
+  overflow: hidden !important;
+  height: 100% !important;
+  min-height: 100% !important;
+}
+
+html.zhtan-cover-exiting #zhtan-cover.is-show {
+  pointer-events: none;
+}
+
+html.zhtan-cover-exiting .zhtan-cover-stage {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  transition:
+    transform 0.82s cubic-bezier(0.22, 0.61, 0.36, 1),
+    opacity 0.72s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+html.zhtan-cover-exiting.is-cover-exit-run .zhtan-cover-stage {
+  transform: translate3d(0, -22vh, 0);
+  opacity: 0;
+}
+
+html.zhtan-cover-exiting body > :not(.zhtan-cover-layer):not(#zhtan-cover):not(script) {
+  pointer-events: none !important;
+  transform: translate3d(0, 18vh, 0);
+  opacity: 0.92;
+  transition: none;
+}
+
+html.zhtan-cover-exiting.is-cover-exit-run body > :not(.zhtan-cover-layer):not(#zhtan-cover):not(script) {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  transition:
+    transform 0.82s cubic-bezier(0.22, 0.61, 0.36, 1),
+    opacity 0.72s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 html[data-cover-leaving] body > :not(.zhtan-cover-layer):not(script) {
