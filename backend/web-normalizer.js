@@ -2,7 +2,7 @@ import { plainText } from "./normalizer.js";
 
 // Independent web-search contract. Never add fields to the 14-field post package.
 export const WEB_RESULT_FIELDS = Object.freeze([
-  "id", "title", "summary", "url", "sourceDomain", "updatedAt",
+  "id", "title", "summary", "url", "sourceDomain", "updatedAt", "contentType", "authorityLevel",
 ]);
 
 function parsedSource(value) {
@@ -33,6 +33,15 @@ function updatedAt(value) {
   return Number.isNaN(date.getTime()) ? "" : date.toISOString();
 }
 
+function authorityLevel(value) {
+  // Upstream ranks are metadata, not a truth score. Never guess absent ranks.
+  if (typeof value === "string") {
+    const rank = value.trim();
+    return /^[1-4]$/.test(rank) ? Number(rank) : null;
+  }
+  return Number.isInteger(value) && value >= 1 && value <= 4 ? value : null;
+}
+
 export function normalizeWebResult(item) {
   if (!item || typeof item !== "object" || Array.isArray(item)) {
     throw new TypeError("Invalid web result");
@@ -47,6 +56,8 @@ export function normalizeWebResult(item) {
     url: item.Url.trim(), // Keep upstream tracking parameters and fragment in output.
     sourceDomain: source.hostname,
     updatedAt: updatedAt(item.EditTime),
+    contentType: plainText(item.ContentType).toLowerCase(),
+    authorityLevel: authorityLevel(item.AuthorityLevel),
   };
 }
 

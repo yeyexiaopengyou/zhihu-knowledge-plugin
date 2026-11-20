@@ -15,12 +15,14 @@ import { readConfig } from "../config.js";
 // 仅使用随机生成的临时 mock 凭证，不读取环境变量或真实凭证。
 const testSecret = randomUUID();
 const config = readConfig({});
-const fields = ["id", "title", "summary", "url", "sourceDomain", "updatedAt"];
+const fields = ["id", "title", "summary", "url", "sourceDomain", "updatedAt", "contentType", "authorityLevel"];
 const maxResponseBytes = 2 * 1024 * 1024;
 
 function item(id = "opaque-web-id", overrides = {}) {
   return {
     ContentID: id,
+    ContentType: "Article",
+    AuthorityLevel: "3",
     Title: "如何使用 <em>Node.js</em>？",
     ContentText: "<script>不可保留()</script>官方 <em>摘要</em> &amp; &#x4e2d;&#25991;&nbsp;",
     Url: `https://docs.example/answer/${id}?utm_source=openapi&lang=zh#summary`,
@@ -36,9 +38,10 @@ function payload(items = [item()]) {
 function assertSchema(result) {
   assert.deepEqual(Object.keys(result), fields);
   assert.ok(result.id === null || typeof result.id === "string");
-  for (const field of fields.filter((key) => key !== "id")) {
+  for (const field of fields.filter((key) => !["id", "authorityLevel"].includes(key))) {
     assert.equal(typeof result[field], "string", field);
   }
+  assert.ok(result.authorityLevel === null || [1, 2, 3, 4].includes(result.authorityLevel));
   assert.equal(Object.hasOwn(result, "isSample"), false);
   assert.equal(JSON.stringify(result).includes(testSecret), false);
 }
@@ -106,7 +109,7 @@ async function responseJson(url, options) {
 }
 
 // 归一化只映射官方字段，URL 比较不复用知乎回答 token 的去重规则。
-test("全网结果字段严格限定为六项，正文与标题仅作纯文本清洗", () => {
+test("全网结果八字段含上游类型与等级，正文与标题仅作纯文本清洗", () => {
   assert.deepEqual(WEB_RESULT_FIELDS, fields);
   const result = normalizeWebResult(item());
   assertSchema(result);
@@ -116,6 +119,58 @@ test("全网结果字段严格限定为六项，正文与标题仅作纯文本�
   assert.equal(result.sourceDomain, "docs.example");
   assert.equal(result.updatedAt, "2025-02-01T00:00:00.000Z");
   assert.equal(result.url, item().Url);
+  assert.equal(result.contentType, "article");
+  assert.equal(result.authorityLevel, 3);
+});
+
+test("类型仅清洗并小写，缺失不推断新闻或官网", () => {
+  for (const value of [undefined, null, 1, {}, [], true, "", "  "]) {
+    assert.equal(normalizeWebResult(item("x", { ContentType: value })).contentType, "");
+  }
+  for (const [value, expected] of [[" Answer ", "answer"], ["Article", "article"], ["<em>WebPage</em>", "webpage"]]) {
+    assert.equal(normalizeWebResult(item("x", { ContentType: value })).contentType, expected);
+  }
+  const absent = normalizeWebResult({ Url: "https://nodejs.org/docs/", sourceType: "official" });
+  assert.equal(absent.contentType, "");
+  assert.equal(absent.authorityLevel, null);
+  assert.equal(Object.hasOwn(absent, "isVerified"), false);
+});
+
+test("权威等级只接受上游1至4，非法或缺失为null而非低权威", () => {
+  for (const rank of [1, 2, 3, 4, "1", "2", "3", "4", " 3 "]) {
+    assert.equal(normalizeWebResult(item("x", { AuthorityLevel: rank })).authorityLevel, Number(rank));
+  }
+  for (const rank of [undefined, null, "", " ", 0, -1, 5, 1.5, NaN, Infinity,
+    true, false, {}, [], "high", "高权威", "03", "3.0", "3e0", "+3", "0x3"]) {
+    assert.equal(normalizeWebResult(item("x", { AuthorityLevel: rank })).authorityLevel, null);
+  }
+  const alternate = normalizeWebResult({ Url: "https://docs.example/", authorityLevel: 4 });
+  assert.equal(alternate.authorityLevel, null);
+});
+
+test("新字段经HTTP与缓存透传但不改旧六字段或元信息", async (t) => {
+  let calls = 0;
+  const service = officialService(async () => {
+    calls++;
+    return Response.json(payload([item()]));
+  });
+  const base = await startServer(t, service);
+  const first = await responseJson(`${base}/api/web/search?q=Node.js`);
+  assert.equal(first.response.status, 200);
+  assertEnvelope(first.body, { query: "Node.js" });
+  const result = first.body.results[0];
+  assert.equal(result.contentType, "article");
+  assert.equal(result.authorityLevel, 3);
+  const oldFields = fields.slice(0, 6);
+  const projection = Object.fromEntries(oldFields.map((key) => [key, result[key]]));
+  first.body.results[0].authorityLevel = 1;
+  first.body.results[0].contentType = "mutated";
+  const cached = await responseJson(`${base}/api/web/search?q=Node.js`);
+  assertEnvelope(cached.body, { query: "Node.js", cached: true });
+  assert.equal(cached.body.results[0].authorityLevel, 3);
+  assert.equal(cached.body.results[0].contentType, "article");
+  assert.deepEqual(Object.fromEntries(oldFields.map((key) => [key, cached.body.results[0][key]])), projection);
+  assert.equal(calls, 1);
 });
 
 test("缺失 ID 为 null，不从 URL 或其他字段发明 ID", () => {
