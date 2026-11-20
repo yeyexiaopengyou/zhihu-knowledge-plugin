@@ -5391,8 +5391,9 @@ init();
         }),
       };
       mounted.stage.enter();
+      // 只在新建舞台时补播已有轮次（关掉再打开不会重复插入）
+      (rounds || []).forEach(function (round) { mounted.stage.push(round); });
     }
-    (rounds || []).forEach(function (round) { mounted.stage.push(round); });
     return mounted.stage;
   }
 
