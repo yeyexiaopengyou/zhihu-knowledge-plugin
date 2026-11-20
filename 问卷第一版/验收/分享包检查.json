@@ -1,8 +1,0 @@
-{
-  "passed": true,
-  "credentialIncluded": false,
-  "sessionIncluded": false,
-  "entryPointAndThemeIncluded": true,
-  "outputDirectory": "导出/",
-  "method": "检查ZIP条目和全部条目内容；未记录密钥或其摘要"
-}

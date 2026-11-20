@@ -8,6 +8,8 @@ import { createWebSearchService } from "./web-search-service.js";
 import { handleDebate } from "./debate.js";
 import { questionUrlFromSource } from "./normalizer.js";
 
+import { createQuestionnaireGateway } from "./topic-context/server.js";
+
 class RequestError extends Error {}
 
 function singleParameter(params, name) {
@@ -71,7 +73,13 @@ export function createApiServer({ config = readConfig(), service, webService } =
     cacheTtlMs: config.cacheTtlMs,
     cacheMaxEntries: config.cacheMaxEntries,
   });
+  const questionnaire = createQuestionnaireGateway();
   const server = http.createServer(async (req, res) => {
+    const pathname = (req.url || "").split("?")[0];
+    if (pathname.startsWith("/questionnaire/") || pathname.startsWith("/api/v1/topic-context/")) {
+      await questionnaire(req, res);
+      return;
+    }
     const allowedOrigin = applyCors(req, res, config.corsOrigins);
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
