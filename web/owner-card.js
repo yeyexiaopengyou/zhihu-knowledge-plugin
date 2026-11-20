@@ -1,0 +1,482 @@
+/* ==========================================================================
+   AI 帖主卡 · 接入层
+   原则：不改 app.js 一行，只把「辩驳已经算好的 owner」渲染进 author-slot。
+   数据来源：POST /api/debate/start 返回的 debate.owner（后端 createDebate 新增字段）
+   渲染时机：renderDebatePersonas(debate) —— 辩驳准备好时 owner 一定已就绪
+   ========================================================================== */
+(function () {
+  "use strict";
+  var SLOT_ID = "author-slot";
+  var ID_COLOR = "#9C31FF";
+  var EMPTY_TEXT = "点开一篇回答，看山会把它拆成一个能对打的分身。";
+
+  function el(tag, cls) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    return node;
+  }
+
+  function text(node, value) {
+    node.textContent = value == null ? "" : String(value);
+    return node;
+  }
+
+  function slot() {
+    return document.getElementById(SLOT_ID);
+  }
+
+  function chip() {
+    var box = el("div", "owner-chip");
+    for (var i = 0; i < 4; i += 1) {
+      var top = el("i", "owner-pin");
+      top.style.left = 6 + i * 10 + "px";
+      top.style.top = "1px";
+      var bottom = el("i", "owner-pin");
+      bottom.style.left = 6 + i * 10 + "px";
+      bottom.style.bottom = "1px";
+      box.appendChild(top);
+      box.appendChild(bottom);
+    }
+    box.appendChild(el("i", "owner-core"));
+    return box;
+  }
+
+  function row(label, value) {
+    var line = el("p", "owner-row");
+    line.appendChild(text(el("b"), label));
+    line.appendChild(text(el("span"), value));
+    return line;
+  }
+
+  function renderEmpty() {
+    var box = slot();
+    if (!box) return;
+    box.classList.add("is-filled");
+    box.replaceChildren();
+    var p = text(el("p", "owner-empty"), EMPTY_TEXT);
+    var wrap = el("div", "owner-root");
+    wrap.appendChild(p);
+    box.appendChild(wrap);
+  }
+
+  function render(owner) {
+    var box = slot();
+    if (!box || !owner) return;
+    box.classList.add("is-filled");
+    box.replaceChildren();
+
+    var root = el("div", "owner-root");
+
+    // 头部：芯片 + 名字 + 立场 + Hex
+    var head = el("div", "owner-head");
+    head.appendChild(chip());
+    var who = el("div", "owner-who");
+    who.appendChild(text(el("strong", "owner-name"), owner.name || "原答主"));
+    who.appendChild(text(el("span", "owner-sub"), owner.stanceLabel || ""));
+    head.appendChild(who);
+    head.appendChild(text(el("span", "owner-hex"), ID_COLOR));
+    root.appendChild(head);
+
+    // 立场 / 不退让
+    if (owner.belief) root.appendChild(row("STANCE", owner.belief));
+    if (owner.neverYield) root.appendChild(row("NEVER", owner.neverYield));
+
+    // 原话（每条都能跳回原帖）
+    var quotes = Array.isArray(owner.quotes) ? owner.quotes.filter(function (q) { return q && q.text; }) : [];
+    if (quotes.length) {
+      var quoteBox = el("div", "owner-quotes");
+      quoteBox.appendChild(text(el("h3"), "原话"));
+      var list = el("ul");
+      quotes.slice(0, 3).forEach(function (quote) {
+        var li = el("li");
+        var href = "";
+        try { href = typeof safeHttpUrl === "function" ? safeHttpUrl(owner.source && owner.source.url) : ""; } catch (e) { href = ""; }
+        if (href) {
+          var a = el("a");
+          a.href = href;
+          a.target = "_blank";
+          a.rel = "noreferrer noopener";
+          a.style.color = "inherit";
+          a.style.textDecoration = "none";
+          a.appendChild(text(a, quote.text));
+          li.appendChild(a);
+        } else {
+          li.appendChild(text(li, quote.text));
+        }
+        list.appendChild(li);
+      });
+      quoteBox.appendChild(list);
+      root.appendChild(quoteBox);
+    }
+
+    // 作者公开信息
+    var author = owner.authorInfo || {};
+    var metaParts = [];
+    if (author.name) metaParts.push(author.name);
+    if (Number(author.voteUpCount) > 0) metaParts.push(Number(author.voteUpCount).toLocaleString("zh-CN") + " 赞");
+    if (author.credibilityHint) metaParts.push(author.credibilityHint);
+    if (metaParts.length) {
+      root.appendChild(text(el("p", "owner-meta"), "作者  " + metaParts.join(" · ")));
+    }
+    if (owner.basisNote) {
+      root.appendChild(text(el("p", "owner-meta owner-basis"), owner.basisNote));
+    }
+
+    // 动作
+    var actions = el("div", "owner-actions");
+    var url = "";
+    try { url = typeof safeHttpUrl === "function" ? safeHttpUrl(owner.source && owner.source.url) : ""; } catch (e) { url = ""; }
+    if (url) {
+      var open = el("a", "owner-btn is-ghost");
+      open.href = url;
+      open.target = "_blank";
+      open.rel = "noreferrer noopener";
+      open.appendChild(text(open, "打开原帖"));
+      actions.appendChild(open);
+    }
+    var go = text(el("button", "owner-btn"), "用这个分身发起辩驳");
+    go.type = "button";
+    go.addEventListener("click", function () {
+      var start = document.querySelector("#debate-slot .debate-start");
+      if (start && !start.disabled) {
+        start.click();
+        return;
+      }
+      var debateSlot = document.getElementById("debate-slot");
+      if (debateSlot) debateSlot.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    actions.appendChild(go);
+    root.appendChild(actions);
+
+    box.appendChild(root);
+  }
+
+  function wrap(name, after) {
+    var orig = window[name];
+    if (typeof orig !== "function") return false;
+    window[name] = function () {
+      var out = orig.apply(this, arguments);
+      try { after.apply(null, arguments); } catch (err) { /* 帖主卡失败不影响其它 */ }
+      return out;
+    };
+    return true;
+  }
+
+  // 辩驳准备好 → 帖主卡就位（owner 由 start 一起返回，不多发请求）
+  wrap("renderDebatePersonas", function (debate) {
+    if (debate && debate.owner) render(debate.owner);
+    else renderEmpty();
+  });
+
+  // 换帖 / 清空 → 回到空态，避免残留上一篇
+  wrap("resetDebateSlot", function () { renderEmpty(); });
+
+  // 首屏：还没有任何数据时先给空态
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", renderEmpty);
+  } else {
+    renderEmpty();
+  }
+
+  // ===== 综合回答：帖主真正的产出（整合各方 + 剔除谬误 + 看条件） =====
+  function anchor(href, label, cls) {
+    var a = el("a", cls || "");
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noreferrer noopener";
+    a.appendChild(text(a, label));
+    return a;
+  }
+
+  function block(title) {
+    var box = el("div", "owner-block");
+    box.appendChild(text(el("h3", "owner-block-title"), title));
+    return box;
+  }
+
+  function item(textValue, tail) {
+    var row = el("p", "owner-item");
+    row.appendChild(text(el("span"), textValue));
+    if (tail) row.appendChild(tail);
+    return row;
+  }
+
+  function renderAnswer(answer) {
+    var box = slot();
+    if (!box || !answer) return;
+    box.classList.add("is-filled");
+    box.replaceChildren();
+
+    var root = el("div", "owner-root owner-answer");
+    var stats = answer.stats || {};
+    root.appendChild(text(el("h3", "owner-answer-title"),
+      "帖主总结 · " + (stats.personas || (answer.kept || []).length) + " 位答主 · " + (answer.rounds || stats.rounds || 0) + " 轮"));
+
+    if (answer.lead) root.appendChild(text(el("p", "owner-lead"), answer.lead));
+
+    // 各方原话（每条都能跳回原帖）
+    if ((answer.kept || []).length) {
+      var keptBox = block("各方原话");
+      answer.kept.forEach(function (row) {
+        var line = el("p", "owner-item");
+        line.appendChild(text(el("b", "owner-item-name"), row.name + " "));
+        line.appendChild(text(el("span"), row.claim));
+        var url = "";
+        try { url = typeof safeHttpUrl === "function" ? safeHttpUrl(row.sourceUrl) : ""; } catch (e) { url = ""; }
+        if (url) line.appendChild(anchor(url, " ↗", "owner-link"));
+        keptBox.appendChild(line);
+      });
+      root.appendChild(keptBox);
+    }
+
+    // 剔除（讨论中被判为站不住的）
+    if ((answer.dropped || []).length) {
+      var dropBox = block("剔除 · 被判为逻辑谬误");
+      answer.dropped.forEach(function (row) {
+        var line = el("p", "owner-item owner-item-drop");
+        line.appendChild(text(el("b", "owner-item-name"), row.name + " "));
+        line.appendChild(text(el("span", "owner-strike"), row.claim));
+        line.appendChild(text(el("i", "owner-why"), " " + row.fallacy));
+        dropBox.appendChild(line);
+      });
+      root.appendChild(dropBox);
+    }
+
+    // 共同承认
+    if ((answer.consensus || []).length) {
+      var commonBox = block("共同承认");
+      answer.consensus.forEach(function (row) {
+        commonBox.appendChild(item(row.text));
+      });
+      root.appendChild(commonBox);
+    }
+
+    // 关注点不同
+    if ((answer.differences || []).length) {
+      var diffBox = block("关注点不同");
+      answer.differences.forEach(function (row) {
+        diffBox.appendChild(item(row.a.name + "：" + row.a.focus));
+        diffBox.appendChild(item(row.b.name + "：" + row.b.focus));
+      });
+      root.appendChild(diffBox);
+    }
+
+    // 看条件
+    if ((answer.conditions || []).length) {
+      var condBox = block("看条件");
+      answer.conditions.forEach(function (row) {
+        var line = el("p", "owner-item");
+        line.appendChild(text(el("b", "owner-item-name"), "当 " + row.when + " "));
+        line.appendChild(text(el("span"), row.then || "（原话没给结论）"));
+        condBox.appendChild(line);
+      });
+      root.appendChild(condBox);
+    }
+
+    root.appendChild(text(el("p", "owner-meta"),
+      "共留下 " + (stats.kept || 0) + " 条可核对主张，剔除 " + (stats.dropped || 0) + " 条；以上都来自原帖原话，谁对谁错仍需你自己判断。"));
+
+    box.appendChild(root);
+    box.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  // 弹层底部挂一个「生成帖主总结」按钮（附加，不改队友的按钮）
+  function ensureAnswerButton() {
+    var modal = document.getElementById("debate-modal");
+    if (!modal) return;
+    var ctl = modal.querySelector(".dm-ctl");
+    if (!ctl || ctl.querySelector(".owner-answer-btn")) return;
+    var btn = text(el("button", "owner-answer-btn"), "生成帖主总结");
+    btn.type = "button";
+    btn.addEventListener("click", function () {
+      var debate = null;
+      try { debate = debateCtl && debateCtl.debate; } catch (e) { debate = null; }
+      if (!debate) {
+        btn.textContent = "还没有辩驳数据";
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "整理中";
+      var req = (typeof gatewayPost === "function")
+        ? gatewayPost("/api/debate/owner", { debate: debate })
+        : Promise.resolve({ ok: false });
+      Promise.resolve(req).then(function (res) {
+        btn.disabled = false;
+        btn.textContent = "生成帖主总结";
+        if (!res || !res.ok) {
+          btn.textContent = (res && res.code === "client_timeout") ? "超时，重试" : "生成失败";
+          return;
+        }
+        renderAnswer(res.data);
+        try { if (typeof closeDebateModal === "function") closeDebateModal(); } catch (e) {}
+      });
+    });
+    ctl.appendChild(btn);
+  }
+
+  wrap("openDebateModal", function () { ensureAnswerButton(); });
+  wrap("renderDebatePersonas", function () { ensureAnswerButton(); });
+  // ===== 作者人格卡 + 可对话角色（按新规格：全文 + 同作者其他回答摘要）=====
+  var authorSeq = 0;
+  var currentAuthor = null;
+
+  function listPosts() {
+    try { return Array.isArray(state.posts) ? state.posts : []; } catch (e) { return []; }
+  }
+
+  function postPayload(post) {
+    if (!post) return null;
+    var contentId = String(post.contentId || "").trim();
+    if (!contentId) return null;
+    return {
+      contentId: contentId,
+      title: post.title || "",
+      summary: post.summary || "",
+      url: post.url || "",
+      authorName: post.authorName || "",
+      authorAvatar: post.authorAvatar || "",
+      voteUpCount: Number(post.voteUpCount) || 0,
+      commentCount: Number(post.commentCount) || 0,
+    };
+  }
+
+  function siblingsOf(post) {
+    var name = String((post && post.authorName) || "").trim();
+    if (!name) return [];
+    var id = String((post && post.contentId) || "");
+    return listPosts().filter(function (item) {
+      return item && String(item.authorName || "").trim() === name && String(item.contentId) !== id;
+    });
+  }
+
+  function section(title, cls) {
+    var box = el("div", cls || "owner-block");
+    box.appendChild(text(el("h3", "owner-block-title"), title));
+    return box;
+  }
+
+  function renderAuthor(persona) {
+    var box = slot();
+    if (!box || !persona) return;
+    currentAuthor = persona;
+    box.classList.add("is-filled");
+    box.replaceChildren();
+
+    var root = el("div", "owner-root");
+    var head = el("div", "owner-head");
+    head.appendChild(chip());
+    var who = el("div", "owner-who");
+    who.appendChild(text(el("strong", "owner-name"), persona.identity.name));
+    who.appendChild(text(el("span", "owner-sub"),
+      "本次检索到 " + persona.identity.answerCount + " 篇 · 正文 " + persona.knowledge.textLength + " 字"));
+    head.appendChild(who);
+    head.appendChild(text(el("span", "owner-hex"), "#9C31FF"));
+    root.appendChild(head);
+
+    if (persona.knowledge.quotes.length) {
+      var quoteBox = section("帖主原话");
+      persona.knowledge.quotes.forEach(function (row) { quoteBox.appendChild(item(row.text)); });
+      root.appendChild(quoteBox);
+    }
+
+    if (persona.knowledge.others.length) {
+      var otherBox = section("同一作者的其他回答");
+      persona.knowledge.others.forEach(function (row) { otherBox.appendChild(item(row.title + "：" + row.line)); });
+      root.appendChild(otherBox);
+    } else {
+      root.appendChild(text(el("p", "owner-meta"), "本次检索未出现该作者其他回答，人格卡只基于这一篇正文。"));
+    }
+
+    if (persona.stance.stable.length) {
+      var stableBox = section("反复出现的态度");
+      persona.stance.stable.forEach(function (phrase) { stableBox.appendChild(item("「" + phrase + "」")); });
+      root.appendChild(stableBox);
+    }
+
+    var actions = el("div", "owner-actions");
+    var url = "";
+    try { url = typeof safeHttpUrl === "function" ? safeHttpUrl(persona.source.url) : ""; } catch (e) { url = ""; }
+    if (url) {
+      var open = el("a", "owner-btn is-ghost");
+      open.href = url; open.target = "_blank"; open.rel = "noreferrer noopener";
+      open.appendChild(text(open, "打开原帖"));
+      actions.appendChild(open);
+    }
+    root.appendChild(actions);
+
+    root.appendChild(text(el("h3", "owner-answer-title"), "和这个答主对话"));
+    var chat = el("div", "owner-chat");
+    var log = el("div", "owner-chat-log");
+    var input = el("input", "owner-chat-input");
+    input.type = "text";
+    input.placeholder = "问它一个问题，或质疑它的观点";
+    var send = text(el("button", "owner-btn"), "发送");
+    send.type = "button";
+    var row = el("div", "owner-chat-row");
+    row.append(input, send);
+    chat.append(log, row);
+    root.appendChild(chat);
+
+    var history = [];
+    function pushBubble(role, content, warn) {
+      var bubble = el("p", "owner-bubble " + (role === "user" ? "is-user" : "is-author"));
+      bubble.appendChild(text(bubble, content));
+      if (warn) {
+        var tip = text(el("i", "owner-bubble-warn"), "（这句引文在原文里找不到，谨慎看）");
+        bubble.appendChild(tip);
+      }
+      log.appendChild(bubble);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function ask() {
+      var question = String(input.value || "").trim();
+      if (!question) return;
+      if (!currentAuthor) return;
+      input.value = "";
+      pushBubble("user", question);
+      history.push({ role: "user", text: question });
+      send.disabled = true;
+      send.textContent = "…";
+      var req = (typeof gatewayPost === "function")
+        ? gatewayPost("/api/debate/author/chat", { persona: currentAuthor, question: question, history: history.slice(-6) })
+        : Promise.resolve({ ok: false });
+      Promise.resolve(req).then(function (res) {
+        send.disabled = false;
+        send.textContent = "发送";
+        if (!res || !res.ok) {
+          pushBubble("author", res && res.code === "client_timeout" ? "（超时，再问一次）" : "（这个角色暂时答不上话）", false);
+          return;
+        }
+        var data = res.data || {};
+        pushBubble("author", data.reply || "", data.grounded === false);
+        history.push({ role: "author", text: data.reply || "" });
+      });
+    }
+
+    send.addEventListener("click", ask);
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") { event.preventDefault(); ask(); }
+    });
+
+    box.appendChild(root);
+  }
+
+  function loadAuthor(post) {
+    var payload = postPayload(post);
+    if (!payload) { renderEmpty(); return; }
+    var seq = ++authorSeq;
+    var req = (typeof gatewayPost === "function")
+      ? gatewayPost("/api/debate/author", { post: payload, siblings: siblingsOf(payload) })
+      : Promise.resolve({ ok: false });
+    Promise.resolve(req).then(function (res) {
+      if (seq !== authorSeq) return; // 换帖了，丢弃
+      if (!res || !res.ok || !res.data) { renderEmpty(); return; }
+      renderAuthor(res.data);
+    });
+  }
+
+  // 点进某一篇 → 直接生成作者人格卡（0 次模型调用，~2ms）
+  wrap("openWorkbench", function (post) { loadAuthor(post); });
+  window.OwnerCard = { render: render, renderEmpty: renderEmpty, renderAnswer: renderAnswer, renderAuthor: renderAuthor, loadAuthor: loadAuthor };
+})();
