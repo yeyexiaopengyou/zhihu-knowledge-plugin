@@ -69,26 +69,30 @@ export function createPostReviewer(client) {
     ].join('\n');
     const { output } = await client.generate(prompt, { reviewOnly: true });
     const invalid = () => { throw new Error('invalid_post_review'); };
-    if (Array.isArray(output?.rows)) {
+    const compact = Array.isArray(output?.rows);
+    if (compact) {
       const kinds = { D: 'direct', C: 'comparison', B: 'background', X: 'background' };
       output.focusedQuestion = plan.focusedQuestion;
       output.includedFactorIds = factors.map(f => f.id);
-      output.items = output.rows.map(row => {
-        if (!Array.isArray(row) || row.length !== 4) invalid();
+      const seen = new Set();
+      output.items = output.rows.flatMap(row => {
+        if (!Array.isArray(row) || row.length !== 4) return [];
         const [index, kind, brief, pairs] = row;
-        if (!Number.isInteger(index) || !items[index] || !Object.hasOwn(kinds, kind) || !Array.isArray(pairs)) invalid();
-        const matches = pairs.map(pair => {
-          if (!Array.isArray(pair) || pair.length !== 2) invalid();
-          return { factorId: pair[0], evidenceQuote: pair[1] };
+        if (!Number.isInteger(index) || !items[index] || seen.has(index) || !Object.hasOwn(kinds, kind) ||
+          typeof brief !== 'string' || !brief.trim() || brief.length > 120 || !Array.isArray(pairs)) return [];
+        seen.add(index);
+        const matches = pairs.flatMap(pair => {
+          if (!Array.isArray(pair) || pair.length !== 2) return [];
+          return [{ factorId: pair[0], evidenceQuote: pair[1] }];
         });
-        return { contentId: items[index].post.contentId, fit: kinds[kind], offTopic: kind === 'X', brief, matches };
+        return [{ contentId: items[index].post.contentId, fit: kinds[kind], offTopic: kind === 'X', brief, matches: matches.slice(0, factors.length) }];
       });
     }
     if (!output || typeof output.focusedQuestion !== 'string' || !output.focusedQuestion.trim() ||
       (!Array.isArray(output.rows) && (output.focusedQuestion.length > 260 || (output.focusedQuestion.match(/[？?]/gu) || []).length > 1)) ||
       !Array.isArray(output.includedFactorIds) || output.includedFactorIds.length !== factors.length || new Set(output.includedFactorIds).size !== factors.length ||
       !factors.every(f => output.includedFactorIds.includes(f.id)) ||
-      !Array.isArray(output.items) || output.items.length !== items.length ||
+      !Array.isArray(output.items) || (compact ? !output.items.length : output.items.length !== items.length) ||
       (!Array.isArray(output.rows) && presuppositionIssues([{ id: 'focused', text: output.focusedQuestion }], context.perspective || { hasConcretePersonalPlan: false }).length)) invalid();
     const seen = new Set();
     const reviewed = output.items.map(row => {
@@ -100,7 +104,10 @@ export function createPostReviewer(client) {
       const matchedFactors = row.matches.flatMap(match => {
         const factor = plan.factors.find(f => f.id === match?.factorId);
         const quote = typeof match?.evidenceQuote === 'string' ? clean(match.evidenceQuote) : '';
-        if (!factor || matchedIds.has(factor.id)) invalid();
+        if (!factor || matchedIds.has(factor.id)) {
+          if (compact) return [];
+          invalid();
+        }
         // A paraphrased or invented quote cannot support a match. Keep other
         // independently valid matches, and leave this condition unconfirmed.
         if (quote.length < 6 || quote.length > 100 || ![source.title, source.excerpt].some(s => s.includes(quote))) return [];
@@ -114,7 +121,9 @@ export function createPostReviewer(client) {
         unmatchedFactors: plan.factors.filter(f => !matchedIds.has(f.id)).map(f => ({ factorId: f.id, value: f.value })),
         relevance: ({ direct: 3000, comparison: 2000, background: 1000 })[fit] + matchedFactors.length * 100 + item.matchedQueries.filter(q => q !== plan.base).length,
       };
-    }).filter(item => !item.offTopic).sort((a, b) => b.relevance - a.relevance);
+    }).filter(item => !item.offTopic);
+    if (compact) reviewed.push(...items.filter(item => !seen.has(item.post.contentId)));
+    reviewed.sort((a, b) => b.relevance - a.relevance);
     return { focusedQuestion: output.focusedQuestion.trim(), items: reviewed };
   } };
 }

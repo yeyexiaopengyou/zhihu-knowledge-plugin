@@ -106,3 +106,31 @@ test('HTTP 闭环、Cookie、跨源阻止、请求校验与静态文件边界', 
   assert.equal((await fetch(`${base}/.local/store.json`)).status, 404);
   assert.equal((await fetch(`${base}/questionnaire/`)).status, 200); assert.equal((await fetch(`${base}/questionnaire/app.js`)).status, 200);
 });
+
+test('知探扩展可在页面内作答，外站不可调用，会话未作答时不查帖', async t => {
+  const { s } = await setup();
+  const server = createContextServer(s, { search() { throw Error('must not search before answering'); } }, testFinalClient());
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}/api/v1/topic-context/`;
+  const headers = { Origin: 'chrome-extension://' + 'a'.repeat(32), 'X-Zhitan-Client': 'questionnaire', 'Content-Type': 'application/json' };
+  const outside = await fetch(base + 'session', {
+    method: 'POST', headers: { ...headers, Origin: 'https://example.com' }, body: '{}',
+  });
+  assert.equal(outside.status, 403);
+  const session = await fetch(base + 'session', { method: 'POST', headers, body: '{}' });
+  assert.equal(session.status, 201);
+  assert.equal(session.headers.get('access-control-allow-origin'), headers.Origin);
+  headers.Authorization = 'Bearer ' + (await session.json()).token;
+  const resolved = await fetch(base + 'model/resolve', {
+    method: 'POST', headers, body: JSON.stringify({ query: '最新电影票房' }),
+  });
+  assert.equal(resolved.status, 200);
+  const result = await resolved.json();
+  assert.equal(result.applicable, true);
+  const posts = await fetch(base + 'posts', {
+    method: 'POST', headers, body: JSON.stringify({ topicKey: result.topic.key, expectedRevision: result.context.revision }),
+  });
+  assert.equal(posts.status, 409);
+  assert.equal((await posts.json()).error.code, 'questionnaire_required');
+});

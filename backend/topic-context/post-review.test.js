@@ -34,6 +34,13 @@ test('精简匹配结果用帖子编号关联原文，按原文核对引文', as
   assert.equal(result.focusedQuestion, plan.focusedQuestion);
   assert.equal(result.items[0].matchedFactors[0].factorId, 'route');
 });
+test('部分帖子模型输出损坏时仍保留有效的证据及其余候选帖', async () => {
+  const reviewer = createPostReviewer({ async generate() { return { output: {
+    rows: [[0, 'D', '报告成熟步道的路标', [['route', '成熟步道有清晰路标']]], [1, 'invalid', '', []]],
+  } }; } });
+  const result = await reviewer.review(context, plan, items.map(post => decoratePost(post, plan)));
+  assert.deepEqual(result.items.map(item => item.matchMethod), ['model', 'lexical']);
+});
 const response = () => ({
   focusedQuestion: '成熟步道、商业俱乐部组织的徒步活动，安全性应如何评估？', includedFactorIds: ['route', 'team'],
   items: [

@@ -4,7 +4,8 @@ const HUD_LEVEL_CAP = 30;
 const VIEW_MS = 420;
 const ARCADE_READ_MS = 520;
 const ARCADE_READ_RECENT_MS = 8000;
-const GATEWAY_ORIGIN = "http://127.0.0.1:3000";
+const GATEWAY_ORIGIN = location.pathname.startsWith("/app/") &&
+  ["127.0.0.1", "localhost"].includes(location.hostname) ? location.origin : "http://127.0.0.1:3000";
 const GATEWAY_TIMEOUT_MS = 8000;
 const WEB_SEARCH_LIMIT = 20;
 const SAMPLE_NOTE = "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。";
@@ -856,12 +857,12 @@ const CLICK_LINES = {
 };
 const BUBBLE_TEXT = {
   entry: "要用知探筛选这批结果吗？",
+  questionnaire: "填完问卷，就能看筛选结果。",
   results: "要不要换一条看看？",
   workbench: "左边是原帖，右边是工作台。",
   account: "去左边切换显示模式。",
 };
 const PET_WORKBENCH_SLOTS = {
-  portrait: "portrait-slot",
   author: "author-slot",
   debate: "debate-slot",
   fav: "fav-slot",
@@ -885,10 +886,8 @@ const state = {
   topicKind: "",
   filterPlan: null,
   dataMode: "sample",
-  loadedQuery: "",
   rankKeywords: [],
   keywordSourceQuery: "",
-  searching: false,
   activePostId: "",
   selectedTags: new Set(),
   sort: "mixed",
@@ -940,8 +939,8 @@ const pet = {
 let viewTimer = 0;
 let flashTimer = 0;
 let slotFlashTimer = 0;
-let searchSeq = 0;
-let searchJob = Promise.resolve();
+let questionnaireSession = sessionStorage.getItem("zhitan-questionnaire-session") || "";
+let questionnaireFlow = null;
 let workbenchSeq = 0;
 let arcadeReadTimer = 0;
 let arcadeReadPending = false;
@@ -1390,23 +1389,9 @@ function setHighlighted(el, text, keywords) {
   el.innerHTML = escaped.replace(new RegExp(`(${pattern})`, "gi"), '<mark class="kw">$1</mark>');
 }
 
-function setEntrySearching(on) {
-  state.searching = !!on;
-  const follow = $("entry-follow");
-  const hits = $("entry-hits");
-  const submit = $("search-submit");
-  if (on && follow) setText(follow, "搜索中…");
-  if (hits) hits.classList.toggle("is-searching", !!on);
-  if (submit) submit.disabled = !!on;
-}
-
 function renderEntryFollow() {
   const el = $("entry-follow");
   if (!el) return;
-  if (state.searching) {
-    setText(el, "搜索中…");
-    return;
-  }
   const n = (state.posts || []).length;
   if (state.dataMode === "official") setText(el, `${n} 个结果 · 经本地中转站检索`);
   else setText(el, `${n} 个示意回答 · 未请求到官方结果`);
@@ -1722,71 +1707,6 @@ function selectedContrastDim(dims) {
   return pick;
 }
 
-function applySearchPayload(query, json, queryChanged) {
-  const posts = (Array.isArray(json && json.posts) ? json.posts : [])
-    .map(normalizeGatewayPost)
-    .filter(Boolean)
-    .map(decoratePostTags);
-  const official = json && json.meta && json.meta.mode === "official" && posts.every((post) => !post.isSample);
-  if (!official && !posts.length) {
-    applyLocalFallback(query, queryChanged);
-    return;
-  }
-  state.query = query;
-  state.loadedQuery = query;
-  syncRankKeywords(query);
-  state.posts = posts;
-  if (queryChanged) {
-    state.selectedTags.clear();
-    state.preferLived = false;
-    state.contrastDim = "";
-  }
-  if (official) {
-    state.dataMode = "official";
-    state.note = "";
-    state.topicId = "";
-    state.topicKind = topicKindFromQuery(query);
-    state.filterPlan = null;
-    state.contrasts = [];
-    return;
-  }
-  const topic = matchTopicByQuery(query);
-  state.dataMode = "sample";
-  state.note = (topic && topic.note) || SAMPLE_NOTE;
-  state.topicId = topic ? topic.id : "";
-  state.topicKind = (topic && topic.kind) || topicKindFromQuery(query);
-  state.filterPlan = topic ? topic.filterPlan || null : null;
-  state.contrasts = (topic && Array.isArray(topic.contrasts)) ? topic.contrasts : [];
-}
-
-function applyLocalFallback(query, queryChanged) {
-  const topic = matchTopicByQuery(query) || (state.topics || [])[0] || null;
-  state.dataMode = "sample";
-  state.query = query;
-  state.loadedQuery = query;
-  syncRankKeywords(query);
-  if (queryChanged) {
-    state.selectedTags.clear();
-    state.preferLived = false;
-    state.contrastDim = "";
-  }
-  if (!topic) {
-    state.note = SAMPLE_NOTE;
-    state.topicId = "";
-    state.topicKind = topicKindFromQuery(query);
-    state.filterPlan = null;
-    state.posts = [];
-    state.contrasts = [];
-    return;
-  }
-  state.topicId = topic.id;
-  state.topicKind = topic.kind || topicKindFromQuery(query);
-  state.note = topic.note || SAMPLE_NOTE;
-  state.filterPlan = topic.filterPlan || null;
-  state.posts = Array.isArray(topic.posts) ? topic.posts.map(decoratePostTags) : [];
-  state.contrasts = Array.isArray(topic.contrasts) ? topic.contrasts : [];
-}
-
 function commitCurrentQuestion(raw) {
   const typed = String(raw == null ? "" : raw).trim();
   const current = String(state.query || "").trim();
@@ -2040,35 +1960,169 @@ function renderWebFacts() {
   renderWebFactList($("workbench-facts-list"), items);
 }
 
-async function runSearch(raw, opts) {
-  const job = (async () => {
-    const { next, queryChanged } = commitCurrentQuestion(raw);
-    if (!next) return;
-    const seq = ++searchSeq;
-    const onEntry = state.view === "entry";
-    if (onEntry) setEntrySearching(true);
-    try {
-      const postsReq = gatewayGet(`/api/posts/search?q=${encodeURIComponent(next)}&limit=10`);
-      const webReq = fetchWebSearch(next);
-      const postsOutcome = await postsReq.then((json) => ({ ok: true, json })).catch(() => ({ ok: false, json: null }));
-      const webPayload = await webReq;
-      if (seq !== searchSeq) return;
-      if (postsOutcome.ok) applySearchPayload(next, postsOutcome.json, queryChanged);
-      else applyLocalFallback(next, queryChanged);
-      applyWebSearchPayload(webPayload);
-    } catch (err) {
-      if (seq !== searchSeq) return;
-      applyLocalFallback(next, queryChanged);
-      applyWebSearchPayload(emptyWebSearchPayload(next, "degraded", "official_unavailable"));
+async function questionnaireRequest(path, method, data, flow) {
+  if (location.protocol === "file:") throw new Error("请通过知探扩展打开，或在浏览器访问本机 3000 端口的 /app/。");
+  let response;
+  try {
+    response = await fetch(`${GATEWAY_ORIGIN}/api/v1/topic-context/${path}`, {
+      method,
+      signal: AbortSignal.any([flow.controller.signal, AbortSignal.timeout(path === "posts" ? 180000 : 130000)]),
+      headers: {
+        "X-Zhitan-Client": "questionnaire",
+        ...(questionnaireSession && { Authorization: `Bearer ${questionnaireSession}` }),
+        ...(data !== undefined && { "Content-Type": "application/json" }),
+      },
+      body: data === undefined ? undefined : JSON.stringify(data),
+    });
+  } catch {
+    throw new Error("未能连接本机问卷服务。请确认后端已启动，再重试。");
+  }
+  const result = await response.json().catch(() => null);
+  if (!result) throw new Error("问卷接口返回异常，请确认已启动新版知探后端。");
+  if (!response.ok) throw new Error(result.error?.message || "问卷服务暂不可用。");
+  return result;
+}
+
+function questionnaireError(flow, message, retry) {
+  if (questionnaireFlow !== flow) return;
+  setText($("questionnaire-status"), message);
+  const button = $("questionnaire-retry");
+  button.hidden = false;
+  button.onclick = retry;
+}
+
+function renderQuestionnaire(flow) {
+  const { questionnaire, context } = flow.result;
+  const fields = questionnaire.questions.map((question) => {
+    const field = makeEl("fieldset");
+    const legend = makeEl("legend");
+    setText(legend, question.text);
+    field.append(legend);
+    for (const option of question.options) {
+      const label = makeEl("label", "search-questionnaire-option");
+      const input = makeEl("input");
+      input.type = "radio";
+      input.name = question.id;
+      input.value = option.id;
+      input.required = true;
+      input.checked = context.answers.some(answer => answer.questionId === question.id && answer.optionId === option.id);
+      label.append(input, document.createTextNode(option.label));
+      field.append(label);
     }
-    if (seq !== searchSeq) return;
-    if (onEntry) setEntrySearching(false);
+    return field;
+  });
+  $("questionnaire-questions").replaceChildren(...fields);
+  $("questionnaire-form").hidden = false;
+  setText($("questionnaire-status"), context.status === "answered"
+    ? "已带入之前的选项。确认或修改后提交。"
+    : "选择希望筛选的条件。不确定的题目可以选「不确定 / 暂不提供」。");
+}
+
+async function startQuestionnaire(raw, launch) {
+  const query = String(raw || "").trim().slice(0, 300);
+  if (!query) return;
+  if (questionnaireFlow?.query === query && !questionnaireFlow.complete && !questionnaireFlow.failed) {
+    showView("questionnaire");
+    return;
+  }
+  questionnaireFlow?.controller.abort();
+  const flow = { query, launch, controller: new AbortController() };
+  questionnaireFlow = flow;
+  workbenchSeq++;
+  resetDebateSlot();
+  state.posts = [];
+  state.activePostId = "";
+  state.selectedTags.clear();
+  state.contrastDim = "";
+  state.filterPlan = null;
+  applyWebSearchPayload(emptyWebSearchPayload(query, "degraded", ""));
+  commitCurrentQuestion(query);
+  const input = $("search-input");
+  if (input) input.value = query;
+  $("questionnaire-form").hidden = true;
+  $("questionnaire-submit").disabled = false;
+  $("questionnaire-retry").hidden = true;
+  setText($("questionnaire-query"), query);
+  setText($("questionnaire-status"), "正在根据知乎搜索问题生成问卷…");
+  showView("questionnaire");
+  try {
+    const session = await questionnaireRequest("session", "POST", {}, flow);
+    if (questionnaireFlow !== flow) return;
+    if (!session.token) throw new Error("当前后端还未支持知探页内问卷，请更新并重启后端。");
+    questionnaireSession = session.token;
+    sessionStorage.setItem("zhitan-questionnaire-session", questionnaireSession);
+    const result = await questionnaireRequest("model/resolve", "POST", { query }, flow);
+    if (questionnaireFlow !== flow) return;
+    if (!result.applicable || !result.questionnaire?.questions?.length) {
+      throw new Error(result.explanation || "这次未能生成问卷，请重试或换个搜索词。");
+    }
+    flow.result = result;
+    renderQuestionnaire(flow);
+  } catch (error) {
+    flow.failed = true;
+    questionnaireError(flow, error.message, () => void startQuestionnaire(query, launch));
+  }
+}
+
+async function showQuestionnaireResults(flow) {
+  const { query, saved, result } = flow;
+  $("questionnaire-form").hidden = true;
+  $("questionnaire-retry").hidden = true;
+  setText($("questionnaire-status"), "正在根据问卷答案筛选知乎帖子…");
+  try {
+    const matched = await questionnaireRequest("posts", "POST", { topicKey: result.topic.key, expectedRevision: saved.revision }, flow);
+    if (questionnaireFlow !== flow) return;
+    if (matched.meta.status === "unavailable") throw new Error("知乎帖子检索暂时不可用，已保存答案，可以重试筛选。");
+    state.posts = matched.items.flatMap(item => {
+      const post = normalizeGatewayPost(item.post);
+      return post && !post.isSample ? [{ ...decoratePostTags(post), matching: item }] : [];
+    });
+    state.dataMode = "official";
+    state.topicId = "";
+    state.topicKind = topicKindFromQuery(query);
+    state.note = "";
+    state.contrasts = [];
+    const scenario = $("results-scenario");
+    setText(scenario, matched.plan.focusedQuestion);
+    scenario.hidden = !matched.plan.factors?.length;
+    applyWebSearchPayload(emptyWebSearchPayload(query, "degraded", ""));
+    flow.complete = true;
     renderEntry();
     renderResults();
-    if (!opts || opts.enterResults !== false) showView("results");
-  })();
-  searchJob = job.catch(() => {});
-  return job;
+    showView("results");
+    const original = flow.launch?.view === "workbench" && (findPostBySource(flow.launch.url) || makeEntryPost(flow.launch));
+    if (original) openWorkbench(original);
+    // Supplemental web facts should never hold up the questionnaire or the matched posts.
+    void fetchWebSearch(query).then(payload => {
+      if (questionnaireFlow !== flow) return;
+      applyWebSearchPayload(payload);
+      renderWebFacts();
+    });
+  } catch (error) {
+    questionnaireError(flow, error.message, () => void showQuestionnaireResults(flow));
+  }
+}
+
+async function submitQuestionnaire(event) {
+  event.preventDefault();
+  const flow = questionnaireFlow;
+  if (!flow?.result || $("questionnaire-submit").disabled) return;
+  $("questionnaire-submit").disabled = true;
+  const { topic, questionnaire, context } = flow.result;
+  const answers = Object.fromEntries(new FormData(event.currentTarget));
+  setText($("questionnaire-status"), "正在保存问卷…");
+  try {
+    flow.saved = await questionnaireRequest("answers", "PUT", {
+      topicKey: topic.key, questionnaireVersion: questionnaire.version,
+      expectedRevision: context.revision, status: "answered", answers,
+    }, flow);
+    if (questionnaireFlow === flow) await showQuestionnaireResults(flow);
+  } catch (error) {
+    questionnaireError(flow, error.message, () => void startQuestionnaire(flow.query, flow.launch));
+    flow.failed = true;
+  } finally {
+    if (questionnaireFlow === flow) $("questionnaire-submit").disabled = false;
+  }
 }
 
 function formatCount(n) {
@@ -2167,6 +2221,8 @@ function syncArcadeDecor() {
 
 function setSurface(view) {
   const surface = view === "entry" ? "zhihu" : "app";
+  const tools = document.querySelector(".pet-mood-tools");
+  if (tools) tools.hidden = !questionnaireFlow?.complete;
   document.documentElement.dataset.surface = surface;
   document.body.dataset.view = view;
   if (surface === "zhihu") {
@@ -2463,6 +2519,10 @@ function grantArcadeTool(slot) {
 }
 
 function showView(name) {
+  if ((name === "results" || name === "workbench") && !questionnaireFlow?.complete) {
+    if (state.view !== "questionnaire") void startQuestionnaire(state.query);
+    return;
+  }
   if (name === state.view) {
     setSurface(name);
     return;
@@ -2504,29 +2564,10 @@ function showView(name) {
   });
 }
 
-async function enterZhiTan() {
-  if (state.view !== "entry") {
-    showView("results");
-    return;
-  }
+function enterZhiTan() {
   const input = $("search-input");
   const typed = String(input ? input.value : "").trim();
-  const next = typed || String(state.query || "").trim();
-  if (!next) return;
-  const loaded = String(state.loadedQuery || "").trim();
-  if (next === loaded && (state.posts || []).length && !state.searching) {
-    renderResults();
-    showView("results");
-    return;
-  }
-  if (state.searching && next === String(state.query || "").trim()) {
-    await searchJob;
-    renderResults();
-    showView("results");
-    return;
-  }
-  await runSearch(next, { enterResults: false });
-  showView("results");
+  void startQuestionnaire(typed || state.query);
 }
 
 function extensionRuntime() {
@@ -2678,7 +2719,6 @@ function applyTopic(id, opts) {
   state.note = topic.note || state.note;
   state.filterPlan = topic.filterPlan || null;
   state.dataMode = "sample";
-  state.loadedQuery = state.query;
   state.posts = Array.isArray(topic.posts) ? topic.posts.map(decoratePostTags) : [];
   state.contrasts = Array.isArray(topic.contrasts) ? topic.contrasts : [];
   state.contrastDim = "";
@@ -2729,7 +2769,8 @@ function visiblePosts() {
   } else if (state.sort === "votes") {
     list.sort((a, b) => compareKeywordRank(a, b) || (b.voteUpCount || 0) - (a.voteUpCount || 0));
   } else {
-    list.sort((a, b) => compareKeywordRank(a, b) || mixedScore(b) - mixedScore(a));
+    list.sort((a, b) => (b.matching?.rating || 0) - (a.matching?.rating || 0)
+      || compareKeywordRank(a, b) || mixedScore(b) - mixedScore(a));
   }
   return list;
 }
@@ -2745,11 +2786,10 @@ function toggleTag(tag) {
 function renderEntry() {
   $("entry-query").textContent = state.query;
   const input = $("search-input");
-  if (input && !state.searching) input.value = state.query;
+  if (input) input.value = state.query;
   renderEntryFollow();
   const hits = $("entry-hits");
   hits.replaceChildren();
-  hits.classList.toggle("is-searching", !!state.searching);
   if (!(state.posts || []).length) {
     const empty = makeEl("p", "zhihu-empty");
     setText(empty, state.dataMode === "official" ? "没有找到相关结果。" : "没有找到示意回答。");
@@ -2896,7 +2936,7 @@ function renderCards() {
   const empty = $("empty-filter");
   empty.classList.toggle("hidden", posts.length > 0);
   if (!state.posts.length) {
-    empty.textContent = state.dataMode === "official" ? "没有找到相关帖子。" : "没有符合当前筛选的示意问答。";
+    empty.textContent = state.dataMode === "official" ? "没有找到相关帖子。" : "暂无可展示的问答。";
   } else {
     empty.textContent = state.dataMode === "official" ? "没有符合当前筛选的问答。" : "没有符合当前筛选的示意问答。";
   }
@@ -2912,6 +2952,33 @@ function renderCards() {
     const summary = makeEl("p", "summary snippet");
     setHighlighted(summary, hi.snippet, hi.keywords);
     article.append(title, summary);
+    if (post.matching?.rating) {
+      const { rating, matchedFactors, matchMethod } = post.matching;
+      const match = makeEl("details", "search-match");
+      const label = makeEl("summary");
+      setText(label, `${"★".repeat(rating)}${"☆".repeat(5 - rating)} · ${rating}/5 匹配度`);
+      match.append(label);
+      match.addEventListener("click", event => event.stopPropagation());
+      if (matchedFactors.length) {
+        const evidence = makeEl("ul");
+        for (const factor of matchedFactors) {
+          const line = makeEl("li");
+          setText(line, `${factor.value} · “${factor.evidenceQuote}”`);
+          evidence.append(line);
+        }
+        match.append(evidence);
+      } else {
+        const note = makeEl("p");
+        setText(note, "标题和摘要未确认已选条件。");
+        match.append(note);
+      }
+      if (matchMethod !== "model") {
+        const note = makeEl("p");
+        setText(note, "评分依据为标题和摘要中的词语线索。");
+        match.append(note);
+      }
+      article.append(match);
+    }
     if (hi.points.length) {
       const listEl = makeEl("ul", "summary-points");
       hi.points.forEach((point) => {
@@ -3079,9 +3146,6 @@ function fillPreservedSummary(el, value) {
 }
 
 function fillWorkbench(post) {
-  const questionnaire = new URL("/questionnaire/", GATEWAY_ORIGIN);
-  questionnaire.hash = new URLSearchParams({ q: String(state.query || post?.title || "").slice(0, 300) }).toString();
-  $("portrait-slot").href = questionnaire.href;
   const card = $("post-card");
   card.replaceChildren();
   if (!post) return;
@@ -3152,7 +3216,6 @@ const debateCtl = {
   autoplay: false,
   autoplayTimer: 0,
   prefetch: null,
-  digestDone: false,
   modalBound: false,
   lastFocus: null,
 };
@@ -3168,7 +3231,6 @@ function resetDebateCtl() {
   debateCtl.finished = false;
   debateCtl.sides = {};
   debateCtl.prefetch = null;
-  debateCtl.digestDone = false;
 }
 
 function debateIsCurrent(seq) {
@@ -3776,49 +3838,6 @@ function showDebateStageHint(text) {
   setText(hint, text);
 }
 
-function renderDebateDigest(digest) {
-  const modal = ensureDebateModal();
-  if (!modal || !digest) return;
-  const panel = modal.querySelector(".dm-panel");
-  let box = modal.querySelector(".debate-digest");
-  if (!box) {
-    box = makeEl("section", "debate-digest");
-    const ctl = modal.querySelector(".dm-ctl");
-    if (ctl) panel.insertBefore(box, ctl);
-    else panel.append(box);
-  }
-  box.replaceChildren();
-  const title = makeEl("h3", "debate-digest-title");
-  setText(title, "收尾记录");
-  box.append(title);
-  const blocks = [
-    ["各方立场", digest.standpoints],
-    ["带走的几点", digest.takeaways],
-    ["落下的印章", digest.stamps],
-  ];
-  blocks.forEach(([label, items]) => {
-    if (!Array.isArray(items) || !items.length) return;
-    const group = makeEl("div", "debate-digest-block");
-    const h = makeEl("h4");
-    setText(h, label);
-    const ul = makeEl("ul");
-    items.forEach((item) => {
-      const li = makeEl("li");
-      if (item && typeof item === "object") {
-        setText(li, item.text || item.takeaway || item.fallacy || item.label || item.name || JSON.stringify(item));
-      } else {
-        setText(li, item);
-      }
-      ul.append(li);
-    });
-    group.append(h, ul);
-    box.append(group);
-  });
-  debateCtl.digestDone = true;
-  syncDebateControls();
-  scrollDebateLatest(box);
-}
-
 function ensureDebateModal() {
   let modal = $("debate-modal");
   if (!modal) {
@@ -3864,13 +3883,23 @@ function ensureDebateModal() {
     const digest = makeEl("button", "dm-digest");
     digest.type = "button";
     digest.hidden = true;
-    setText(digest, "生成可收藏记录");
+    setText(digest, "收藏卡带");
     digest.addEventListener("click", () => {
-      void requestDebateDigest(debateCtl.seq || workbenchSeq);
+      void window.ZhitanTapes?.debate(digest);
     });
+    const tapeAccount = makeEl("button", "dm-tape-account");
+    tapeAccount.type = "button";
+    tapeAccount.hidden = true;
+    setText(tapeAccount, "查看我的卡带");
+    tapeAccount.addEventListener("click", () => {
+      closeDebateModal();
+      showView("account");
+    });
+    const tapeStatus = makeEl("span", "dm-tape-status");
+    tapeStatus.setAttribute("role", "status");
     const hint = makeEl("span", "dm-hint");
     setText(hint, "ESC 关闭");
-    ctl.append(next, auto, digest, hint);
+    ctl.append(next, auto, digest, tapeAccount, tapeStatus, hint);
     panel.append(bar, cards, stage, ctl);
     modal.append(mask, panel);
   }
@@ -3882,7 +3911,7 @@ function ensureDebateModal() {
 }
 
 function onDebateModalKeydown(event) {
-  if (event.key !== "Escape") return;
+  if (event.key !== "Escape" || $("tape-dialog")?.open) return;
   const modal = debateModal();
   if (!modal || modal.hidden) return;
   const connect = $("connect-dialog");
@@ -3979,10 +4008,8 @@ function syncDebateControls() {
     setText(auto, debateCtl.autoplay ? "暂停" : "自动播放");
   }
   if (digest) {
-    const show = finished || (debateCtl.nextIndex || 1) > debateCtl.total;
-    digest.hidden = !show;
-    digest.disabled = !!debateCtl.digestDone || busy;
-    setText(digest, debateCtl.digestDone ? "已生成" : "生成可收藏记录");
+    digest.hidden = !debateCtl.debate?.rounds?.length;
+    digest.disabled = Boolean(digest.dataset.loading);
   }
 }
 
@@ -4058,12 +4085,11 @@ function resetDebateSlot() {
   if (modal) {
     const stage = modal.querySelector(".dm-stage");
     const cards = modal.querySelector(".dm-cards");
-    const digest = modal.querySelector(".debate-digest");
     if (stage) stage.replaceChildren();
     if (cards) cards.replaceChildren();
-    if (digest) digest.remove();
   }
   resetDebateCtl();
+  window.ZhitanTapes?.reset();
   slot.classList.remove("is-filled");
   slot.replaceChildren();
   setText(slot, "AI 辩驳");
@@ -4083,14 +4109,11 @@ function fillDebateSlot(posts, sourcePost, seq) {
   debateCtl.finished = false;
   debateCtl.sides = {};
   debateCtl.prefetch = null;
-  debateCtl.digestDone = false;
   stopDebateAutoplay();
   const modal = debateModal();
   if (modal) {
     const stage = modal.querySelector(".dm-stage");
-    const digest = modal.querySelector(".debate-digest");
     if (stage) stage.replaceChildren();
-    if (digest) digest.remove();
   }
   if (pool.length < 2) {
     buildDebateShell(slot, "至少还需要一篇相关帖，才能组成一场辩驳。");
@@ -4130,6 +4153,7 @@ async function requestDebateStart(seq) {
     posts,
     sourceContentId,
     maxGroups: DEBATE_MAX_GROUPS,
+    scenarioText: questionnaireFlow?.saved?.summary || "",
   });
   if (!debateIsCurrent(seq)) return false;
   if (!res.ok) {
@@ -4162,7 +4186,6 @@ async function requestDebateStart(seq) {
   debateCtl.finished = false;
   debateCtl.sides = {};
   debateCtl.prefetch = null;
-  debateCtl.digestDone = false;
   assignDebateSides(debate);
   if (debate.hint) console.log("[debate hint]", debate.hint);
   renderDebatePersonas(debate);
@@ -4177,21 +4200,6 @@ async function requestDebateRound(seq, index) {
   });
   if (!debateIsCurrent(seq)) return { ok: false, stale: true, res };
   return { ok: !!res.ok, stale: false, res };
-}
-
-async function requestDebateDigest(seq) {
-  setDebateBusy(true, "推理中");
-  try {
-    const res = await gatewayPost("/api/debate/digest", { debate: debateCtl.debate });
-    if (!debateIsCurrent(seq)) return;
-    if (!res.ok) {
-      appendDebateMessage("note", "辩驳已结束，收尾记录这次没取到。");
-      return;
-    }
-    renderDebateDigest(res.data || {});
-  } finally {
-    if (debateIsCurrent(seq)) setDebateBusy(false);
-  }
 }
 
 function appendRoundRetry(index, seq, message, res) {
@@ -4334,6 +4342,11 @@ async function playDebate(seq) {
 async function hydrateWorkbench(post, seq) {
   const id = String(post.contentId || "");
   if (!id) return;
+  const matched = state.posts.filter(item => item.contentId !== id);
+  if (matched.length) {
+    fillDebateSlot(matched, post, seq);
+    return;
+  }
   let sourcePost = post;
   try {
     const json = await gatewayGet(`/api/posts/${encodeURIComponent(id)}`);
@@ -4411,7 +4424,7 @@ function playArcadeRead() {
 }
 
 function openWorkbench(post) {
-  if (!post) return;
+  if (!post || !questionnaireFlow?.complete) return;
   state.activePostId = String(post.contentId || "");
   fillWorkbench(post);
   grantArcadeRead(post);
@@ -4670,11 +4683,10 @@ function flashWorkbenchSlot(el) {
 
 function openWorkbenchSlot(key) {
   const id = PET_WORKBENCH_SLOTS[key];
-  if (!id) return;
+  if (!id || !questionnaireFlow?.complete) return;
   grantArcadeTool(key);
   closePetMood();
   closePetMenu();
-  if (key === "portrait") { $(id).click(); return; }
   const reveal = () => {
     const slot = $(id);
     if (!slot) return;
@@ -4685,7 +4697,9 @@ function openWorkbenchSlot(key) {
     reveal();
     return;
   }
-  showView("workbench");
+  const post = state.posts.find(item => item.contentId === state.activePostId) || state.posts[0];
+  if (!post) return;
+  openWorkbench(post);
   window.setTimeout(reveal, VIEW_MS);
 }
 
@@ -5418,9 +5432,9 @@ function bindChrome() {
   $("search-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const input = $("search-input");
-    const stayOnEntry = state.view === "entry";
-    void runSearch(input ? input.value : state.query, { enterResults: stayOnEntry ? false : true });
+    void startQuestionnaire(input ? input.value : state.query);
   });
+  $("questionnaire-form").addEventListener("submit", submitQuestionnaire);
   $("enter-from-zhihu").addEventListener("click", () => enterZhiTan());
   document.addEventListener("click", (event) => {
     const back = event.target.closest(".js-back-results");
@@ -5464,7 +5478,8 @@ function readLaunchIntent() {
   const url = String(params.get("url") || "").trim();
   const title = String(params.get("title") || "").trim();
   let view = "";
-  if (requested === "workbench" || (url && requested !== "results" && requested !== "account")) view = "workbench";
+  if (requested === "account") view = "account";
+  else if (requested === "workbench" || (url && requested !== "results")) view = "workbench";
   else if (requested === "results" || query) view = "results";
   else if (location.hash === "#results") view = "results";
   else if (location.hash === "#account") view = "account";
@@ -5542,17 +5557,7 @@ async function applyLaunchIntent(launch) {
     showView("account");
     return;
   }
-  if (launch.query) {
-    await runSearch(launch.query, { enterResults: launch.view !== "workbench" });
-  }
-  if (launch.view === "workbench") {
-    const post = findPostBySource(launch.url) || makeEntryPost(launch);
-    if (post) openWorkbench(post);
-    else if (launch.query) showView("results");
-    else showView("entry");
-  } else if (launch.view === "results" && !launch.query) {
-    showView("results");
-  }
+  await startQuestionnaire(launch.query || launch.title || state.query, launch);
 }
 
 async function loadSamples() {
@@ -5579,7 +5584,7 @@ async function init() {
   loadArcadeProgress();
   const launch = readLaunchIntent();
   if (launch.view === "results" || launch.view === "workbench" || launch.view === "account") {
-    prepareLaunchView(launch.view);
+    prepareLaunchView(launch.view === "account" ? "account" : "questionnaire");
   } else {
     setSurface("entry");
     document.querySelectorAll(".view").forEach((el) => {
@@ -5628,12 +5633,20 @@ init();
     return host;
   }
 
+  function showClassicDebate() {
+    if (mounted) mounted.stage.clearTimers();
+    mounted = null;
+    var modal = document.getElementById("debate-modal");
+    if (!modal) return;
+    modal.classList.remove("is-stage");
+    modal.querySelector(".ds-host")?.remove();
+  }
+
   function mount(debate, rounds) {
-    if (!debate || !Array.isArray(debate.personas) || !debate.personas.length) return null;
+    if (!debate || !Array.isArray(debate.personas) || !debate.personas.length || debate.personas.length > 4) return null;
     var host = stageHost();
     if (!host) return null;
     var modal = document.getElementById("debate-modal");
-    if (modal) modal.classList.add("is-stage");
     var key = String(debate.debateId || "") + "|" + debate.personas.length;
     if (!mounted || mounted.key !== key) {
       mounted = {
@@ -5661,6 +5674,7 @@ init();
       // 只在新建舞台时补播已有轮次（关掉再打开不会重复插入）
       (rounds || []).forEach(function (round) { mounted.stage.push(round); });
     }
+    if (modal) modal.classList.add("is-stage");
     return mounted.stage;
   }
 
@@ -5671,7 +5685,9 @@ init();
       try {
         var list = (debate && debate.rounds) || [];
         mount(debate, list);
-      } catch (err) { /* 渲染失败不影响原有弹层 */ }
+      } catch {
+        showClassicDebate();
+      }
       return out;
     };
   }
@@ -5682,7 +5698,9 @@ init();
       var out = origAppend.apply(this, arguments);
       try {
         if (mounted && round) mounted.stage.push(round);
-      } catch (err) { /* 同上：舞台出错不影响原有流程 */ }
+      } catch {
+        showClassicDebate();
+      }
       return out;
     };
   }
@@ -5690,13 +5708,7 @@ init();
   var origReset = window.resetDebateSlot;
   if (typeof origReset === "function") {
     window.resetDebateSlot = function () {
-      mounted = null;
-      var modal = document.getElementById("debate-modal");
-      if (modal) {
-        modal.classList.remove("is-stage");
-        var host = modal.querySelector(".ds-host");
-        if (host) host.replaceChildren();
-      }
+      showClassicDebate();
       return origReset.apply(this, arguments);
     };
   }

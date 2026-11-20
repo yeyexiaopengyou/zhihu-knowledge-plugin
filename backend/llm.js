@@ -26,10 +26,12 @@ function positiveInt(value, fallback) {
 //   ⑤ 进程总量  LLM_MAX_CALLS         默认 300
 //   ⑥ 单次超时  LLM_TIMEOUT_MS        默认 8000，abort 后重试 1 次
 // 注意：⑥ 只管「单次调用」，一轮的总时间是 debate.js 里的 ROUND_BUDGET_MS 负责的。
-export function createLlmFromEnv(env = process.env) {
-  const apiKey = (env.LLM_API_KEY || "").trim();
-  const baseUrl = (env.LLM_BASE_URL || "").trim().replace(/\/+$/u, "");
-  const model = (env.LLM_MODEL || "").trim();
+export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
+  const explicit = [env.LLM_API_KEY, env.LLM_BASE_URL, env.LLM_MODEL].some(value => value?.trim());
+  const official = !explicit && Boolean(zhihuKey);
+  const apiKey = official ? zhihuKey : (env.LLM_API_KEY || "").trim();
+  const baseUrl = official ? "https://developer.zhihu.com/v1" : (env.LLM_BASE_URL || "").trim().replace(/\/+$/u, "");
+  const model = official ? "zhida-fast-1p5" : (env.LLM_MODEL || "").trim();
   if (!apiKey || !baseUrl || !model) return null;
   if ((env.LLM_ENABLED || "true").trim().toLowerCase() === "false") return null; // ① 总闸
   const timeoutMs = positiveInt(env.LLM_TIMEOUT_MS, 8000);
@@ -70,11 +72,15 @@ export function createLlmFromEnv(env = process.env) {
       try {
         const response = await fetch(`${baseUrl}/chat/completions`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+            ...(official && { "X-Request-Timestamp": String(Math.floor(Date.now() / 1000)) }),
+          },
+          ...(official && { redirect: "error" }),
           body: JSON.stringify({
             model,
-            temperature: 0.9, // 分身要"吵"，不要平稳
-            max_tokens: maxTokens, // ② 单次输出上限
+            ...(official ? { stream: false } : { temperature: 0.9, max_tokens: maxTokens }),
             messages: [
               { role: "system", content: safeSystem },
               { role: "user", content: safeUser },
@@ -85,6 +91,7 @@ export function createLlmFromEnv(env = process.env) {
         if (!response.ok) {
           llmStats.lastStatus = `http_${response.status}`;
           await response.body?.cancel();
+          if (official && [401, 403, 429].includes(response.status)) return failClosed();
           continue; // 4xx/5xx 重试一次
         }
         const payload = await response.json();
@@ -112,6 +119,10 @@ function failClosed() {
 
 // 进程级共享实例：对话等按需场景用它，保证限流/总量闸门的状态是连续的
 let sharedLlm = null;
+export function configureZhihuLlm(zhihuKey) {
+  sharedLlm = createLlmFromEnv(process.env, { zhihuKey });
+}
+
 export function getSharedLlm(env = process.env) {
   if (!sharedLlm) sharedLlm = createLlmFromEnv(env);
   return sharedLlm;

@@ -75,19 +75,20 @@ export function createChatModelClient({ config = readModelConfig(), fetchImpl = 
 export class AutomaticQuestionnaireService {
   constructor({ manual, client }) { this.manual = manual; this.client = client; this.running = new Set(); }
   info() { return this.client.info(); }
-  async resolve(token, input) {
+  async resolve(token, input, { forSearch = false } = {}) {
     await this.manual.service.repo.transaction(state => { this.manual.service.session(state, token); return true; });
     if (!this.client.info().configured) throw new DomainError(503, 'model_not_configured', '最终接口尚缺调用地址或模型名；不会使用此前的接口兜底');
     if (this.running.has(token) || this.running.size >= 4) throw new DomainError(429, 'model_busy', '已有生成任务进行中，请稍后重试');
     this.running.add(token); let pending;
     try {
-      pending = await this.manual.prepare(token, { ...input, providerCacheKey: this.client.info().cacheKey || 'final-api' }, { compact: true });
+      const cacheKey = (this.client.info().cacheKey || 'final-api') + (forSearch ? ':search' : '');
+      pending = await this.manual.prepare(token, { ...input, providerCacheKey: cacheKey }, { compact: true, forSearch });
       if (pending.restored) return { ...pending.restored, cached: true };
       const generated = await this.client.generate(pending.prompt, { questionnaireOnly: pending.compact });
-      if (generated.output?.applicable === true && generated.output.research?.status === 'unavailable' && freshnessRequirement(input.query, this.manual.service.now()).required) {
+      if (!forSearch && generated.output?.applicable === true && generated.output.research?.status === 'unavailable' && freshnessRequirement(input.query, this.manual.service.now()).required) {
         generated.output = { ...generated.output, applicable: false, reason: '此问题需要先核验最新事件或政策资料。当前返回未取得可核验资料，暂不生成泛化问卷；请补充可信来源。', topic: null, questions: [], knownFacts: [] };
       }
-      return await this.manual.import(token, { requestId: pending.requestId, output: generated.output }, { provider: { ...generated.provider, cacheKey: this.client.info().cacheKey || 'final-api' } });
+      return await this.manual.import(token, { requestId: pending.requestId, output: generated.output }, { provider: { ...generated.provider, cacheKey } });
     } finally {
       this.running.delete(token);
       if (pending?.requestId) await this.manual.service.repo.transaction(state => {

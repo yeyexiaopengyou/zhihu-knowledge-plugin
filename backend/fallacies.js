@@ -141,17 +141,18 @@ export function parseDebaterAnswer(answer) {
       try { data = JSON.parse(braced[0]); } catch { data = null; }
     }
   }
+  const usable = value => value.length > 0 && !/^(?:(?:非常)?抱歉[，,。\s]*)?(?:我(?:目前|暂时)?(?:无法|不能)(?:针对您的?问题|为您|提供更多信息|回答|协助|提供帮助)|如果您有其他(?:的)?问题)/u.test(value);
   if (data && typeof data === "object" && !Array.isArray(data)) {
     const say = strip(data.say);
     const heard = strip(data.heard);
     return {
       say: say.length > 60 ? say.slice(0, 60) : say,
       heard: heard.length > 20 ? heard.slice(0, 20) : heard,
-      ok: say.length > 0, // say 为空视为语法失败，调用方回退模板
+      ok: usable(say),
     };
   }
   const fallback = strip(cleaned).length > 60 ? strip(cleaned).slice(0, 60) : strip(cleaned);
-  return { say: fallback, heard: "", ok: fallback.length > 0 };
+  return { say: fallback, heard: "", ok: usable(fallback) };
 }
 
 // ---------- 裁判 system prompt：判据与"制造特征"一一对应 ----------
