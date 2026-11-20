@@ -1,0 +1,457 @@
+/* ==========================================================================
+   像素街机辩驳舞台（Debate Stage）
+   四框错落 + 按句刷屏 + 指向线 + 白环 + 砸章 + 桌宠
+   唯一色盘：#09002C #15083B #262044 #3A3366 #5A557A #EBE9F4 #A6A2BC
+               甲#9C31FF 乙#98E63C 丙#FF25F5 丁#5DCA62 阴影#040014
+   硬禁令：零圆角 / 零模糊 / 零渐变 / 零半透明分层 / 像素字不排正文
+   ========================================================================== */
+
+.ds-stage {
+  --ds-bg: #09002C;
+  --ds-panel: #15083B;
+  --ds-buff: #262044;
+  --ds-line: #3A3366;
+  --ds-metal: #5A557A;
+  --ds-text: #EBE9F4;
+  --ds-muted: #A6A2BC;
+  --ds-a: #9C31FF;
+  --ds-b: #98E63C;
+  --ds-c: #FF25F5;
+  --ds-d: #5DCA62;
+  --ds-ink: #040014;
+  --ds-ui: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ds-mono: ui-monospace, "Consolas", "Courier New", monospace;
+  --ds-steps-in: 300ms;
+  --ds-steps-msg: 180ms;
+
+  position: relative;
+  width: 900px;
+  height: 860px;
+  background: var(--ds-bg);
+  color: var(--ds-text);
+  font-family: var(--ds-ui);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.ds-stage *,
+.ds-stage *::before,
+.ds-stage *::after { box-sizing: border-box; }
+
+/* ---------- 四框容器（定位基准，舞台横移作用在它身上） ---------- */
+.ds-wins {
+  position: absolute;
+  inset: 0;
+}
+
+/* ---------- 连线层（指向线） ---------- */
+.ds-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 20;
+}
+.ds-lines line {
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+/* ---------- 四块硬件窗口 ---------- */
+.ds-win {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  background: var(--ds-panel);
+  border: 1px solid var(--ds-id);
+  box-shadow: 4px 4px 0 var(--ds-ink);
+  visibility: hidden;
+  transform: translateY(24px);
+  z-index: var(--ds-z, 3);
+}
+/* 入场：300ms / 4 帧，从下方 24px 落定，不回弹（用 visibility 而不是 opacity） */
+.ds-win.is-in {
+  visibility: visible;
+  transform: none;
+  animation: ds-win-in var(--ds-steps-in) steps(4, end) both;
+}
+@keyframes ds-win-in {
+  0% { transform: translateY(24px); }
+  100% { transform: translateY(0); }
+}
+
+.ds-win {
+  --ds-id: var(--ds-a);
+}
+.ds-win[data-ch="甲"] { --ds-id: var(--ds-a); }
+.ds-win[data-ch="乙"] { --ds-id: var(--ds-b); }
+.ds-win[data-ch="丙"] { --ds-id: var(--ds-c); }
+.ds-win[data-ch="丁"] { --ds-id: var(--ds-d); }
+
+/* 位置（舞台坐标，900×860） */
+.ds-win[data-ch="甲"] { top: 3%; left: 2%; width: 332px; --ds-z: 3; }
+.ds-win[data-ch="乙"] { top: 16%; right: 2%; width: 286px; --ds-z: 5; }
+.ds-win[data-ch="丙"] { top: 52%; left: 8%; width: 302px; --ds-z: 4; }
+.ds-win[data-ch="丁"] { top: 64%; right: 4%; width: 344px; --ds-z: 6; }
+
+/* 四角 8px 身份色直角刻度 */
+.ds-win::before,
+.ds-win::after {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--ds-id);
+  pointer-events: none;
+}
+.ds-win::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; }
+.ds-win::after { bottom: -1px; right: -1px; border-left: 0; border-top: 0; }
+
+/* 被点名：白环，只改 box-shadow，不用 animation */
+.ds-win.is-hit {
+  box-shadow: 4px 4px 0 var(--ds-ink), 0 0 0 2px var(--ds-text);
+}
+
+/* ---------- 标题栏 26px ---------- */
+.ds-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  background: var(--ds-bg);
+  border-bottom: 1px solid var(--ds-line);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ds-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--ds-id);
+  box-shadow: 0 0 0 2px var(--ds-buff); /* 2px 缓冲 */
+}
+.ds-ch {
+  font-family: var(--ds-mono);
+  font-size: 9px;
+  color: var(--ds-muted);
+  letter-spacing: 0.04em;
+}
+.ds-name { font-size: 12px; color: var(--ds-text); }
+.ds-stance-mini {
+  flex: 1;
+  min-width: 0;
+  font-size: 10px;
+  color: var(--ds-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ds-sig {
+  font-family: var(--ds-mono);
+  font-size: 9px;
+  color: var(--ds-d);
+}
+
+/* ---------- 立场条（常驻，左侧带芯片卡） ---------- */
+.ds-stance {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px 6px 10px;
+  border-left: 2px solid var(--ds-id);
+  background: var(--ds-panel);
+}
+.ds-stance-body {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ds-stance-body b {
+  flex: none;
+  font-family: var(--ds-mono);
+  font-size: 9px;
+  font-weight: 400;
+  color: var(--ds-b);
+  letter-spacing: 0.04em;
+}
+.ds-stance-body span {
+  min-width: 0;
+  color: var(--ds-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------- 消息区 138px ---------- */
+.ds-msgs {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  height: 138px;
+  margin: 0 8px 0;
+  padding: 8px;
+  background: var(--ds-bg);
+  border: 1px solid var(--ds-buff);
+  overflow: hidden;
+}
+
+/* 一条消息：2px 身份色引线 + 序号 + 正文 + 目标标签 */
+.ds-msg {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding-left: 8px;
+  border-left: 2px solid var(--ds-id);
+  animation: ds-msg-in var(--ds-steps-msg) steps(3, end) both;
+}
+@keyframes ds-msg-in {
+  0% { transform: translateY(8px); }
+  100% { transform: translateY(0); }
+}
+.ds-idx {
+  flex: none;
+  font-family: var(--ds-mono);
+  font-size: 9px;
+  line-height: 1.7;
+  color: var(--ds-muted);
+}
+.ds-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ds-text);
+  word-break: break-word;
+}
+.ds-tag {
+  flex: none;
+  align-self: flex-start;
+  padding: 1px 5px;
+  background: var(--ds-id);
+  color: var(--ds-ink);
+  box-shadow: 0 0 0 2px var(--ds-buff); /* 2px 缓冲 */
+  font-family: var(--ds-mono);
+  font-size: 9px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.ds-tag[data-open="1"] {
+  background: transparent;
+  color: var(--ds-muted);
+  box-shadow: none;
+  border: 1px solid var(--ds-line);
+}
+
+/* 谬误高亮：实色块 + 深色字，不用半透明 */
+.ds-mark {
+  background: var(--ds-a);
+  color: var(--ds-ink);
+  padding: 0 1px;
+}
+.ds-win[data-ch="甲"] .ds-mark { background: var(--ds-a); }
+.ds-win[data-ch="乙"] .ds-mark { background: var(--ds-b); }
+.ds-win[data-ch="丙"] .ds-mark { background: var(--ds-c); }
+.ds-win[data-ch="丁"] .ds-mark { background: var(--ds-d); }
+
+/* ---------- 印章槽 ---------- */
+.ds-stamp-slot {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 92px;
+  height: 26px;
+  pointer-events: none;
+  z-index: 2;
+}
+.ds-stamp {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ds-a);
+  color: var(--ds-ink);
+  font-family: var(--ds-mono);
+  transform: rotate(-6deg);
+}
+.ds-stamp[data-kind="hard"] { background: var(--ds-c); }
+.ds-stamp span {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+/* 砸章：从 -56px、2.1 倍、-16° 砸下 → +3px/.86 → 压定 -6°，240ms / 4 帧 */
+.ds-stamp.is-drop {
+  animation: ds-stamp-drop 240ms steps(4, end) both;
+}
+@keyframes ds-stamp-drop {
+  0%   { transform: translateY(-56px) rotate(-16deg) scale(2.1); }
+  55%  { transform: translateY(3px)   rotate(-6deg)  scale(0.86); }
+  100% { transform: translateY(0)     rotate(-6deg)  scale(1); }
+}
+
+/* ---------- 芯片卡：外壳 + 8 根引脚 + 中心色块 ---------- */
+.ds-chip {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 28px;
+  background: var(--ds-ink);
+  overflow: hidden;
+}
+.ds-pin {
+  position: absolute;
+  width: 1px;
+  height: 3px;
+  background: var(--ds-metal);
+}
+.ds-core {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 30px;
+  height: 16px;
+  margin: -8px 0 0 -15px;
+  background: var(--ds-id);
+  box-shadow: 0 0 0 2px var(--ds-buff); /* 2px 缓冲 */
+}
+
+/* ---------- 信号波形 ---------- */
+.ds-wave {
+  display: block;
+  width: 100%;
+  height: 16px;
+}
+.ds-wave polyline {
+  fill: none;
+  stroke: var(--ds-d);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+.ds-wave line {
+  stroke: var(--ds-line);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+  shape-rendering: crispEdges;
+}
+
+/* ---------- 中央桌宠 ---------- */
+.ds-pet {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 160px;
+  height: 176px;
+  margin: -88px 0 0 -80px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.ds-pet-grid {
+  width: 160px;
+  height: 160px;
+  image-rendering: pixelated;
+  shape-rendering: crispEdges;
+}
+.ds-pet-base {
+  width: 160px;
+  height: 14px;
+  margin-top: 2px;
+  background: var(--ds-panel);
+  border: 1px solid var(--ds-line);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 4px;
+}
+.ds-pet-led {
+  width: 4px;
+  height: 4px;
+  background: var(--ds-d);
+}
+/* 桌宠抖动：140ms / 2 帧 */
+.ds-pet.is-shake .ds-pet-grid {
+  animation: ds-pet-shake 140ms steps(2, end) 1;
+}
+@keyframes ds-pet-shake {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(1px); }
+  100% { transform: translateY(0); }
+}
+/* 舞台横移：120ms / 2 帧 */
+.ds-stage.is-nudge .ds-wins {
+  animation: ds-nudge 120ms steps(2, end) 1;
+}
+@keyframes ds-nudge {
+  0% { transform: translateX(0); }
+  50% { transform: translateX(1px); }
+  100% { transform: translateX(0); }
+}
+
+/* ---------- 按钮 ---------- */
+.ds-btn {
+  appearance: none;
+  border: 1px solid var(--ds-id, var(--ds-a));
+  border-radius: 0;
+  padding: 7px 14px;
+  background: var(--ds-id, var(--ds-a));
+  color: var(--ds-ink);
+  box-shadow: 4px 4px 0 var(--ds-ink);
+  font-family: var(--ds-ui);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ds-btn:disabled {
+  background: var(--ds-buff);
+  color: var(--ds-metal);
+  border-color: var(--ds-line);
+  box-shadow: none;
+  cursor: default;
+}
+.ds-btn.is-ghost {
+  background: transparent;
+  color: var(--ds-muted);
+  border-color: var(--ds-line);
+  box-shadow: none;
+}
+
+/* ---------- 窄屏：纵向堆叠 ---------- */
+@media (max-width: 760px) {
+  .ds-stage {
+    width: 100%;
+    height: auto;
+    min-height: 100vh;
+    padding: 12px;
+  }
+  .ds-win,
+  .ds-win[data-ch="甲"],
+  .ds-win[data-ch="乙"],
+  .ds-win[data-ch="丙"],
+  .ds-win[data-ch="丁"] {
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    width: 100%;
+    margin-bottom: 10px;
+    box-shadow: none;
+  }
+  .ds-wins { display: block; }
+  .ds-pet { position: relative; left: auto; top: auto; margin: 0 auto 10px; }
+  .ds-lines { display: none; }
+}

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>辩驳舞台 · 预览（像素街机）</title>
+  <link rel="stylesheet" href="./debate-stage.css" />
+  <style>
+    html, body { margin: 0; background: #09002C; }
+    body { display: flex; flex-direction: column; align-items: center; padding: 18px 18px 40px; font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .bar { width: 900px; max-width: 100%; display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+    .bar .note { color: #A6A2BC; font-size: 12px; line-height: 1.5; }
+    .bar .spacer { flex: 1; }
+    .btn {
+      appearance: none; border: 1px solid #9C31FF; border-radius: 0; padding: 7px 14px;
+      background: #9C31FF; color: #040014; box-shadow: 4px 4px 0 #040014;
+      font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit;
+    }
+    .btn.ghost { background: transparent; color: #A6A2BC; border-color: #3A3366; box-shadow: none; }
+    .wrap { width: 900px; max-width: 100%; }
+    @media (max-width: 940px) { .bar, .wrap { width: 100%; } }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <button class="btn" id="play">播放</button>
+    <button class="btn ghost" id="replay">重播</button>
+    <span class="spacer"></span>
+    <span class="note">四框上屏 → 按句刷屏 → 指向 → 1 秒后砸章（这不是最终界面，只用来调美术）</span>
+  </div>
+  <div class="wrap">
+    <div id="stage"></div>
+  </div>
+
+  <script src="./debate-stage.js"></script>
+  <script>
+    // 用真实后端返回的同款结构做样例（personas + rounds）
+    var MOCK = {
+      topicQuery: "马上毕业，考研重要还是找工作重要",
+      personas: [
+        { personaId: "p1", name: "甲方", stanceLabel: "扩展知识边界优先",
+          belief: "不能落地为可以盈利的产品，研究就没有意义",
+          source: { contentId: "a1", title: "考研还是就业这件事，先看专业", url: "#" } },
+        { personaId: "p2", name: "乙方", stanceLabel: "网上建议听听就好",
+          belief: "网上一边倒的建议听听就好，要看自己是哪种人",
+          source: { contentId: "a2", title: "别被一边倒的建议带走", url: "#" } },
+        { personaId: "p3", name: "丙方", stanceLabel: "根源在就业环境",
+          belief: "根源都来自现在的就业环境，个人努力有限",
+          source: { contentId: "a3", title: "应届生到底怎么选", url: "#" } },
+        { personaId: "p4", name: "丁方", stanceLabel: "一定要考重点大学",
+          belief: "且一定要考重点大学的研究生，晚几年起点高很多",
+          source: { contentId: "a4", title: "普通二本的出路在哪里", url: "#" } }
+      ],
+      rounds: [
+        { index: 1, attacker: "p1", target: "p2",
+          received: { completeness: 0.21, fragments: ["一半人"] },
+          utterance: { tactic: "复述再打", text: "照你这么说，考研就只管学历，饭碗都不用管" },
+          stamps: [{ fallacy: "稻草人", evidenceText: "饭碗都不用管" }] },
+        { index: 2, attacker: "p2", target: "p1",
+          received: { completeness: 0.26, fragments: ["特点是"] },
+          utterance: { tactic: "孤例放大器", text: "凡是考研的人都在逃避就业，无一例外" },
+          stamps: [{ fallacy: "以偏概全", evidenceText: "无一例外" }] },
+        { index: 3, attacker: "p2", target: "p3",
+          received: { completeness: 0.28, fragments: ["很多人纠结"] },
+          utterance: { tactic: "只挑半句", text: "你自己都说很多人纠结，可见这建议听听就好" },
+          stamps: [{ fallacy: "德州神枪手", evidenceText: "可见这建议听听就好" }] },
+        { index: 4, attacker: "p3", target: "p2",
+          received: { completeness: 0.19, fragments: ["别当真"] },
+          utterance: { tactic: "光谱抹除器", text: "要么全力考研，要么直接就业，没有中间路线" },
+          stamps: [{ fallacy: "虚假两难", evidenceText: "没有中间路线" }] },
+        { index: 5, attacker: "p3", target: "p4",
+          received: { completeness: 0.4, fragments: ["个人经验"] },
+          utterance: { tactic: "多米诺推演器", text: "接受它就会轻视考研，底线势必崩塌，最终无人就业" },
+          stamps: [{ fallacy: "滑坡", evidenceText: "最终无人就业" }] },
+        { index: 6, attacker: "p4", target: "p3",
+          received: { completeness: 0.35, fragments: ["那接受它"] },
+          utterance: { tactic: "战场转移器", text: "先别谈那个，你知道多少人连门槛都进不去吗" },
+          stamps: [{ fallacy: "红鲱鱼", evidenceText: "先别谈那个" }] },
+        { index: 7, attacker: "p4", target: "p1",
+          received: { completeness: 0.17, fragments: ["照你这么说"] },
+          utterance: { tactic: "诛心贴标签", text: "你张口就是个人经验，无非是自己上了岸" },
+          stamps: [{ fallacy: "人身攻击", evidenceText: "无非是自己上了岸" }] },
+        { index: 8, attacker: "p1", target: "p4",
+          received: { completeness: 0.39, fragments: ["你张口就是个人经验"] },
+          utterance: { tactic: "情绪劫持器", text: "你忍心让普通人丢了饭碗，还在这里讲漂亮话" },
+          stamps: [{ fallacy: "诉诸情感", evidenceText: "你忍心" }] }
+      ]
+    };
+
+    var host = document.getElementById("stage");
+    var stage = window.DebateStage.create(host, MOCK);
+    document.getElementById("play").addEventListener("click", function () {
+      stage.play();
+    });
+    document.getElementById("replay").addEventListener("click", function () {
+      stage = window.DebateStage.create(host, MOCK);
+      stage.play();
+    });
+
+    // 打开即自动播放（方便截图核对美术）
+    setTimeout(function () { stage.play(); }, 600);
+  </script>
+</body>
+</html>

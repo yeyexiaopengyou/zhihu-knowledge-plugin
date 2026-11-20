@@ -1,0 +1,352 @@
+/* ==========================================================================
+   像素街机辩驳舞台 · 渲染与时间轴
+   - 只用 DOM + CSS steps 动画，不引任何库
+   - 与后端数据解耦：接一个 { personas, rounds } 就能跑
+   - 交互时序按美术规格：四框依次上屏(340ms) → 停 1100ms → 按句刷屏(1300ms)
+             → 被点名亮白环 + 拉线 → 有谬误的发言 1000ms 后砸章
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  var CH = ["甲", "乙", "丙", "丁"];
+  var ID = ["#9C31FF", "#98E63C", "#FF25F5", "#5DCA62"];
+  var HARD = { 人身攻击: 1, 诉诸情感: 1 }; // 这两类用玫红，其余紫色
+
+  var T = {
+    winIn: 340,      // 四框间隔
+    afterWindows: 1100,
+    betweenMsgs: 1300,
+    hitRing: 500,
+    stampDelay: 1000,
+  };
+
+  function el(tag, cls) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    return node;
+  }
+
+  function text(node, value) {
+    node.textContent = value == null ? "" : String(value);
+    return node;
+  }
+
+  function pad(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function shortChips(persona) {
+    var label = String(persona.stanceLabel || persona.belief || "").trim();
+    return label.length > 12 ? label.slice(0, 12) + "…" : label;
+  }
+
+  // 静态波形：完整度越低缺口越多（8/6/4/2 段）
+  function waveSvg(completeness) {
+    var value = Number(completeness);
+    if (!Number.isFinite(value)) value = 0.3;
+    var segments = value <= 0.15 ? 8 : value <= 0.25 ? 6 : value <= 0.32 ? 4 : 2;
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "ds-wave");
+    svg.setAttribute("viewBox", "0 0 120 16");
+    svg.setAttribute("preserveAspectRatio", "none");
+    var tick = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    tick.setAttribute("x1", "0"); tick.setAttribute("x2", "120");
+    tick.setAttribute("y1", "15.5"); tick.setAttribute("y2", "15.5");
+    svg.appendChild(tick);
+    var step = 120 / segments;
+    for (var i = 0; i < segments; i += 1) {
+      var x1 = i * step + 1;
+      var x2 = (i + 1) * step - 2;
+      if (x2 <= x1) continue;
+      var line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+      var y1 = 4 + (i % 3) * 3;
+      var y2 = 4 + ((i + 1) % 3) * 3;
+      line.setAttribute("points", x1 + "," + y1 + " " + x2 + "," + y2);
+      svg.appendChild(line);
+    }
+    return svg;
+  }
+
+  // 芯片卡：44×28 外壳 + 上下各 4 根 1px 引脚 + 中心 30×16 身份色实块（外 2px 缓冲）
+  function chipEl() {
+    var chip = el("div", "ds-chip");
+    for (var i = 0; i < 4; i += 1) {
+      var top = el("i", "ds-pin");
+      top.style.left = 6 + i * 10 + "px";
+      top.style.top = "1px";
+      var bottom = el("i", "ds-pin");
+      bottom.style.left = 6 + i * 10 + "px";
+      bottom.style.bottom = "1px";
+      chip.appendChild(top);
+      chip.appendChild(bottom);
+    }
+    chip.appendChild(el("i", "ds-core"));
+    return chip;
+  }
+
+  function DebateStage(root) {
+    this.root = root;
+    this.debate = null;
+    this.timers = [];
+    this.sideMap = {};
+    this.msgCount = {};
+    this.queue = [];
+    this.cursor = 0;
+    this.playing = false;
+  }
+
+  DebateStage.prototype.clearTimers = function () {
+    this.timers.forEach(function (id) { clearTimeout(id); });
+    this.timers = [];
+  };
+
+  DebateStage.prototype.later = function (delay, fn) {
+    var self = this;
+    var id = setTimeout(function () {
+      self.timers = self.timers.filter(function (x) { return x !== id; });
+      fn();
+    }, delay);
+    this.timers.push(id);
+    return id;
+  };
+
+  DebateStage.prototype.build = function (debate) {
+    var self = this;
+    this.clearTimers();
+    this.debate = debate || { personas: [], rounds: [] };
+    this.root.innerHTML = "";
+    this.root.classList.add("ds-stage");
+    this.sideMap = {};
+    this.msgCount = {};
+    this.cursor = 0;
+    this.playing = false;
+
+    var wins = el("div", "ds-wins");
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "ds-lines");
+    this.root.appendChild(wins);
+    this.root.appendChild(this.petEl());
+    this.root.appendChild(svg);
+    this.svg = svg;
+
+    var personas = (this.debate.personas || []).slice(0, 4);
+    personas.forEach(function (persona, i) {
+      var win = self.winEl(persona, i);
+      wins.appendChild(win);
+      self.sideMap[persona.personaId] = { index: i, ch: CH[i], color: ID[i], el: win, count: 0 };
+    });
+    this.wins = wins;
+    return this;
+  };
+
+  DebateStage.prototype.petEl = function () {
+    var pet = el("div", "ds-pet");
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "ds-pet-grid");
+    svg.setAttribute("viewBox", "0 0 20 20");
+    // 20×20 逐格像素：一只戴帽子的方块狐（甲/乙/丙/丁 之外的"裁判"）
+    var grid = [
+      "....##########......",
+      "...############.....",
+      "..##############....",
+      "..#..########..##...",
+      "..##############....",
+      "..#.#..######..#.#...",
+      "..##############....",
+      "...############.....",
+      "....##########......",
+      ".....########.......",
+      "....##.####.##......",
+      "...##..####..##.....",
+      "..##...####...##....",
+      ".##################.",
+      ".#.###........###.#.",
+      ".#.###..####..###.#.",
+      ".#######.####.####..",
+      "..##############....",
+      "....##.....##.......",
+      ".....#.......#......"
+    ];
+    grid.forEach(function (row, y) {
+      for (var x = 0; x < row.length; x += 1) {
+        if (row[x] !== "#") continue;
+        var rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        rect.setAttribute("x", x);
+        rect.setAttribute("y", y);
+        rect.setAttribute("width", 1);
+        rect.setAttribute("height", 1);
+        rect.setAttribute("fill", y < 9 ? "#9C31FF" : "#EBE9F4");
+        svg.appendChild(rect);
+      }
+    });
+    var base = el("div", "ds-pet-base");
+    base.appendChild(el("i", "ds-pet-led"));
+    pet.appendChild(svg);
+    pet.appendChild(base);
+    return pet;
+  };
+
+  DebateStage.prototype.winEl = function (persona, i) {
+    var win = el("section", "ds-win");
+    win.dataset.ch = CH[i];
+    win.style.setProperty("--ds-id", ID[i]);
+
+    var bar = el("header", "ds-bar");
+    var dot = el("i", "ds-dot");
+    var ch = text(el("span", "ds-ch"), "CH-" + pad(i + 1));
+    var name = text(el("span", "ds-name"), persona.name || CH[i]);
+    var mini = text(el("span", "ds-stance-mini"), shortChips(persona));
+    var sig = text(el("span", "ds-sig"), "STABLE");
+    bar.appendChild(dot);
+    bar.appendChild(ch);
+    bar.appendChild(name);
+    bar.appendChild(mini);
+    bar.appendChild(sig);
+
+    var stance = el("div", "ds-stance");
+    stance.appendChild(chipEl());
+    var stanceBody = el("div", "ds-stance-body");
+    stanceBody.appendChild(text(el("b"), "STANCE"));
+    stanceBody.appendChild(text(el("span"), persona.belief || persona.stanceLabel || ""));
+    stance.appendChild(stanceBody);
+
+    var msgs = el("div", "ds-msgs");
+    var slot = el("div", "ds-stamp-slot");
+
+    win.appendChild(bar);
+    win.appendChild(stance);
+    win.appendChild(msgs);
+    win.appendChild(slot);
+    win.style.position = "absolute";
+    return win;
+  };
+
+  /* ---------- 时间轴 ---------- */
+  DebateStage.prototype.play = function () {
+    var self = this;
+    if (this.playing) return;
+    this.playing = true;
+    var wins = Array.prototype.slice.call(this.wins.children);
+    // 阶段 A：四框依次上屏
+    wins.forEach(function (win, i) {
+      self.later(i * T.winIn, function () { win.classList.add("is-in"); });
+    });
+    var delay = (wins.length - 1) * T.winIn + T.afterWindows;
+    var rounds = (this.debate.rounds || []).slice();
+    // 阶段 B：按句轮流
+    rounds.forEach(function (round) {
+      self.later(delay, function () { self.say(round); });
+      delay += T.betweenMsgs;
+    });
+    this.later(delay, function () { self.playing = false; });
+    return this;
+  };
+
+  DebateStage.prototype.say = function (round) {
+    var self = this;
+    var speaker = this.sideMap[round.attacker];
+    if (!speaker) return;
+    var target = round.target && round.target !== round.attacker ? this.sideMap[round.target] : null;
+
+    speaker.count += 1;
+    var msg = el("article", "ds-msg");
+    msg.appendChild(text(el("span", "ds-idx"), pad(speaker.count)));
+
+    var body = el("p", "ds-text");
+    var stamp = (round.stamps || [])[0];
+    var utterance = String(round.utterance && round.utterance.text || "");
+    if (stamp && stamp.evidenceText && utterance.indexOf(stamp.evidenceText) > -1) {
+      var at = utterance.indexOf(stamp.evidenceText);
+      body.appendChild(document.createTextNode(utterance.slice(0, at)));
+      body.appendChild(text(el("span", "ds-mark"), stamp.evidenceText));
+      body.appendChild(document.createTextNode(utterance.slice(at + stamp.evidenceText.length)));
+    } else {
+      body.textContent = utterance;
+    }
+    msg.appendChild(body);
+
+    if (target) {
+      var tag = text(el("span", "ds-tag"), "→" + target.ch + "方");
+      msg.appendChild(tag);
+      this.hit(target, speaker);
+    } else {
+      var open = text(el("span", "ds-tag"), "—");
+      open.dataset.open = "1";
+      msg.appendChild(open);
+    }
+
+    var box = speaker.el.querySelector(".ds-msgs");
+    box.appendChild(msg);
+    while (box.children.length > 4) box.removeChild(box.firstChild);
+
+    if (stamp) {
+      this.later(T.stampDelay, function () { self.drop(speaker, stamp); });
+    }
+  };
+
+  DebateStage.prototype.hit = function (target, speaker) {
+    target.el.classList.add("is-hit");
+    this.line(speaker.el, target.el, speaker.color);
+    var self = this;
+    this.later(T.hitRing, function () { target.el.classList.remove("is-hit"); });
+    void self;
+  };
+
+  // 从发言者右侧中部拉一条 1px 身份色直线命中目标
+  DebateStage.prototype.line = function (fromEl, toEl, color) {
+    var stageBox = this.root.getBoundingClientRect();
+    var a = fromEl.getBoundingClientRect();
+    var b = toEl.getBoundingClientRect();
+    var x1 = a.left - stageBox.left + (a.left > b.left ? 0 : a.width);
+    var y1 = a.top - stageBox.top + a.height / 2;
+    var x2 = b.left - stageBox.left + (b.left > a.left ? 0 : b.width);
+    var y2 = b.top - stageBox.top + b.height / 2;
+    var line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", x1.toFixed(1));
+    line.setAttribute("y1", y1.toFixed(1));
+    line.setAttribute("x2", x2.toFixed(1));
+    line.setAttribute("y2", y2.toFixed(1));
+    line.setAttribute("stroke", color);
+    this.svg.appendChild(line);
+    var self = this;
+    this.later(T.hitRing, function () {
+      if (line.parentNode) line.parentNode.removeChild(line);
+    });
+    void self;
+  };
+
+  DebateStage.prototype.drop = function (side, stamp) {
+    var slot = side.el.querySelector(".ds-stamp-slot");
+    if (!slot) return;
+    slot.innerHTML = "";
+    var seal = el("div", "ds-stamp");
+    if (HARD[stamp.fallacy]) seal.dataset.kind = "hard";
+    seal.appendChild(text(el("span"), stamp.fallacy || "谬误"));
+    slot.appendChild(seal);
+    // 触发砸章（下一帧加类，保证动画重放）
+    requestAnimationFrame(function () { seal.classList.add("is-drop"); });
+    // 桌宠抖 + 舞台横移
+    var pet = this.root.querySelector(".ds-pet");
+    if (pet) {
+      pet.classList.remove("is-shake");
+      void pet.offsetWidth;
+      pet.classList.add("is-shake");
+    }
+    this.root.classList.remove("is-nudge");
+    void this.root.offsetWidth;
+    this.root.classList.add("is-nudge");
+  };
+
+  DebateStage.prototype.reset = function () {
+    this.clearTimers();
+    if (this.debate) this.build(this.debate);
+  };
+
+  window.DebateStage = {
+    create: function (root, debate) {
+      var stage = new DebateStage(root);
+      stage.build(debate);
+      return stage;
+    },
+  };
+})();
