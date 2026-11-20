@@ -499,6 +499,40 @@ test("和帖主对话：引用必须能在原文里找到，找不到要标出�
   assert.equal(off.ok, false, "没有模型时要给降级信号");
 });
 
+// ---------- 用户参战：指定回复谁，被回复的人把用户的话切碎后打回来 ----------
+test("用户参战：指定 replyTo 后，对方切的是用户原话，且目标标为 user", async () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts, sourceContentId: posts[0].contentId, maxGroups: 4 });
+  const text = "我觉得先别辞职，把现金流算清楚更重要";
+  const turn = await engine.runUserTurn(debate, { text, replyTo: debate.personas[1].personaId, index: 9 });
+
+  assert.equal(turn.userRound.byUser, true);
+  assert.equal(turn.userRound.attacker, "user");
+  assert.equal(turn.userRound.target, debate.personas[1].personaId);
+  assert.equal(turn.userRound.utterance.text, text);
+
+  const ai = turn.aiRound;
+  assert.equal(ai.index, 10, "AI 回合紧跟在用户之后");
+  assert.equal(ai.target, "user", "AI 要把用户当靶子");
+  assert.equal(ai.attacker, debate.personas[1].personaId, "由被指定的分身回击");
+  assert.ok(ai.received.fragments.length >= 1);
+  for (const fragment of ai.received.fragments) {
+    assert.ok(isSubsequence(fragment, text), `切用户的话也必须只删字符：${fragment}`);
+  }
+  assert.equal(ai.received.from, "user");
+  for (const stamp of ai.stamps || []) {
+    assert.ok(ai.utterance.text.includes(stamp.evidenceText), "印章证据仍要落在发言里");
+  }
+});
+
+test("用户参战：空发言要报错；用户发言不做判罚（不给自己盖章）", async () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts, sourceContentId: posts[0].contentId, maxGroups: 4 });
+  await assert.rejects(() => engine.runUserTurn(debate, { text: "   ", replyTo: "p1", index: 1 }), /不能为空/);
+  const turn = await engine.runUserTurn(debate, { text: "我不同意", replyTo: "p1", index: 1 });
+  assert.deepEqual(turn.userRound.stamps, [], "用户不是被审判对象");
+});
+
 // ---------- 测试辅助 ----------
 function isSubsequence(a, b) {
   let index = 0;

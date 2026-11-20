@@ -12,6 +12,7 @@
 //   chat()   = 一个只能引用这些原文的人，回答用户问题、和用户辩论；越界必须承认
 
 const MAX_FULLTEXT = 4000; // 单篇正文进 prompt 的上限（与 llm.js 的输入上限同一量级）
+const MAX_QUOTES = 8; // 帖主卡上展示的引用句上限（每句都带原文位置，可跳转）
 const MAX_SIBLINGS = 3; // 最多的其他回答篇数（避免 prompt 膨胀）
 
 function text(value) {
@@ -79,7 +80,14 @@ export function buildAuthorPersona({ post, siblings = [] } = {}) {
     .slice(0, MAX_SIBLINGS);
 
   const identity = identityOf(post, others);
-  const quotes = sentences(fullText).slice(0, 4).map((line) => ({ text: line, from: "本帖正文" }));
+  // 引用句带原文位置：at/end 是**字符偏移**，前端据此在原文字段里高亮并滚动过去
+  const quotes = [];
+  for (const line of sentences(fullText)) {
+    if (quotes.length >= MAX_QUOTES) break;
+    const at = fullText.indexOf(line);
+    if (at < 0) continue; // 兜底：定位不到就不放，绝不给假位置
+    quotes.push({ text: line, at, end: at + line.length, order: quotes.length + 1, from: "本帖正文" });
+  }
   const otherQuotes = others
     .map((item) => ({ title: text(item.title), line: sentences(text(item.summary))[0] || "" }))
     .filter((item) => item.line);
@@ -177,4 +185,4 @@ export async function chatWithAuthor({ persona, question, history = [], llm, bud
   }
 }
 
-export { MAX_FULLTEXT, MAX_SIBLINGS };
+export { MAX_FULLTEXT, MAX_SIBLINGS, MAX_QUOTES };

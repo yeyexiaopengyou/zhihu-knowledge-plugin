@@ -480,7 +480,46 @@ export function createDebateEngine({ llm = null } = {}) {
     return round;
   }
 
-  return { createDebate, runRound, mode };
+  // 用户插进辩论：用户说一句 → 被指定的分身把用户的话切碎、误读、再打回来。
+  // 复用与 AI 互攻完全相同的 cutFragments / makeUtterance / stampFallacies。
+  async function runUserTurn(debate, { text: userText, replyTo, index, budgetMs = ROUND_BUDGET_MS } = {}) {
+    const body = typeof userText === "string" ? userText.trim() : "";
+    if (!body) throw new TypeError("用户发言不能为空");
+    if (!debate || !Array.isArray(debate.personas) || debate.personas.length < 2) {
+      throw new TypeError("runUserTurn 需要一个含至少 2 个分身的 debate");
+    }
+    const target = debate.personas.find((p) => p.personaId === replyTo) || debate.personas[0];
+    const userPersona = {
+      personaId: "user", name: "你", stanceLabel: "用户",
+      belief: body, neverYield: body, quotes: [{ text: body, from: "user" }],
+    };
+    const startedAt = Date.now();
+    const total = Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : ROUND_BUDGET_MS;
+    const userRound = {
+      index, attacker: "user", target: target.personaId,
+      received: { fragments: [body], completeness: 1, from: "user" },
+      utterance: { tactic: "用户发言", text: body, guessedClaim: "", restatement: body },
+      stamps: [], stampsBy: "none", byUser: true,
+    };
+    const received = cutFragments(body, { maxFragments: 2 });
+    received.from = "user";
+    const utterance = await makeUtterance({
+      attacker: target, target: userPersona, received, index: index + 1, llm,
+      scenario: debate.scenario || null,
+      budgetMs: Math.max(200, Math.round(total * 0.7)),
+    });
+    const left = total - (Date.now() - startedAt);
+    const judgeBudget = Math.max(0, Math.min(Math.round(total * 0.3), left));
+    const stamps = await stampFallacies(utterance, debate, "user", llm, received, judgeBudget);
+    const aiRound = {
+      index: index + 1, attacker: target.personaId, target: "user", received, utterance, stamps,
+      stampsBy: typeof llm === "function" ? "model" : "rule",
+    };
+    if (utterance.degraded) aiRound.degraded = [utterance.degraded];
+    return { userRound, aiRound };
+  }
+
+  return { createDebate, runRound, runUserTurn, mode };
 }
 
 // 「AI 帖主」= 当前这篇帖的分身卡。完全复用 buildPersona，只改两处：
@@ -796,6 +835,19 @@ async function dispatch(route, payload) {
     });
     if (!result.ok) throw new HttpError(result.code === "empty_question" ? 400 : 503, result.code, "这个角色暂时答不上话，稍后再试");
     return result;
+  }  if (route === "/api/debate/user-turn") {
+    // 用户插进辩论：指定回复谁 → 那句话被切碎、被误读、再被打回来
+    const { debate, text, replyTo, index } = payload || {};
+    if (!debate || !Array.isArray(debate.personas)) {
+      throw new HttpError(400, "invalid_params", "缺少 debate，或 debate.personas 不是数组");
+    }
+    const say = typeof text === "string" ? text.trim() : "";
+    if (!say) throw new HttpError(400, "invalid_params", "说点什么再发：text 不能为空");
+    if (say.length > 300) throw new HttpError(413, "payload_too_large", "一句话别超过 300 字");
+    const at = Number.isInteger(index) && index >= 1 && index <= 19 ? index : (debate.rounds || []).length + 1;
+    const turn = await getEngine().runUserTurn(debate, { text: say, replyTo: String(replyTo || ""), index: at });
+    const rounds = [...(debate.rounds || []), turn.userRound, turn.aiRound];
+    return { ...turn, debate: { ...debate, rounds } };
   }  if (route === "/api/debate/owner") {
     // AI 帖主：把整场辩驳收成一份综合回答（整合观点 + 剔除被判谬误的部分）
     const { debate } = payload || {};

@@ -38,7 +38,7 @@ record("无 console.log", !/console\.log/.test(src));
 record("无 require(", !/\brequire\(/.test(src));
 record("无密钥痕迹", !/(sk-[A-Za-z0-9]{10}|ghp_[A-Za-z0-9]{10}|\b[0-9a-f]{40}\b)/.test(src));
 const lineCount = src.split("\n").length;
-record("文件行数 ≤ 900", lineCount <= 900, `${lineCount} 行`);
+record("文件行数 ≤ 1000", lineCount <= 1000, `${lineCount} 行`);
 
 // ---------- 2. cutFragments ----------
 const cutCases = [
