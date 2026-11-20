@@ -3,11 +3,8 @@ var originalTabId = null;
 var idsReady = false;
 var pending = [];
 var openingOriginal = false;
+var openingZhtan = false;
 var pendingOverwriteUrl = null;
-
-function extensionPagePattern() {
-  return "chrome-extension://" + chrome.runtime.id + "/*";
-}
 
 function loadIds(done) {
   function finish() {
@@ -71,19 +68,25 @@ function focusTab(tab, url) {
 }
 
 function queryZhtanTab(callback) {
-  chrome.tabs.query({ url: extensionPagePattern() }, function (tabs) {
+  // 不依赖 tabs.query 的 url match pattern（chrome-extension:// 在各版本支持不一致），
+  // 改成取全部标签页再按扩展前缀过滤。
+  var base = chrome.runtime.getURL("");
+  chrome.tabs.query({}, function (tabs) {
     if (chrome.runtime.lastError || !tabs || !tabs.length) {
       callback(null);
       return;
     }
     var match = null;
     for (var i = 0; i < tabs.length; i += 1) {
-      if (tabs[i] && tabs[i].id === zhtanTabId) {
-        match = tabs[i];
+      var tab = tabs[i];
+      if (!tab || !tab.url || tab.url.indexOf(base) !== 0) continue;
+      if (tab.id === zhtanTabId) {
+        match = tab;
         break;
       }
+      if (!match) match = tab;
     }
-    callback(match || tabs[0]);
+    callback(match);
   });
 }
 
@@ -111,9 +114,13 @@ function findZhtanTab(callback) {
 
 function openZhtan(params, reuseOnly) {
   var target = buildAppUrl(params || {});
+  // 连点/连续触发时，第一次还在创建标签页，这里直接忽略，避免开出一串
+  if (openingZhtan) return;
   findZhtanTab(function (tab) {
     if (!tab) {
+      openingZhtan = true;
       chrome.tabs.create({ url: target }, function (created) {
+        openingZhtan = false;
         if (created && created.id) {
           zhtanTabId = created.id;
           saveIds();

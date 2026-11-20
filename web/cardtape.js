@@ -1,0 +1,804 @@
+/* ==========================================================================
+   收藏卡带：数据层 + 全屏旋转木马
+   存储沿用 zhitan-saved-tapes，旧结构 {id,title,entries,summary} 会被归一化。
+   ========================================================================== */
+(() => {
+  const STORAGE_KEY = "zhitan-saved-tapes";
+  const CAPACITY = 10;
+  const STEP = 360 / CAPACITY;
+  const DRAG_THRESHOLD = 6;
+  const TAPE_LABEL = { owner: "AI 帖主", debate: "AI 辩驳" };
+
+  /* ---------------- 小工具 ---------------- */
+  const pad2 = n => String(n).padStart(2, "0");
+
+  function today() {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  const str = value => (typeof value === "string" ? value : "");
+
+  /* ---------------- 存储层 ---------------- */
+  function inferTape(raw) {
+    if (raw.tape === "owner" || raw.tape === "debate") return raw.tape;
+    // 旧数据没有 tape 字段：带「第 N 轮 / 立场 / 谬误」标签的来自辩驳
+    const entries = Array.isArray(raw.entries) ? raw.entries : [];
+    const fromDebate = entries.some(entry => /轮|立场|谬误/.test(str(entry?.label)));
+    return fromDebate ? "debate" : "owner";
+  }
+
+  function normalize(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const title = str(raw.title).trim();
+    if (!title) return null;
+    const entries = Array.isArray(raw.entries)
+      ? raw.entries
+          .filter(entry => entry && typeof entry.text === "string")
+          .map(entry => ({ text: entry.text, label: str(entry.label), url: str(entry.url) }))
+      : [];
+    const summary = Array.isArray(raw.summary)
+      ? raw.summary.filter(line => typeof line === "string" && line.trim())
+      : [];
+    return {
+      id: str(raw.id) || title.normalize("NFKC").replace(/[\p{P}\s]+/gu, "").toLowerCase(),
+      title,
+      tape: inferTape(raw),
+      date: str(raw.date),
+      clash: str(raw.clash),
+      note: str(raw.note),
+      summary: summary.length ? summary.slice(0, 4) : entries.slice(0, 3).map(entry => entry.text),
+      entries,
+      savedAt: Number(raw.savedAt) || 0,
+    };
+  }
+
+  function readAll() {
+    let raw;
+    try {
+      raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(raw)) return [];
+    return raw.map(normalize).filter(Boolean);
+  }
+
+  function writeAll(cards) {
+    const payload = cards.map(card => ({
+      id: card.id,
+      title: card.title,
+      tape: card.tape,
+      date: card.date,
+      clash: card.clash,
+      note: card.note,
+      summary: card.summary,
+      entries: card.entries,
+      savedAt: card.savedAt,
+    }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  }
+
+  function list(tape) {
+    const cards = readAll();
+    const sorted = cards.slice().sort((a, b) => b.savedAt - a.savedAt);
+    return tape ? sorted.filter(card => card.tape === tape) : sorted;
+  }
+
+  function counts() {
+    const all = readAll();
+    return {
+      owner: all.filter(card => card.tape === "owner").length,
+      debate: all.filter(card => card.tape === "debate").length,
+      total: all.length,
+    };
+  }
+
+  function upsert(card) {
+    const cards = readAll();
+    const id = str(card.id) || str(card.title).normalize("NFKC").replace(/[\p{P}\s]+/gu, "").toLowerCase();
+    const next = {
+      id,
+      title: str(card.title).trim() || "未命名卡带",
+      tape: card.tape === "debate" ? "debate" : "owner",
+      date: str(card.date) || today(),
+      clash: str(card.clash),
+      note: str(card.note),
+      summary: Array.isArray(card.summary) ? card.summary.filter(Boolean).slice(0, 4) : [],
+      entries: Array.isArray(card.entries) ? card.entries : [],
+      savedAt: Date.now(),
+    };
+    writeAll([next, ...cards.filter(item => item.id !== id)]);
+    return next;
+  }
+
+  function update(id, patch) {
+    const cards = readAll();
+    const index = cards.findIndex(card => card.id === id);
+    if (index < 0) return null;
+    cards[index] = { ...cards[index], ...patch, id };
+    writeAll(cards);
+    return cards[index];
+  }
+
+  function remove(id) {
+    writeAll(readAll().filter(card => card.id !== id));
+  }
+
+  /* ---------------- 视图 ---------------- */
+  let layer;
+  let ring;
+  let stage;
+  let picker;
+  let nameEl;
+  let hitEl;
+  let emptyEl;
+  let editEl;
+  let searchInput;
+  let goBtn;
+
+  const state = {
+    open: false,
+    tape: "owner",
+    cards: [],
+    angle: 0,
+    focus: -1,
+    flipped: false,
+    query: "",
+    hits: [],
+    editingId: "",
+    dragging: false,
+    dragStartX: 0,
+    dragStartAngle: 0,
+    moved: 0,
+    clickTimer: 0,
+    deleting: false,
+  };
+
+  function cardSize() {
+    const raw = getComputedStyle(layer).getPropertyValue("--ct-card-size").trim();
+    const size = parseFloat(raw);
+    return Number.isFinite(size) && size > 0 ? size : 272;
+  }
+
+  function radius() {
+    return (cardSize() / 2) / Math.tan(Math.PI / CAPACITY) * 1.32;
+  }
+
+  function applyAngle() {
+    ring.style.transform = `rotateY(${state.angle}deg)`;
+    updateVisibility();
+  }
+
+  // 只显示正前方扇区，身后座位的卡片直接隐藏。
+  // 单靠 backface-visibility 不够：.ct-face 有 overflow:hidden，Chrome 下会让背面藏不住。
+  function updateVisibility() {
+    const seats = ring.querySelectorAll(".ct-seat");
+    seats.forEach((seat, i) => {
+      const world = (i * STEP + state.angle) % 360;
+      const norm = ((world + 540) % 360) - 180;
+      seat.classList.toggle("is-behind", Math.abs(norm) > 92);
+    });
+  }
+
+  function rotateTo(index) {
+    const target = -index * STEP;
+    const delta = ((target - state.angle) % 360 + 540) % 360 - 180;
+    state.angle += delta;
+    applyAngle();
+  }
+
+  function nearestIndex() {
+    const raw = Math.round(-state.angle / STEP) % CAPACITY;
+    return (raw + CAPACITY) % CAPACITY;
+  }
+
+  /* ---------------- 卡片节点 ---------------- */
+  function buildFront(card, index, total) {
+    const face = el("div", "ct-face ct-front");
+
+    const meta = el("div", "ct-meta");
+    meta.append(
+      el("span", "", card.date || "未记日期"),
+      el("span", "", `${pad2(index + 1)} / ${pad2(total)}`),
+    );
+    face.append(meta);
+
+    face.append(el("h3", "ct-title", card.title));
+
+    const summary = el("div", "ct-summary");
+    const lines = card.summary.length ? card.summary.slice(0, 3) : ["这张卡还没有内容总结，双击卡片可以补充。"];
+    for (const line of lines) {
+      summary.append(el("div", "ct-summary-line", line));
+    }
+    face.append(summary);
+
+    const clash = el("p", "ct-clash" + (card.clash ? "" : " is-empty"));
+    clash.append(el("b", "", "冲突点"));
+    clash.append(document.createTextNode("　" + (card.clash || "待补充")));
+    face.append(clash);
+
+    const note = el("div", "ct-note");
+    note.append(document.createTextNode("备注　"));
+    note.append(el("span", "", card.note || "（空，双击可写）"));
+    face.append(note);
+
+    return face;
+  }
+
+  function buildBack(card) {
+    const face = el("div", "ct-face ct-back");
+
+    const meta = el("div", "ct-meta");
+    meta.append(
+      el("span", "", card.date || "未记日期"),
+      el("span", "", TAPE_LABEL[card.tape] || "卡带"),
+    );
+    face.append(meta);
+
+    const mark = el("div", "ct-mark");
+    mark.append(el("div", "ct-mark-big", "知探"), el("div", "ct-mark-sub", "SAVED CARD"));
+    face.append(mark);
+
+    const foot = el("div", "ct-foot");
+    foot.append(document.createTextNode(card.title));
+    foot.append(el("br"));
+    foot.append(document.createTextNode("再点一下翻回正面"));
+    face.append(foot);
+
+    return face;
+  }
+
+  function buildGhost() {
+    const face = el("div", "ct-face");
+    return face;
+  }
+
+  function renderRing() {
+    const r = radius();
+    ring.replaceChildren();
+    const total = state.cards.length;
+
+    for (let i = 0; i < CAPACITY; i++) {
+      const seat = el("div", "ct-seat");
+      seat.dataset.index = String(i);
+      seat.style.transform = `rotateY(${i * STEP}deg) translateZ(${r}px)`;
+
+      const cardNode = el("div", "ct-card");
+      const card = state.cards[i];
+
+      if (!card) {
+        seat.classList.add("is-ghost");
+        cardNode.append(buildGhost());
+      } else {
+        cardNode.append(buildFront(card, i, total), buildBack(card));
+        cardNode.addEventListener("click", () => onCardClick(i));
+        cardNode.addEventListener("dblclick", event => {
+          event.preventDefault();
+          onCardDoubleClick(i);
+        });
+      }
+
+      seat.append(cardNode);
+      ring.append(seat);
+    }
+  }
+
+  function paintSeats() {
+    const seats = ring.querySelectorAll(".ct-seat");
+    seats.forEach((seat, i) => {
+      seat.classList.remove("is-focus", "is-dim", "is-hit", "is-flipped");
+      if (state.focus === i) {
+        seat.classList.add("is-focus");
+        if (state.flipped) seat.classList.add("is-flipped");
+      }
+    });
+
+    if (state.hits.length) {
+      seats.forEach((seat, i) => {
+        if (state.hits.includes(i)) seat.classList.add("is-hit");
+        else if (state.cards[i]) seat.classList.add("is-dim");
+      });
+    } else if (state.focus >= 0) {
+      seats.forEach((seat, i) => {
+        if (i !== state.focus && state.cards[i]) seat.classList.add("is-dim");
+      });
+    }
+  }
+
+  function updateEmpty() {
+    const empty = state.cards.length === 0;
+    emptyEl.classList.toggle("is-on", empty);
+    // 空态文案会压在正前方那张空卡上，给层打个标记让空卡收掉自己的角标
+    if (layer) layer.classList.toggle("is-empty", empty);
+    if (!empty) return;
+    const title = emptyEl.querySelector("h3");
+    const desc = emptyEl.querySelector("p");
+    if (title) title.textContent = `${TAPE_LABEL[state.tape]}卡带还是空的`;
+    if (desc) {
+      desc.textContent = state.tape === "debate"
+        ? "在工作台保存一段辩驳片段，就会落成一张卡。卡片由系统按官方 Title / Summary 自动总结，你可以自己改。"
+        : "在工作台保存一段帖主对话，就会落成一张卡。卡片由系统按官方 Title / Summary 自动总结，你可以自己改。";
+    }
+  }
+
+  function updatePicker() {
+    if (!picker) return;
+    picker.querySelectorAll(".ct-cell").forEach(cell => {
+      const key = cell.dataset.tape;
+      const size = state.cards.length && key === state.tape
+        ? state.cards.length
+        : counts()[key] || 0;
+      const small = cell.querySelector("small");
+      if (small) small.textContent = `${size} 张`;
+      cell.classList.toggle("is-active", key === state.tape);
+      cell.setAttribute("aria-pressed", String(key === state.tape));
+    });
+    if (nameEl) nameEl.textContent = `收藏卡带 · ${TAPE_LABEL[state.tape]}`;
+  }
+
+  /* ---------------- 交互 ---------------- */
+  function clearFocus() {
+    state.focus = -1;
+    state.flipped = false;
+  }
+
+  function step(direction) {
+    clearFocus();
+    state.angle -= direction * STEP;
+    applyAngle();
+    paintSeats();
+  }
+
+  function onCardClick(index) {
+    if (state.moved > DRAG_THRESHOLD) return;
+    if (!state.cards[index]) return;
+    window.clearTimeout(state.clickTimer);
+    state.clickTimer = window.setTimeout(() => {
+      if (state.focus === index) {
+        // 已聚焦：翻面
+        state.flipped = !state.flipped;
+        paintSeats();
+        return;
+      }
+      state.focus = index;
+      state.flipped = false;
+      rotateTo(index);
+      paintSeats();
+    }, 180);
+  }
+
+  function onCardDoubleClick(index) {
+    window.clearTimeout(state.clickTimer);
+    if (!state.cards[index]) return;
+    state.focus = index;
+    state.flipped = false;
+    rotateTo(index);
+    paintSeats();
+    openEdit(index);
+  }
+
+  /* ---------------- 编辑 ---------------- */
+  function openEdit(index) {
+    const card = state.cards[index];
+    if (!card) return;
+    state.editingId = card.id;
+    editEl.classList.remove("is-compact");
+    editEl.classList.add("is-on");
+
+    const head = editEl.querySelector(".ct-edit-head h4");
+    if (head) head.textContent = "编辑这张卡（系统已自动总结，可自行修改）";
+
+    const actions = editEl.querySelector(".ct-edit-actions");
+    if (actions) {
+      actions.replaceChildren();
+      const del = el("button", "ct-btn is-danger", "删除这张卡");
+      del.type = "button";
+      del.dataset.action = "delete";
+      const cancel = el("button", "ct-btn", "取消");
+      cancel.type = "button";
+      cancel.dataset.action = "cancel";
+      const save = el("button", "ct-btn is-primary", "保存修改");
+      save.type = "button";
+      save.dataset.action = "save";
+      actions.append(del, cancel, save);
+    }
+
+    const map = {
+      "ct-edit-title": card.title,
+      "ct-edit-date": card.date,
+      "ct-edit-summary": card.summary.join("\n"),
+      "ct-edit-clash": card.clash,
+      "ct-edit-note": card.note,
+    };
+    for (const [id, value] of Object.entries(map)) {
+      const field = document.getElementById(id);
+      if (field) field.value = value;
+    }
+    const first = document.getElementById("ct-edit-title");
+    if (first) first.focus();
+  }
+
+  function closeEdit() {
+    if (!editEl) return;
+    editEl.classList.remove("is-on", "is-compact");
+    state.editingId = "";
+  }
+
+  function saveEdit() {
+    const card = state.cards.find(item => item.id === state.editingId);
+    if (!card) {
+      closeEdit();
+      return;
+    }
+    const read = id => {
+      const field = document.getElementById(id);
+      return field ? field.value.trim() : "";
+    };
+    const summary = read("ct-edit-summary").split(/\n+/).map(line => line.trim()).filter(Boolean).slice(0, 4);
+    update(card.id, {
+      title: read("ct-edit-title") || card.title,
+      date: read("ct-edit-date"),
+      clash: read("ct-edit-clash"),
+      note: read("ct-edit-note"),
+      summary,
+    });
+    closeEdit();
+    reload();
+    refreshEntry();
+  }
+
+  /* 第一步：只切到确认态，把舞台让出来，先不播动画 */
+  function startDelete() {
+    const card = state.cards.find(item => item.id === state.editingId);
+    if (!card || state.deleting) return;
+    state.deleting = true;
+
+    editEl.classList.add("is-compact");
+    const head = editEl.querySelector(".ct-edit-head h4");
+    if (head) head.textContent = "删除这张卡？卡片会上下分开后消失";
+    const actions = editEl.querySelector(".ct-edit-actions");
+    if (actions) {
+      actions.replaceChildren();
+      const confirm = el("button", "ct-btn is-danger", "确认删除");
+      confirm.type = "button";
+      confirm.dataset.action = "confirm-delete";
+      const cancel = el("button", "ct-btn", "取消");
+      cancel.type = "button";
+      cancel.dataset.action = "cancel-delete";
+      actions.append(confirm, cancel);
+    }
+  }
+
+  /* 第二步：播分离动画，落幕后真正删掉 */
+  function finishDelete() {
+    const card = state.cards.find(item => item.id === state.editingId);
+    if (!card) return;
+    const id = card.id;
+    const seat = ring.querySelector(`.ct-seat[data-index="${state.focus}"]`);
+    if (seat) seat.classList.add("is-gone");
+
+    const split = el("div", "ct-split");
+    const front = buildFront(card, Math.max(0, state.focus), state.cards.length);
+    const makeHalf = position => {
+      const half = el("div", "ct-split-half " + position);
+      const inner = el("div", "ct-split-inner");
+      for (const child of Array.from(front.childNodes)) inner.append(child.cloneNode(true));
+      half.append(inner);
+      return half;
+    };
+    split.append(makeHalf("top"), makeHalf("bottom"));
+    for (const cls of ["d1", "d2", "d3", "d4"]) split.append(el("span", "ct-dust " + cls));
+    layer.append(split);
+
+    window.setTimeout(() => {
+      if (seat) seat.classList.remove("is-gone");
+      const node = layer.querySelector(".ct-split");
+      if (node) node.remove();
+      remove(id);
+      state.deleting = false;
+      closeEdit();
+      reload();
+      refreshEntry();
+    }, 900);
+  }
+
+  /* 取消删除：把动画和隐藏都收回去 */
+  function cancelDelete() {
+    state.deleting = false;
+    const seat = ring.querySelector(`.ct-seat[data-index="${state.focus}"]`);
+    if (seat) seat.classList.remove("is-gone");
+    const split = layer.querySelector(".ct-split");
+    if (split) split.remove();
+    closeEdit();
+  }
+
+  /* ---------------- 搜索 ---------------- */
+  function matches(card, query) {
+    const haystack = [card.date, card.title, card.clash, card.note, ...card.summary].join(" ").toLowerCase();
+    return haystack.includes(query);
+  }
+
+  function applySearch(jump) {
+    const query = state.query.trim().toLowerCase();
+    if (!query) {
+      state.hits = [];
+      hitEl.classList.remove("is-on");
+      paintSeats();
+      return;
+    }
+    state.hits = state.cards.map((card, index) => (matches(card, query) ? index : -1)).filter(index => index >= 0);
+    if (!state.hits.length) {
+      hitEl.textContent = `没有卡片命中「${state.query.trim()}」`;
+    } else {
+      hitEl.textContent = `命中 ${state.hits.length} 张 · ${jump ? "已转到第一张" : "回车跳转"}`;
+    }
+    hitEl.classList.add("is-on");
+    if (jump && state.hits.length) {
+      clearFocus();
+      rotateTo(state.hits[0]);
+    }
+    paintSeats();
+  }
+
+  /* ---------------- 打开 / 关闭 ---------------- */
+  function reload() {
+    state.cards = list(state.tape);
+    if (state.focus >= state.cards.length) clearFocus();
+    renderRing();
+    paintSeats();
+    updateEmpty();
+    updatePicker();
+  }
+
+  function open(tape) {
+    if (!layer) return;
+    if (tape === "auto") {
+      const stats = counts();
+      tape = stats.debate > stats.owner ? "debate" : "owner";
+    }
+    state.tape = tape === "debate" ? "debate" : "owner";
+    state.open = true;
+    state.angle = 0;
+    clearFocus();
+    state.query = "";
+    state.hits = [];
+    state.deleting = false;
+    if (searchInput) searchInput.value = "";
+    if (hitEl) hitEl.classList.remove("is-on");
+    if (picker) picker.classList.remove("is-open");
+    closeEdit();
+    layer.classList.add("is-on");
+    document.body.classList.add("ct-locked");
+    reload();
+    applyAngle();
+    if (goBtn) goBtn.disabled = true;
+  }
+
+  function close() {
+    if (!layer) return;
+    state.open = false;
+    closeEdit();
+    layer.classList.remove("is-on");
+    document.body.classList.remove("ct-locked");
+    const split = layer.querySelector(".ct-split");
+    if (split) split.remove();
+    ring.querySelectorAll(".ct-seat").forEach(seat => seat.classList.remove("is-gone"));
+    state.deleting = false;
+  }
+
+  /* ---------------- 账户页入口 ---------------- */
+  function refreshEntry() {
+    const stats = counts();
+    document.querySelectorAll("[data-tape-count]").forEach(node => {
+      const key = node.dataset.tapeCount;
+      node.textContent = `${stats[key] || 0} 张`;
+    });
+    document.querySelectorAll("[data-tape-last]").forEach(node => {
+      const key = node.dataset.tapeLast;
+      const cards = list(key);
+      node.textContent = cards.length ? cards[0].title : "还没有卡片";
+    });
+    document.querySelectorAll("[data-tape-entry]").forEach(node => {
+      const key = node.dataset.tapeEntry;
+      const count = stats[key] || 0;
+      node.classList.toggle("is-empty", count === 0);
+      const badge = node.querySelector("[data-tape-count]");
+      if (badge) badge.textContent = `${count} 张`;
+    });
+    const total = document.getElementById("tape-total");
+    if (total) total.textContent = String(stats.total);
+  }
+
+  /* ---------------- 绑定 ---------------- */
+  function bind() {
+    layer = document.getElementById("ct-layer");
+    if (!layer) return;
+    ring = document.getElementById("ct-ring");
+    stage = layer.querySelector(".ct-stage");
+    picker = document.getElementById("ct-picker");
+    nameEl = document.getElementById("ct-name");
+    hitEl = document.getElementById("ct-hit");
+    emptyEl = document.getElementById("ct-empty");
+    editEl = document.getElementById("ct-edit");
+    searchInput = document.getElementById("ct-search-input");
+    goBtn = document.getElementById("ct-go");
+
+    document.getElementById("ct-toggle").addEventListener("click", () => {
+      picker.classList.toggle("is-open");
+      const open = picker.classList.contains("is-open");
+      document.getElementById("ct-toggle").setAttribute("aria-expanded", String(open));
+    });
+
+    picker.querySelectorAll(".ct-cell").forEach(cell => {
+      cell.addEventListener("click", () => {
+        state.tape = cell.dataset.tape === "debate" ? "debate" : "owner";
+        state.angle = 0;
+        clearFocus();
+        state.hits = [];
+        state.query = "";
+        if (searchInput) searchInput.value = "";
+        if (hitEl) hitEl.classList.remove("is-on");
+        picker.classList.remove("is-open");
+        reload();
+        applyAngle();
+      });
+    });
+
+    document.getElementById("ct-close").addEventListener("click", close);
+    document.getElementById("ct-arrow-prev").addEventListener("click", () => step(-1));
+    document.getElementById("ct-arrow-next").addEventListener("click", () => step(1));
+
+    // 点击舞台空白处取消聚焦
+    stage.addEventListener("click", event => {
+      if (event.target === stage || event.target === ring) {
+        clearFocus();
+        paintSeats();
+      }
+    });
+
+    // 滚轮旋转
+    stage.addEventListener("wheel", event => {
+      if (Math.abs(event.deltaY) < 4) return;
+      event.preventDefault();
+      step(event.deltaY > 0 ? 1 : -1);
+    }, { passive: false });
+
+    // 拖拽旋转
+    stage.addEventListener("pointerdown", event => {
+      if (event.button !== 0) return;
+      state.dragging = true;
+      state.moved = 0;
+      state.dragStartX = event.clientX;
+      state.dragStartAngle = state.angle;
+      ring.classList.add("is-dragging");
+    });
+
+    stage.addEventListener("pointermove", event => {
+      if (!state.dragging) return;
+      const dx = event.clientX - state.dragStartX;
+      state.moved = Math.max(state.moved, Math.abs(dx));
+      state.angle = state.dragStartAngle + dx * 0.22;
+      applyAngle();
+    });
+
+    const endDrag = () => {
+      if (!state.dragging) return;
+      state.dragging = false;
+      ring.classList.remove("is-dragging");
+      // 吸附到最近座位
+      const snapped = Math.round(state.angle / STEP) * STEP;
+      state.angle = snapped;
+      applyAngle();
+      window.setTimeout(() => { state.moved = 0; }, 40);
+    };
+    stage.addEventListener("pointerup", endDrag);
+    stage.addEventListener("pointercancel", endDrag);
+    stage.addEventListener("pointerleave", endDrag);
+
+    // 搜索
+    searchInput.addEventListener("input", () => {
+      state.query = searchInput.value;
+      if (goBtn) goBtn.disabled = !state.query.trim();
+      applySearch(false);
+    });
+    searchInput.addEventListener("keydown", event => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        applySearch(true);
+      }
+    });
+    if (goBtn) {
+      goBtn.addEventListener("click", () => applySearch(true));
+    }
+
+    // 编辑气泡
+    editEl.addEventListener("click", event => {
+      const button = event.target.closest("[data-action]");
+      if (!button) return;
+      const action = button.dataset.action;
+      if (action === "cancel") closeEdit();
+      else if (action === "save") saveEdit();
+      else if (action === "delete") startDelete();
+      else if (action === "cancel-delete") cancelDelete(); else if (action === "confirm-delete") {
+        finishDelete();
+      }
+    });
+
+    // 键盘
+    document.addEventListener("keydown", event => {
+      if (!state.open) return;
+      if (event.key === "Escape") {
+        if (editEl.classList.contains("is-on")) {
+          if (state.deleting) cancelDelete();
+          else closeEdit();
+        } else {
+          close();
+        }
+        return;
+      }
+      if (editEl.classList.contains("is-on")) return;
+      if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
+      else if (event.key === "ArrowRight") { event.preventDefault(); step(1); }
+    });
+
+    // 尺寸变化重建
+    let resizeTimer = 0;
+    window.addEventListener("resize", () => {
+      if (!state.open) return;
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        renderRing();
+        paintSeats();
+      }, 160);
+    });
+
+    // 账户页 / 工作台入口
+    document.querySelectorAll("[data-open-tape]").forEach(node => {
+      node.addEventListener("click", () => open(node.dataset.openTape));
+    });
+
+    window.addEventListener("storage", event => {
+      if (event.key !== STORAGE_KEY) return;
+      refreshEntry();
+      if (state.open) reload();
+    });
+  }
+
+  /* ---------------- 对外接口 ---------------- */
+  window.ZhitanCardtape = {
+    open,
+    close,
+    refresh: refreshEntry,
+    list,
+    counts,
+    save(card) {
+      const saved = upsert(card);
+      refreshEntry();
+      if (state.open) reload();
+      return saved;
+    },
+    remove(id) {
+      remove(id);
+      refreshEntry();
+      if (state.open) reload();
+    },
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      bind();
+      refreshEntry();
+    });
+  } else {
+    bind();
+    refreshEntry();
+  }
+})();

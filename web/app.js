@@ -2068,11 +2068,13 @@ async function startQuestionnaire(raw, launch) {
     renderQuestionnaire(flow);
   } catch (error) {
     flow.failed = true;
+    if (await degradeQuestionnaire(flow, error.message)) return;
     if (flow.wantsSkip) {
       flow.complete = true;
+      await loadDirectPosts(flow.query);
       renderEntry();
       renderResults();
-      showView("results");
+      settleLaunchView(flow);
       return;
     }
     questionnaireError(flow, error.message, () => void startQuestionnaire(query, launch));
@@ -2105,8 +2107,7 @@ async function showQuestionnaireResults(flow) {
     renderEntry();
     renderResults();
     showView("results");
-    const original = flow.launch?.view === "workbench" && (findPostBySource(flow.launch.url) || makeEntryPost(flow.launch));
-    if (original) openWorkbench(original);
+    settleLaunchView(flow);
     // Supplemental web facts should never hold up the questionnaire or the matched posts.
     void fetchWebSearch(query).then(payload => {
       if (questionnaireFlow !== flow) return;
@@ -2136,9 +2137,10 @@ async function skipQuestionnaire() {
   if (!flow.result) {
     if (flow.failed) {
       flow.complete = true;
+      await loadDirectPosts(flow.query);
       renderEntry();
       renderResults();
-      showView("results");
+      settleLaunchView(flow);
       void fetchWebSearch(flow.query).then(payload => {
         if (questionnaireFlow !== flow) return;
         applyWebSearchPayload(payload);
@@ -2260,13 +2262,13 @@ function avatarColor(name) {
 }
 
 function applyTheme(mode, persist) {
-  const next = mode === "arcade" ? "arcade" : "warm";
+  const next = mode === "arcade" ? "arcade" : mode === "dark" ? "dark" : "warm";
   state.theme = next;
   if (document.documentElement.dataset.surface !== "zhihu") {
     document.documentElement.setAttribute("data-theme", next);
   }
   if (persist !== false) localStorage.setItem(THEME_KEY, next);
-  const label = next === "arcade" ? "街机复古" : "简约温馨";
+  const label = next === "arcade" ? "街机复古" : next === "dark" ? "深色" : "简约温馨";
   const rail = $("rail-mode-label");
   if (rail) rail.textContent = label;
   document.querySelectorAll(".mode-pick").forEach((btn) => {
@@ -3243,13 +3245,23 @@ function fillWorkbench(post) {
   if (!post) return;
   const title = makeEl("h2");
   setText(title, post.title || "");
+  // 工作台左栏说明白这段是什么：官方摘要，不是原帖正文
+  const summaryLabel = makeEl("p", "post-summary-label");
+  setText(summaryLabel, "观点概括");
   const summary = makeEl("div", "post-summary");
+  const hasSummary = Boolean(String(post.summary || "").trim());
   fillPreservedSummary(summary, post.summary || "");
+  if (!hasSummary) {
+    const blank = makeEl("span", "post-summary-line post-summary-blank");
+    setText(blank, "这条没拿到官方摘要，可以点下面的原帖查看。");
+    summary.append(blank);
+  }
   const authorWrap = makeEl("p");
   const author = makeEl("strong");
   setText(author, post.authorName || "");
-  authorWrap.append(author);
-  card.append(title, summary, authorWrap);
+  if (post.authorName) authorWrap.append(author);
+  card.append(title, summaryLabel, summary);
+  if (post.authorName) card.append(authorWrap);
   const href = safeHttpUrl(post.url);
   if (href) {
     const linkP = makeEl("p");
@@ -3259,14 +3271,19 @@ function fillWorkbench(post) {
   const hint = makeEl("p", "hint");
   if (post.isSample || state.dataMode === "sample") {
     setText(hint, `示意数据 · ${post.contentId || ""}`);
+    card.append(hint);
   } else {
+    // 回答列表只回摘要时没有作者和互动数据，别把「未知」显示成 0 赞同
     const when = formatDate(post.editTime || post.createTime);
-    setText(
-      hint,
-      `${formatCount(post.voteUpCount)} 赞同 · ${formatCount(post.commentCount)} 评论${when ? ` · ${when}` : ""}`,
-    );
+    const bits = [];
+    if (Number(post.voteUpCount) > 0) bits.push(`${formatCount(post.voteUpCount)} 赞同`);
+    if (Number(post.commentCount) > 0) bits.push(`${formatCount(post.commentCount)} 评论`);
+    if (when) bits.push(when);
+    if (bits.length) {
+      setText(hint, bits.join(" · "));
+      card.append(hint);
+    }
   }
-  card.append(hint);
   const back = makeEl("button", "text-link post-end-back js-back-results");
   back.type = "button";
   setText(back, "返回结果页");
@@ -5646,10 +5663,222 @@ function prepareLaunchView(view) {
   setSurface(view);
 }
 
+/* ==========================================================================
+   入口直达与降级
+   ========================================================================== */
+
+// 直接走官方检索接口取帖子，不经过问卷。
+// 问卷依赖模型配置，模型没配时这是唯一还能出知乎观点的路。
+async function loadDirectPosts(query) {
+  const q = String(query || "").trim();
+  if (!q) return false;
+  try {
+    const res = await fetch(`${GATEWAY_ORIGIN}/api/posts/search?q=${encodeURIComponent(q)}&limit=12`);
+    if (!res.ok) return false;
+    const data = await res.json();
+    const posts = (Array.isArray(data.posts) ? data.posts : [])
+      .filter(post => post && post.contentId && !post.isSample)
+      .map(post => decoratePostTags(post));
+    if (!posts.length) return false;
+    state.posts = posts;
+    state.dataMode = "official";
+    state.topicId = "";
+    state.topicKind = topicKindFromQuery(q);
+    state.note = "";
+    state.contrasts = [];
+    return true;
+  } catch (err) {
+    console.warn("[知探] 直接检索失败", err);
+    return false;
+  }
+}
+
+// 从知乎地址反推问题地址：回答页和问题页都能拿到 question 链接
+function questionUrlFromSource(value) {
+  try {
+    const parsed = new URL(String(value || ""));
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    if (parsed.hostname.replace(/^www\./, "") !== "zhihu.com") return "";
+    const hit = parsed.pathname.match(/\/question\/(\d+)/);
+    return hit ? `https://www.zhihu.com/question/${hit[1]}` : "";
+  } catch (err) {
+    return "";
+  }
+}
+
+// 把补回来的入口帖塞进结果集，返回结果页时也能看到它
+function rememberEntryPost(post) {
+  if (!post) return;
+  const key = sourceKeyFromUrl(post.url);
+  const exists = (state.posts || []).some((item) =>
+    item.contentId === post.contentId || (key && sourceKeyFromUrl(item.url) === key));
+  if (!exists) state.posts = [post, ...(state.posts || [])];
+}
+
+// 入口帖常常不在检索结果里：搜索只会回问题下的其他回答，
+// 点进来的那条对不上，摘要就是空的。这里按问题拉官方回答列表再按来源匹配。
+// 注意同一篇回答在列表里可能有「完整版」和「只有摘要的瘦版」两份，全部收下来再合并。
+async function fetchEntryPosts(launch) {
+  const key = sourceKeyFromUrl(launch?.url);
+  if (!key) return [];
+  const attempts = [];
+  const questionUrl = questionUrlFromSource(launch.url);
+  if (questionUrl) {
+    attempts.push(`${GATEWAY_ORIGIN}/api/posts/related?q=${encodeURIComponent(questionUrl)}&limit=10`);
+  }
+  const title = String(launch.title || launch.query || "").trim();
+  const alreadySearched = title && title === String(launch.query || launch.title || "").trim();
+  // 入口标题和检索词是同一个的话，loadDirectPosts 已经搜过一遍了，别再花一次配额
+  if (title && !alreadySearched) {
+    attempts.push(`${GATEWAY_ORIGIN}/api/posts/search?q=${encodeURIComponent(title)}&limit=10`);
+  }
+  const matches = [];
+  const seen = new Set();
+  for (const endpoint of attempts) {
+    try {
+      const res = await fetch(endpoint);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const posts = (Array.isArray(data.posts) ? data.posts : [])
+        .filter(post => post && post.contentId && !post.isSample)
+        .map(post => decoratePostTags(post));
+      posts
+        .filter(post => sourceKeyFromUrl(post.url) === key)
+        .forEach(post => {
+          const id = `${post.contentId}|${sourceKeyFromUrl(post.url)}`;
+          if (seen.has(id)) return;
+          seen.add(id);
+          matches.push(post);
+        });
+    } catch (err) {
+      console.warn("[知探] 入口帖补摘要失败", err);
+    }
+  }
+  return matches;
+}
+
+function entryScore(post) {
+  let score = 0;
+  if (String(post?.title || "").trim()) score += 4;
+  if (String(post?.summary || "").trim()) score += 2;
+  if (String(post?.authorName || "").trim()) score += 1;
+  if (Number(post?.voteUpCount) > 0) score += 1;
+  return score;
+}
+
+// 把几份同一篇帖子按字段拼起来：谁有标题用谁的，谁有摘要用谁的，别让瘦版把标题冲掉
+function mergeEntryPost(list, launch) {
+  const ranked = [...list].sort((a, b) => entryScore(b) - entryScore(a));
+  const base = { ...(ranked[0] || makeEntryPost(launch) || {}) };
+  for (const item of ranked.slice(1)) {
+    ["title", "headline", "summary", "authorName", "authorAvatar", "createTime", "editTime"].forEach((field) => {
+      if (!String(base[field] || "").trim() && String(item[field] || "").trim()) base[field] = item[field];
+    });
+    if (!Number(base.voteUpCount)) base.voteUpCount = Number(item.voteUpCount) || 0;
+    if (!Number(base.commentCount)) base.commentCount = Number(item.commentCount) || 0;
+    if (!Array.isArray(base.tags) || !base.tags.length) base.tags = Array.isArray(item.tags) ? item.tags : base.tags;
+  }
+  // 官方回答列表里的标题可能为空，退回入口带过来的标题
+  if (!String(base.title || "").trim()) {
+    const fallback = String(launch?.title || launch?.query || "").trim();
+    if (fallback) base.title = fallback;
+  }
+  // 用入口地址看原帖，去掉 utm 尾巴
+  const launchUrl = String(launch?.url || "").trim();
+  if (launchUrl) base.url = launchUrl;
+  return base;
+}
+
+// 入口帖：先看检索结果里有没有，没有就按问题补一次，最后才退回只有标题的空壳
+async function resolveEntryPost(launch) {
+  const cached = findPostBySource(launch?.url);
+  const matches = [];
+  if (cached) matches.push(cached);
+  if (!cached || !String(cached.summary || "").trim()) {
+    matches.push(...await fetchEntryPosts(launch));
+  }
+  if (!matches.length) return makeEntryPost(launch);
+  const merged = mergeEntryPost(matches, launch);
+  rememberEntryPost(merged);
+  return merged;
+}
+
+// 问卷走完或跳过后该落在哪个视图：帖子入口回工作台，其余回结果页
+async function settleLaunchView(flow) {
+  const launch = flow?.launch;
+  if (launch?.view === "workbench") {
+    let post = null;
+    try {
+      post = await resolveEntryPost(launch);
+    } catch (err) {
+      console.warn("[知探] 入口帖解析失败", err);
+      post = makeEntryPost(launch);
+    }
+    if (post) {
+      openWorkbench(post);
+      return;
+    }
+  }
+  showView("results");
+}
+
+function setResultsNote(text) {
+  const el = $("results-scenario");
+  if (!el) return;
+  setText(el, text);
+  el.hidden = false;
+}
+
+// 问卷模型没配置时自动降级，别让用户卡在错误页
+async function degradeQuestionnaire(flow, message) {
+  const raw = String(message || "");
+  if (!/尚缺调用地址|模型名|model_not_configured|未配置/i.test(raw)) return false;
+  flow.complete = true;
+  flow.degraded = true;
+  await loadDirectPosts(flow.query);
+  renderEntry();
+  renderResults();
+  setResultsNote("问卷模型还没配置，已直接展示知乎检索结果。");
+  settleLaunchView(flow);
+  return true;
+}
+
+// 从知乎具体帖子/文章进来：不弹问卷，直接开这一篇的工作台
+async function openEntryWorkbench(launch) {
+  const query = String(launch.query || launch.title || "").trim();
+  questionnaireFlow = { query, complete: true, launch, result: null };
+  if (query) {
+    commitCurrentQuestion(query);
+    const input = $("search-input");
+    if (input) input.value = query;
+  }
+  await loadDirectPosts(query);
+  // 先把这一篇的官方摘要补齐，再渲染，避免工作台先空一下再跳字
+  let post = null;
+  try {
+    post = await resolveEntryPost(launch);
+  } catch (err) {
+    console.warn("[知探] 入口帖解析失败", err);
+    post = makeEntryPost(launch);
+  }
+  renderEntry();
+  renderResults();
+  if (post) {
+    openWorkbench(post);
+    return;
+  }
+  showView("results");
+}
+
 async function applyLaunchIntent(launch) {
   if (!launch || !launch.view) return;
   if (launch.view === "account") {
     showView("account");
+    return;
+  }
+  // 带具体帖子地址的入口直接进工作台，问卷留给「搜索词」入口
+  if (launch.view === "workbench" && (launch.url || launch.title)) {
+    await openEntryWorkbench(launch);
     return;
   }
   await startQuestionnaire(launch.query || launch.title || state.query, launch);
@@ -5675,7 +5904,7 @@ async function loadSamples() {
 
 async function init() {
   const saved = localStorage.getItem(THEME_KEY);
-  state.theme = saved === "arcade" ? "arcade" : "warm";
+  state.theme = saved === "arcade" ? "arcade" : saved === "dark" ? "dark" : "warm";
   loadArcadeProgress();
   const launch = readLaunchIntent();
   if (launch.view === "results" || launch.view === "workbench" || launch.view === "account") {

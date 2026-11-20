@@ -1,68 +1,27 @@
 (() => {
-  const key = "zhitan-saved-tapes";
   const dialog = $("tape-dialog");
   let currentAuthor = null;
   let draft = null;
   let loadingDebate = null;
 
-  function read() {
-    try {
-      const items = JSON.parse(localStorage.getItem(key) || "[]");
-      return Array.isArray(items)
-        ? items.filter(tape => typeof tape?.title === "string" && Array.isArray(tape.entries)
-          && tape.entries.every(entry => typeof entry?.text === "string"))
-        : [];
-    } catch {
-      return [];
-    }
-  }
+  const store = () => window.ZhitanCardtape;
+  const read = () => (store() ? store().list() : []);
 
   function render() {
-    const items = read();
-    const list = $("tape-list");
-    list.replaceChildren();
-    if (!items.length) {
-      list.textContent = "还没有收藏的卡带。";
-      return;
-    }
-    for (const tape of items) {
-      const card = makeEl("details");
-      const label = makeEl("summary");
-      label.textContent = tape.title;
-      card.append(label);
-      if (Array.isArray(tape.summary) && tape.summary.length) {
-        const points = makeEl("ul");
-        for (const text of tape.summary) {
-          const point = makeEl("li");
-          point.textContent = text;
-          points.append(point);
-        }
-        card.append(points);
-      }
-      const excerpts = makeEl("ul");
-      for (const entry of tape.entries) {
-        const row = makeEl("li");
-        row.textContent = entry.label ? entry.label + " · " + entry.text : entry.text;
-        const url = safeHttpUrl(entry.url);
-        if (url) {
-          const source = makeEl("a");
-          source.href = url;
-          source.target = "_blank";
-          source.rel = "noopener noreferrer";
-          source.textContent = " 查看原帖";
-          row.append(source);
-        }
-        excerpts.append(row);
-      }
-      card.append(excerpts);
-      list.append(card);
-    }
+    if (store()) store().refresh();
   }
 
-  function select(title, entries) {
+  function select(title, entries, tape) {
     const id = title.normalize("NFKC").replace(/[\p{P}\s]+/gu, "").toLowerCase();
-    const existing = read().some(tape => tape.id === id);
-    draft = { id, title, entries, existing, preview: null };
+    const existing = read().some(item => item.id === id);
+    draft = {
+      id,
+      title,
+      entries,
+      existing,
+      preview: null,
+      tape: tape === "owner" ? "owner" : "debate",
+    };
     const options = $("tape-options");
     options.replaceChildren();
     for (const [index, entry] of entries.entries()) {
@@ -135,12 +94,12 @@
       return;
     }
     showStatus("");
-    select(title, entries);
+    select(title, entries, "debate");
   }
 
   $("tape-debate").addEventListener("click", event => void saveDebate(event.currentTarget));
   $("tape-author").addEventListener("click", () => {
-    if (currentAuthor) select(state.query, currentAuthor);
+    if (currentAuthor) select(state.query, currentAuthor, "owner");
   });
   $("tape-open-account").addEventListener("click", () => showView("account"));
   $("tape-close").addEventListener("click", () => dialog.close());
@@ -169,17 +128,29 @@
       $("tape-save").textContent = draft.existing ? "确认更新" : "确认保存";
       return;
     }
+    if (!store()) {
+      $("tape-dialog-status").textContent = "卡带模块尚未加载，请刷新页面后重试。";
+      return;
+    }
     try {
-      const { id, title, preview: summary } = draft;
-      const items = [{ id, title, entries, summary }, ...read().filter(tape => tape.id !== id)];
-      localStorage.setItem(key, JSON.stringify(items));
+      const { id, title, preview: summary, tape } = draft;
+      store().save({
+        id,
+        title,
+        tape,
+        summary,
+        entries,
+        date: "",
+        clash: "",
+        note: "",
+      });
     } catch {
       $("tape-dialog-status").textContent = "浏览器无法保存卡带，请检查本地存储设置。";
       return;
     }
     render();
     dialog.close();
-    showStatus("卡带已保存，可在账户页查看。", true);
+    showStatus("卡带已保存，可在收藏卡带里查看。", true);
   });
 
   window.ZhitanTapes = {
@@ -201,6 +172,6 @@
       if (account) account.hidden = true;
     },
   };
-  window.addEventListener("storage", event => { if (event.key === key) render(); });
+
   render();
 })();

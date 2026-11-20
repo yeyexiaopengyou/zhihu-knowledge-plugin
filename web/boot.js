@@ -1,13 +1,15 @@
 (function () {
   var key = "zhihu-knowledge-display-mode";
   var mode = localStorage.getItem(key);
-  if (mode !== "arcade" && mode !== "warm") mode = "warm";
+  if (mode !== "arcade" && mode !== "warm" && mode !== "dark") mode = "warm";
   var params = new URLSearchParams(location.search);
   var view = params.get("view") || "";
-  var direct = view === "results" || view === "workbench" || Boolean(params.get("q"));
-  document.documentElement.setAttribute("data-theme", direct ? mode : "warm");
-  document.documentElement.setAttribute("data-surface", direct ? "app" : "zhihu");
-  var incoming = params.get("from") === "zhihu" || direct;
+  // 账户页也属于 app 表面，要直接带上已保存的主题，否则深色下会先闪一帧暖色。
+  // 但它不是「从知乎进来」的入口，不该触发封皮，所以封面判定单独算。
+  var appView = view === "results" || view === "workbench" || view === "account" || Boolean(params.get("q"));
+  document.documentElement.setAttribute("data-theme", appView ? mode : "warm");
+  document.documentElement.setAttribute("data-surface", appView ? "app" : "zhihu");
+  var incoming = params.get("from") === "zhihu" || (appView && view !== "account");
   try {
     if (incoming) {
       document.documentElement.setAttribute("data-cover", "pending");

@@ -4,11 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>知探</title>
-  <script src="./boot.js?v=20261120v"></script>
+  <script src="./boot.js?v=20261121a"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261120s" />
+  <link rel="stylesheet" href="./styles.css?v=20261121b" />
+  <link rel="stylesheet" href="./cardtape.css?v=20261121c" />
   <link rel="stylesheet" href="./cover.css?v=20261121d" />
   <link rel="stylesheet" href="./debate-stage.css?v=2" />
   <link rel="stylesheet" href="./owner-card.css?v=1" />
@@ -185,6 +186,7 @@
             <h3>收藏卡带</h3>
             <button id="tape-debate" class="btn-secondary" type="button">保存辩驳片段</button>
             <button id="tape-author" class="btn-secondary" type="button" hidden>保存帖主对话</button>
+            <button id="tape-open-layer" class="btn-secondary" type="button" data-open-tape="auto">打开收藏卡带</button>
             <p id="tape-status" role="status">开始讨论后，可选择要保存的片段。</p>
           </section>
         </aside>
@@ -203,7 +205,25 @@
       <h1 class="account-title">账户</h1>
       <section class="account-card" id="tape-collection" aria-labelledby="tape-collection-title">
         <h2 id="tape-collection-title">我的收藏卡带</h2>
-        <div id="tape-list"></div>
+        <p class="tape-lead">卡片由系统按官方 Title / Summary 自动总结，你可以自己改。目前共 <span id="tape-total">0</span> 张。</p>
+        <div class="tape-entries">
+          <button type="button" class="tape-entry" data-tape-entry="owner" data-open-tape="owner">
+            <span class="tape-entry-head">
+              <span class="tape-entry-name">AI 帖主</span>
+              <span class="tape-entry-count" data-tape-count="owner">0 张</span>
+            </span>
+            <span class="tape-entry-last" data-tape-last="owner">还没有卡片</span>
+            <span class="tape-entry-go">打开卡带 →</span>
+          </button>
+          <button type="button" class="tape-entry" data-tape-entry="debate" data-open-tape="debate">
+            <span class="tape-entry-head">
+              <span class="tape-entry-name">AI 辩驳</span>
+              <span class="tape-entry-count" data-tape-count="debate">0 张</span>
+            </span>
+            <span class="tape-entry-last" data-tape-last="debate">还没有卡片</span>
+            <span class="tape-entry-go">打开卡带 →</span>
+          </button>
+        </div>
       </section>
       <div class="account-grid">
         <article class="account-card">
@@ -221,6 +241,10 @@
             <button type="button" class="mode-pick" data-mode="warm" aria-pressed="true">
               <span class="mode-name">简约温馨</span>
               <span class="mode-desc">米黄纸感底、深青绿文字，适合阅读。</span>
+            </button>
+            <button type="button" class="mode-pick" data-mode="dark" aria-pressed="false">
+              <span class="mode-name">深色</span>
+              <span class="mode-desc">深灰底、暖白文字，夜里看不刺眼。</span>
             </button>
             <button type="button" class="mode-pick" data-mode="arcade" aria-pressed="false">
               <span class="mode-name">街机复古</span>
@@ -319,7 +343,7 @@
 
   <script src="./debate-stage.js?v=2"></script>
   <script src="./cover.js?v=20261121d"></script>
-  <script src="./app.js?v=20261120v"></script>
+  <script src="./app.js?v=20261121e"></script>
   <dialog id="tape-dialog" class="pane" aria-labelledby="tape-title">
     <h2 id="tape-title">选择要保存的片段</h2>
     <form id="tape-form">
@@ -333,7 +357,80 @@
       <button id="tape-close" class="btn-secondary" type="button">取消</button>
     </form>
   </dialog>
+
+  <!-- 收藏卡带：全屏旋转木马（warm / dark / arcade 共用结构，样式由 cardtape.css 按主题切换） -->
+  <div id="ct-layer" class="ct-layer" role="dialog" aria-modal="true" aria-label="收藏卡带">
+    <div class="ct-bg"></div>
+
+    <div class="ct-picker" id="ct-picker">
+      <span class="ct-name" id="ct-name">收藏卡带</span>
+      <button class="ct-toggle" type="button" id="ct-toggle" aria-label="切换卡带" aria-expanded="false" aria-controls="ct-menu"></button>
+      <div class="ct-menu" id="ct-menu">
+        <button type="button" class="ct-cell is-active" data-tape="owner" aria-pressed="true">
+          <span>AI 帖主</span>
+          <small>0 张</small>
+        </button>
+        <button type="button" class="ct-cell" data-tape="debate" aria-pressed="false">
+          <span>AI 辩驳</span>
+          <small>0 张</small>
+        </button>
+      </div>
+    </div>
+
+    <div class="ct-search">
+      <input type="text" id="ct-search-input" placeholder="搜标题、总结、冲突点、备注" aria-label="搜索卡片" />
+      <button class="ct-go" type="button" id="ct-go" disabled>跳转</button>
+    </div>
+
+    <p class="ct-hit" id="ct-hit" role="status"></p>
+
+    <button class="ct-arrow is-prev" type="button" id="ct-arrow-prev" aria-label="上一张">‹</button>
+    <button class="ct-arrow is-next" type="button" id="ct-arrow-next" aria-label="下一张">›</button>
+
+    <div class="ct-stage">
+      <div class="ct-ring" id="ct-ring"></div>
+    </div>
+
+    <div class="ct-empty" id="ct-empty">
+      <h3>这张卡带还是空的</h3>
+      <p>在工作台保存一段片段，就会落成一张卡。</p>
+    </div>
+
+    <div class="ct-edit" id="ct-edit" role="group" aria-label="编辑卡片">
+      <div class="ct-edit-head">
+        <h4>编辑这张卡（系统已自动总结，可自行修改）</h4>
+        <span class="ct-edit-hint">双击卡片打开</span>
+      </div>
+      <div class="ct-edit-grid">
+        <div class="ct-field">
+          <label for="ct-edit-title">标题</label>
+          <input id="ct-edit-title" type="text" autocomplete="off" />
+        </div>
+        <div class="ct-field">
+          <label for="ct-edit-date">日期</label>
+          <input id="ct-edit-date" type="text" placeholder="2026-11-21" autocomplete="off" />
+        </div>
+        <div class="ct-field full">
+          <label for="ct-edit-summary">内容总结（每行一条）</label>
+          <textarea id="ct-edit-summary" rows="3"></textarea>
+        </div>
+        <div class="ct-field full">
+          <label for="ct-edit-clash">冲突点</label>
+          <textarea id="ct-edit-clash" rows="2"></textarea>
+        </div>
+        <div class="ct-field full">
+          <label for="ct-edit-note">备注</label>
+          <textarea id="ct-edit-note" rows="2"></textarea>
+        </div>
+      </div>
+      <div class="ct-edit-actions"></div>
+    </div>
+
+    <button class="ct-close" type="button" id="ct-close">关闭 Esc</button>
+  </div>
+
   <script src="./owner-card.js?v=20261120g"></script>
-  <script src="./tapes.js?v=2"></script>
+  <script src="./cardtape.js?v=20261121c"></script>
+  <script src="./tapes.js?v=20261121b"></script>
 </body>
 </html>
