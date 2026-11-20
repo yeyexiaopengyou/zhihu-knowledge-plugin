@@ -2830,6 +2830,9 @@ function fillPreservedSummary(el, value) {
 }
 
 function fillWorkbench(post) {
+  const questionnaire = new URL("/questionnaire/", GATEWAY_ORIGIN);
+  questionnaire.hash = new URLSearchParams({ q: String(state.query || post?.title || "").slice(0, 300) }).toString();
+  $("portrait-slot").href = questionnaire.href;
   const card = $("post-card");
   card.replaceChildren();
   if (!post) return;
@@ -4421,6 +4424,7 @@ function openWorkbenchSlot(key) {
   grantArcadeTool(key);
   closePetMood();
   closePetMenu();
+  if (key === "portrait") { $(id).click(); return; }
   const reveal = () => {
     const slot = $(id);
     if (!slot) return;

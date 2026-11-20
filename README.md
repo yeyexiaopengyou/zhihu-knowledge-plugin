@@ -35,3 +35,9 @@
 - 对外口径：产品故事见 `docs/产品说明计划书-帖主与辩驳.md`（含当前进度一节）；群里怎么说见 `docs/微信怎么发-辩驳进度沟通话术.md`。
 - 页面空框架在 `web/`。
 - 知乎 Access Secret 只放后端环境变量，不要写进前端或提交到 Git。可参考 `.env.example`。
+
+## 运行情景问卷
+
+使用 Node.js 22 或更高版本。将知乎比赛密钥保存到本机 `backend/知乎_key.txt`，在 `backend/` 目录运行 `npm start`。打开单帖工作台，点击「打开情景问卷」即可带入当前搜索问题；也可直接打开 [情景问卷](http://127.0.0.1:3000/questionnaire/)。答题后可查看匹配星级、依据和知乎原帖。
+
+问卷页面在 `web/questionnaire/`，API 在 `backend/topic-context/`，由团队网关统一提供。匿名会话保存在本机，运行 `npm test` 可以验证后端功能。
