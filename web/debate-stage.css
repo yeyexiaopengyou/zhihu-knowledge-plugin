@@ -471,6 +471,8 @@
 }
 .dm.is-stage .dm-cards,
 .dm.is-stage .dm-stage { display: none; }
+.dm.is-stage .dm-stage:has(.dm-error, .dm-offline, .debate-note) { display: block; }
+.dm.is-stage .dm-stage > :not(.dm-error, .dm-offline, .debate-note) { display: none; }
 .dm.is-stage .dm-bar {
   position: sticky;
   top: 0;

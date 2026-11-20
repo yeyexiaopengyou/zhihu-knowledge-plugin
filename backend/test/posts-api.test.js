@@ -68,6 +68,13 @@ async function startServer(t, service, serverConfig = config) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
+test("questionnaire entry without trailing slash redirects to the page directory", async (t) => {
+  const base = await startServer(t);
+  const result = await fetch(base + "/questionnaire?q=test", { redirect: "manual" });
+  assert.equal(result.status, 308);
+  assert.equal(result.headers.get("location"), "/questionnaire/?q=test");
+});
+
 test("the 14 fields match the unmodified shared contract and sample data", () => {
   const contract = readFileSync(new URL("../../docs/原帖数据包.md", import.meta.url), "utf8");
   const example = JSON.parse(contract.match(/```json\s*([\s\S]*?)```/)[1]);

@@ -699,6 +699,24 @@ html[data-surface="zhihu"] mark.kw {
 
 .query-block { margin-bottom: 8px; }
 
+.search-questionnaire { max-width: 820px; margin: 24px auto; }
+.search-questionnaire-query { font-size: 1.15rem; font-weight: 700; overflow-wrap: anywhere; }
+.search-questionnaire fieldset { margin: 0 0 18px; padding: 12px; border: 1px solid currentColor; border-radius: 10px; }
+.search-questionnaire legend { padding: 0 6px; font-weight: 700; }
+.search-questionnaire-option { display: flex; align-items: baseline; gap: 8px; padding: 7px; cursor: pointer; }
+.search-questionnaire-option input { flex: none; }
+.search-match { font-size: .88rem; }
+.search-match summary { cursor: pointer; }
+.pet-mood-tools[hidden] { display: none; }
+#tape-dialog { width: min(620px, 92vw); max-height: 80vh; overflow: auto; }
+#tape-dialog::backdrop { background: #152a2b80; }
+#tape-options label { display: flex; align-items: baseline; gap: 8px; margin-bottom: 12px; }
+#tape-collection { margin-bottom: 16px; }
+#tape-preview { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 8px; }
+.dm-tape-status:empty { display: none; }
+.dm-tape-status { color: #ebe9f4; font-size: 13px; }
+#results-scenario { overflow-wrap: anywhere; }
+
 .kw-bar {
   display: flex;
   flex-wrap: wrap;
@@ -3302,7 +3320,8 @@ html.is-debate-open .pet {
 .debate-retry,
 .dm-next,
 .dm-auto,
-.dm-digest {
+.dm-digest,
+.dm-tape-account {
   margin: 0;
   padding: 7px 12px;
   border: 0;
@@ -3718,38 +3737,6 @@ html.is-debate-open .pet {
   font-size: 9px;
   font-family: var(--font-ui);
   line-height: 1.4;
-}
-
-.debate-digest {
-  position: relative;
-  z-index: 1;
-  padding: 10px;
-  border: 1px solid #3A3366;
-  background: #15083B;
-}
-
-.debate-digest-title {
-  margin: 0 0 8px;
-  font-size: 13px;
-  color: #EBE9F4;
-}
-
-.debate-digest-block h4 {
-  margin: 0 0 4px;
-  color: #A6A2BC;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.debate-digest-block ul {
-  margin: 0 0 8px;
-  padding-left: 1.1em;
-  font-size: 13px;
-  color: #EBE9F4;
-}
-
-.debate-digest-block ul:last-child {
-  margin-bottom: 0;
 }
 
 .dm-ctl {

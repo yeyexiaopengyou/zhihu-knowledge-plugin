@@ -55,7 +55,9 @@ const focus = { study: { path: '考研 就业', school: '考研 择校', major: 
 export function buildSearchPlan(context) {
   const topic = context.topic;
   if (!topic) throw new DomainError(409, 'no_topic', '请先解析一个适用主题');
-  const broadBase = focus[topic.domain]?.[topic.intent] || topic.subject;
+  const broadBase = topic.intent === 'search'
+    ? (context.originalQuery || topic.subject).trim()
+    : focus[topic.domain]?.[topic.intent] || topic.subject;
   const discipline = context.status === 'answered' ? context.knownFacts?.find(f => f.name === 'discipline')?.value : '';
   const location = context.status === 'answered' && topic.domain === 'food' ? context.knownFacts?.find(f => f.name === 'location')?.value : '';
   const base = [discipline, location, broadBase].filter(Boolean).join(' ');

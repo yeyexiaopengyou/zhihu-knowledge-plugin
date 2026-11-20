@@ -745,7 +745,7 @@ const TIME_LIMIT_MS = 15 * 1000; // 15 秒
 let sharedEngine = null;
 
 function getEngine() {
-  if (!sharedEngine) sharedEngine = createDebateEngine({ llm: createLlmFromEnv() });
+  if (!sharedEngine) sharedEngine = createDebateEngine({ llm: getSharedLlm() });
   return sharedEngine;
 }
 

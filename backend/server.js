@@ -1,7 +1,8 @@
 import http from "node:http";
 import path from "node:path";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { loadBackendEnv, readConfig } from "./config.js";
+import { loadBackendEnv, readConfig, ROOT_DIR } from "./config.js";
 import { createOfficialClient } from "./official-client.js";
 import { createPostsService } from "./posts-service.js";
 import { createWebSearchService } from "./web-search-service.js";
@@ -9,8 +10,17 @@ import { handleDebate } from "./debate.js";
 import { questionUrlFromSource } from "./normalizer.js";
 
 import { createQuestionnaireGateway } from "./topic-context/server.js";
+import { readFinalKey } from "./topic-context/model-api.js";
+import { configureZhihuLlm } from "./llm.js";
 
 class RequestError extends Error {}
+
+const appAssets = new Map([
+  ["index.html", "text/html"],
+  ...["app.js", "boot.js", "debate-stage.js", "owner-card.js", "tapes.js"].map(name => [name, "text/javascript"]),
+  ...["styles.css", "debate-stage.css", "owner-card.css"].map(name => [name, "text/css"]),
+  ["data/sample-posts.json", "application/json"],
+]);
 
 function singleParameter(params, name) {
   if (params.getAll(name).length > 1) throw new RequestError(`${name} must appear at most once`);
@@ -76,6 +86,24 @@ export function createApiServer({ config = readConfig(), service, webService } =
   const questionnaire = createQuestionnaireGateway();
   const server = http.createServer(async (req, res) => {
     const pathname = (req.url || "").split("?")[0];
+    if (req.method === "GET" && pathname.startsWith("/app/")) {
+      const file = pathname.slice(5) || "index.html";
+      const type = appAssets.get(file);
+      if (!type) return json(res, 404, { error: { code: "not_found", message: "App asset not found" } });
+      try {
+        const data = await readFile(path.join(ROOT_DIR, "web", file));
+        res.writeHead(200, { "Content-Type": type + "; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+        res.end(data);
+      } catch {
+        json(res, 404, { error: { code: "not_found", message: "App asset not found" } });
+      }
+      return;
+    }
+    if (req.method === "GET" && pathname === "/questionnaire") {
+      res.writeHead(308, { Location: "/questionnaire/" + req.url.slice(pathname.length) });
+      res.end();
+      return;
+    }
     if (pathname.startsWith("/questionnaire/") || pathname.startsWith("/api/v1/topic-context/")) {
       await questionnaire(req, res);
       return;
@@ -161,6 +189,8 @@ export function createApiServer({ config = readConfig(), service, webService } =
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   loadBackendEnv();
   const config = readConfig();
+  config.accessSecret ||= readFinalKey();
+  configureZhihuLlm(config.accessSecret);
   const server = createApiServer({ config });
   server.on("error", (error) => {
     console.error(`Posts API failed to start (${error.code || "startup_error"})`);

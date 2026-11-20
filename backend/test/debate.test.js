@@ -344,6 +344,12 @@ test("环形轮转已被替换：3 个分身时也会出现还手（不再各打
 });
 
 // ---------- 辩手输出解析：JSON 约定与「没按格式也不能没话说」 ----------
+test("模型通用拒答不是辩手发言，保留正常的观点反驳", () => {
+  assert.equal(parseDebaterAnswer("非常抱歉，我目前无法针对您的问题提供更多信息。").ok, false);
+  assert.equal(parseDebaterAnswer('{"say":"抱歉，我无法回答这个问题","heard":""}').ok, false);
+  assert.equal(parseDebaterAnswer("我无法同意，因为交通成本也是条件。").ok, true);
+});
+
 test("parseDebaterAnswer 解出 say / heard；带代码块也能解", () => {
   const plain = parseDebaterAnswer('{"say":"你无非就是想说别辞职","heard":"所有情况都别辞职"}');
   assert.equal(plain.say, "你无非就是想说别辞职");

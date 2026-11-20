@@ -11,6 +11,9 @@ import { createPostReviewer } from './post-review.js';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const COOKIE = 'zhitan_context';
+const CLIENT_HEADER = 'x-zhitan-client';
+const CLIENT_VALUE = 'questionnaire';
+const localClientOrigin = /^(?:chrome-extension:\/\/[a-p]{32}|https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)$/u;
 const tokenOf = req => (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(`${COOKIE}=`))?.slice(COOKIE.length+1);
 const json = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(data)); };
 async function body(req) {
@@ -45,19 +48,44 @@ function createContextHandler(service, retriever, modelClient = createChatModelC
         res.end(content);
         return;
       }
-      if ((req.headers.origin && req.headers.origin !== `http://${host}`) || req.headers['sec-fetch-site'] === 'cross-site') throw new DomainError(403, 'origin_not_allowed', '问卷 API 只允许本机同源访问');
-      const token = tokenOf(req);
+      const origin = req.headers.origin;
+      const inline = req.headers[CLIENT_HEADER] === CLIENT_VALUE;
+      const isApi = route.startsWith('/api/v1/topic-context/');
+      const crossOrigin = (origin && origin !== `http://${host}`) || req.headers['sec-fetch-site'] === 'cross-site';
+      const approvedOrigin = origin && localClientOrigin.test(origin);
+      if (isApi && approvedOrigin && req.method === 'OPTIONS') {
+        res.writeHead(204, {
+          'Access-Control-Allow-Origin': origin,
+          'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Zhitan-Client',
+          'Access-Control-Allow-Private-Network': 'true',
+          Vary: 'Origin',
+        });
+        res.end();
+        return;
+      }
+      if (crossOrigin && !(isApi && inline && approvedOrigin)) throw new DomainError(403, 'origin_not_allowed', '问卷只允许本机知探页面访问');
+      if (isApi && inline && approvedOrigin) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+      }
+      const token = inline ? /^Bearer ([A-Za-z0-9_-]{43})$/u.exec(req.headers.authorization || '')?.[1] : tokenOf(req);
       if (route === '/api/v1/topic-context/model/status' && req.method === 'GET') { const { cacheKey, ...status } = automatic.info(); json(res, 200, status); return; }
-      if (route === '/api/v1/topic-context/model/resolve' && req.method === 'POST') { json(res, 200, await automatic.resolve(token, await body(req))); return; }
+      if (route === '/api/v1/topic-context/model/resolve' && req.method === 'POST') {
+        const input = await body(req);
+        json(res, 200, await automatic.resolve(token, input, { forSearch: inline }));
+        return;
+      }
       if (route.startsWith('/api/v1/topic-context/manual/')) throw new DomainError(410, 'mode_removed', '人工模式已停用，仅使用最终接口');
       if (route === '/api/v1/topic-context/session' && req.method === 'POST') {
         await body(req);
         // Avoid creating a new session on each refresh.
         if (token) {
           const session = await service.repo.transaction(s => { try { return { expiresAt: service.session(s, token).expiresAt }; } catch { return null; } });
-          if (session) { json(res, 200, session); return; }
+          if (session) { json(res, 200, inline ? { ...session, token } : session); return; }
         }
         const session = await service.createSession();
+        if (inline) { json(res, 201, session); return; }
         res.setHeader('Set-Cookie', `${COOKIE}=${session.token}; HttpOnly; SameSite=Strict; Path=/api/v1/topic-context; Max-Age=${Math.floor(service.ttlMs/1000)}`);
         json(res, 201, { expiresAt: session.expiresAt }); return;
       }
@@ -71,6 +99,9 @@ function createContextHandler(service, retriever, modelClient = createChatModelC
       if (route === '/api/v1/topic-context/posts' && req.method === 'POST') {
         const input = await body(req);
         if (!retriever) throw new DomainError(503, 'search_unavailable', '尚未配置帖子检索服务');
+        if (inline && typeof input?.topicKey === 'string' && (await service.get(token, input.topicKey)).status !== 'answered') {
+          throw new DomainError(409, 'questionnaire_required', '请先提交本次问卷，再查看筛选结果');
+        }
         json(res, 200, await retriever.search(token, input)); return;
       }
       if (req.method === 'GET' && /^\/api\/v1\/topic-context\/topic_[a-f0-9]{24}$/.test(route)) { json(res, 200, await service.get(token, route.split('/').at(-1))); return; }

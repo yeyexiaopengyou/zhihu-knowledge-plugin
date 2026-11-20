@@ -164,12 +164,13 @@
 
   // 辩驳准备好 → 帖主卡就位（owner 由 start 一起返回，不多发请求）
   wrap("renderDebatePersonas", function (debate) {
+    if (slot()?.querySelector(".owner-chat")) return;
     if (debate && debate.owner) render(debate.owner);
     else renderEmpty();
   });
 
   // 换帖 / 清空 → 回到空态，避免残留上一篇
-  wrap("resetDebateSlot", function () { renderEmpty(); });
+  wrap("resetDebateSlot", function () { authorSeq++; currentAuthor = null; renderEmpty(); });
 
   // 首屏：还没有任何数据时先给空态
   if (document.readyState === "loading") {
@@ -464,7 +465,7 @@
     function ask() {
       var question = String(input.value || "").trim();
       if (!question) return;
-      if (!currentAuthor) return;
+      if (!currentAuthor || send.disabled) return;
       input.value = "";
       pushBubble("user", question);
       history.push({ role: "user", text: question });
@@ -474,6 +475,7 @@
         ? gatewayPost("/api/debate/author/chat", { persona: currentAuthor, question: question, history: history.slice(-6) })
         : Promise.resolve({ ok: false });
       Promise.resolve(req).then(function (res) {
+        if (currentAuthor !== persona) return;
         send.disabled = false;
         send.textContent = "发送";
         if (!res || !res.ok) {
@@ -483,6 +485,7 @@
         var data = res.data || {};
         pushBubble("author", data.reply || "", data.grounded === false);
         history.push({ role: "author", text: data.reply || "" });
+        if (window.ZhitanTapes) window.ZhitanTapes.author(history);
       });
     }
 

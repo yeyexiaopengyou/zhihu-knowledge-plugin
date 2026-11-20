@@ -379,7 +379,7 @@
     ((this.debate && this.debate.personas) || []).forEach(function (persona, i) {
       var option = el("option");
       option.value = persona.personaId;
-      option.appendChild(text(option, "回 " + CH[i] + "方"));
+      text(option, "回 " + CH[i] + "方");
       pick.appendChild(option);
     });
 

@@ -47,12 +47,12 @@
   }
 
   function searchQuery() {
+    var input = document.querySelector('input[name="q"], input[type="search"], input[placeholder*="搜索"]');
+    if (input && input.value && input.value.trim()) return input.value.trim();
     try {
       var q = new URL(location.href).searchParams.get("q");
       if (q && q.trim()) return q.trim();
     } catch (err) {}
-    var input = document.querySelector('input[name="q"], input[type="search"]');
-    if (input && input.value && input.value.trim()) return input.value.trim();
     return "";
   }
 
@@ -102,7 +102,7 @@
     if (ctx.kind === "search") {
       return {
         label: "用知探筛选这批结果",
-        sub: "先过滤和对照，再决定点进哪一条",
+        sub: "先填写问卷，再看匹配的知乎帖子",
         disabled: !ctx.query,
         hint: ctx.query ? "" : "先在知乎完成搜索"
       };
@@ -110,14 +110,14 @@
     if (ctx.kind === "question") {
       return {
         label: "用知探筛选",
-        sub: "用这个问题进入知探结果页",
+        sub: "用这个问题生成筛选问卷",
         disabled: !ctx.query,
         hint: ctx.query ? "" : "正在读取问题标题"
       };
     }
     return {
       label: "用知探打开这篇",
-      sub: "直接进入这篇的工作台",
+      sub: "填写问卷后进入这篇的工作台",
       disabled: !ctx.url && !ctx.title,
       hint: ""
     };
