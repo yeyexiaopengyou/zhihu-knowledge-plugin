@@ -49,9 +49,11 @@ export { parseDebaterAnswer } from "./fallacies.js";
 
 // LLM 客户端（含六层成本防线）在 ./llm.js：辩驳引擎只依赖「一个 async 函数」这个形状，
 // 换模型 / 换供应商 / 接看山算力都只改那一个文件。
-import { createLlmFromEnv, llmStats } from "./llm.js";
+import { createLlmFromEnv, llmStats, getSharedLlm } from "./llm.js";
 // 交接给「收藏卡带」的那份总结在 ./digest.js：它属于对方的输入，不属于辩驳引擎
 import { buildDigest } from "./digest.js";
+import { buildOwnerAnswer } from "./owner.js";
+import { buildAuthorPersona, chatWithAuthor } from "./author.js";
 
 // ===================== 通用工具 =====================
 // 按中文句末标点切句，去空白与空句
@@ -419,11 +421,14 @@ export function createDebateEngine({ llm = null } = {}) {
     const personas = buildPersonas(list, clusterPersonas(list, { maxGroups }));
     if (personas.length < 2) throw new RangeError("至少需要 2 个立场不同的分身才能辩驳");
     const topic = list.find((post) => post.contentId === sourceContentId) || list[0];
+    // AI 帖主：就是「当前这篇」的那张分身卡，复用同一个 buildPersona，不新增任何调用。
+    // 不放进 personas（那是辩驳的 4 个参战者），单独一个 owner 字段，语义更清楚。
+    const owner = buildOwner(topic);
     return {
       debateId: `d_${Date.now().toString(36)}`,
       topicQuery: topic.title || "",
       sourceContentId: sourceContentId || topic.contentId,
-      personas, rounds: [], state: "in_progress", createdAt: new Date().toISOString(),
+      personas, owner, rounds: [], state: "in_progress", createdAt: new Date().toISOString(),
       scenario: typeof scenario === "string" && scenario ? scenario : null,
     };
   }
@@ -476,6 +481,14 @@ export function createDebateEngine({ llm = null } = {}) {
   }
 
   return { createDebate, runRound, mode };
+}
+
+// 「AI 帖主」= 当前这篇帖的分身卡。完全复用 buildPersona，只改两处：
+// personaId 标成 owner（不和 p1..p4 撞），名字用答主本人（它代表的就是这个人的回答）。
+function buildOwner(post) {
+  const persona = buildPersona(post, labelOf(post), 0);
+  const author = String(post?.authorName || "").trim();
+  return { ...persona, personaId: "owner", name: author || "原答主", isOwner: true };
 }
 
 // 把分组映射成分身：每组取第一篇可用帖子当代表
@@ -691,6 +704,7 @@ const TIME_LIMIT_MS = 15 * 1000; // 15 秒
 // 引擎延迟创建：server.js 先 import 本模块、之后才 loadBackendEnv()，
 // 所以模块顶层读环境变量一定是空的。这里改成第一次请求时才读。
 let sharedEngine = null;
+
 function getEngine() {
   if (!sharedEngine) sharedEngine = createDebateEngine({ llm: createLlmFromEnv() });
   return sharedEngine;
@@ -701,6 +715,8 @@ export { createLlmFromEnv, llmStats };
 // 「收藏卡带」要的那份总结（来源 / 印章 / takeaways）已拆到 ./digest.js。
 // 本文件只留辩驳引擎；这里转出，既有调用方与测试不用改。
 export { buildDigest };
+export { buildOwnerAnswer };
+export { buildAuthorPersona, chatWithAuthor };
 
 export async function handleDebate(req, res, route) {
   try {
@@ -767,7 +783,27 @@ async function dispatch(route, payload) {
     else next.hint = `本次 index=${roundIndex}，但传进来的 debate 只有 ${priorRounds.length} 轮（期望 index=${expected}）：上一轮的 debate 记得赋回本地变量，否则每轮都缺历史。`;
     return { round, debate: next };
   }
-  if (route === "/api/debate/digest") {
+  if (route === "/api/debate/author") {
+    // AI 帖主：作者人格卡（全文 + 本次检索里同一作者的其他回答摘要）
+    const { post, siblings } = payload || {};
+    return buildAuthorPersona({ post, siblings: Array.isArray(siblings) ? siblings : [] });
+  }
+  if (route === "/api/debate/author/chat") {
+    // 与这个角色对话/辩论：1 次模型调用，答案必须落在原文里
+    const { persona, question, history } = payload || {};
+    const result = await chatWithAuthor({
+      persona, question, history: Array.isArray(history) ? history : [], llm: getSharedLlm(),
+    });
+    if (!result.ok) throw new HttpError(result.code === "empty_question" ? 400 : 503, result.code, "这个角色暂时答不上话，稍后再试");
+    return result;
+  }  if (route === "/api/debate/owner") {
+    // AI 帖主：把整场辩驳收成一份综合回答（整合观点 + 剔除被判谬误的部分）
+    const { debate } = payload || {};
+    if (!debate || !Array.isArray(debate.personas)) {
+      throw new HttpError(400, "invalid_params", "缺少 debate，或 debate.personas 不是数组");
+    }
+    return buildOwnerAnswer(debate);
+  }  if (route === "/api/debate/digest") {
     const { debate } = payload || {};
     if (!debate || !Array.isArray(debate.personas)) {
       throw new HttpError(400, "invalid_params", "缺少 debate，或 debate.personas 不是数组");
