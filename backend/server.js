@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { loadBackendEnv, readConfig } from "./config.js";
 import { createOfficialClient } from "./official-client.js";
 import { createPostsService } from "./posts-service.js";
+import { createWebSearchService } from "./web-search-service.js";
 import { handleDebate } from "./debate.js";
 import { questionUrlFromSource } from "./normalizer.js";
 
@@ -14,7 +15,7 @@ function singleParameter(params, name) {
   return params.get(name);
 }
 
-function searchParameters(params, defaultLimit) {
+function searchParameters(params, defaultLimit, maxLimit = 10) {
   const query = singleParameter(params, "q")?.trim();
   if (!query || query.length > 300) throw new RequestError("q is required and must contain 1-300 characters");
   const rawLimit = singleParameter(params, "limit");
@@ -23,7 +24,7 @@ function searchParameters(params, defaultLimit) {
     if (!/^\d+$/.test(rawLimit) || !Number.isSafeInteger(Number(rawLimit)) || Number(rawLimit) < 1) {
       throw new RequestError("limit must be a positive integer");
     }
-    limit = Math.min(Number(rawLimit), 10);
+    limit = Math.min(Number(rawLimit), maxLimit);
   }
   return { query, limit };
 }
@@ -57,8 +58,14 @@ function json(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
-export function createApiServer({ config = readConfig(), service } = {}) {
+export function createApiServer({ config = readConfig(), service, webService } = {}) {
   const postsService = service || createPostsService({
+    officialClient: createOfficialClient(config),
+    hasCredentials: Boolean(config.accessSecret),
+    cacheTtlMs: config.cacheTtlMs,
+    cacheMaxEntries: config.cacheMaxEntries,
+  });
+  const webSearchService = webService || createWebSearchService({
     officialClient: createOfficialClient(config),
     hasCredentials: Boolean(config.accessSecret),
     cacheTtlMs: config.cacheTtlMs,
@@ -98,6 +105,12 @@ export function createApiServer({ config = readConfig(), service } = {}) {
     try {
       if (route === "/api/health") {
         json(res, 200, postsService.health());
+      } else if (route === "/api/web/search") {
+        for (const name of url.searchParams.keys()) {
+          if (!["q", "limit"].includes(name)) throw new RequestError("Only q and limit are supported for web search");
+        }
+        const { query, limit } = searchParameters(url.searchParams, 5, 20);
+        json(res, 200, await webSearchService.search(query, limit));
       } else if (route === "/api/posts/search" || route === "/api/posts/related") {
         const related = route === "/api/posts/related";
         const { query, limit } = searchParameters(url.searchParams, related ? 5 : 10);

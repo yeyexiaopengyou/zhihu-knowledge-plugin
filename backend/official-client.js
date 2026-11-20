@@ -3,6 +3,9 @@ import {
   normalizeOfficialResponse, normalizeQuestionAnswersResponse, questionUrlFromSource,
 } from "./normalizer.js";
 
+import { normalizeWebResponse } from "./web-normalizer.js";
+
+export const OFFICIAL_WEB_SEARCH_URL = "https://developer.zhihu.com/api/v1/content/global_search";
 export const OFFICIAL_SEARCH_URL = "https://developer.zhihu.com/api/v1/content/zhihu_search";
 export const OFFICIAL_ANSWERS_URL = "https://developer.zhihu.com/api/v1/content/question_answers";
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -87,7 +90,7 @@ export function createOfficialClient({
     });
   }
 
-  async function httpRequest(endpoint, params) {
+  async function httpRequest(endpoint, params, webSearch = false) {
     const url = new URL(endpoint);
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
     const signal = AbortSignal.timeout(timeoutMs);
@@ -104,10 +107,18 @@ export function createOfficialClient({
       });
       if (!response.ok) {
         await response.body?.cancel();
-        throw new OfficialSearchError(response.status === 429 ? "rate_or_quota_limited" : "http_error");
+        // Preserve existing post-interface reasons; web permissions are explicit.
+        const reason = webSearch && response.status === 401 ? "auth_error"
+          : webSearch && response.status === 403 ? "permission_denied"
+          : response.status === 429 ? "rate_or_quota_limited" : "http_error";
+        throw new OfficialSearchError(reason);
       }
       const payload = await readJson(response);
-      if (payload?.Code !== 0) throw new OfficialSearchError(responseError(payload));
+      if (webSearch && typeof payload?.Code !== "number") throw new OfficialSearchError("invalid_response");
+      if (payload?.Code !== 0) {
+        throw new OfficialSearchError(webSearch && payload?.Code === 20001
+          ? "auth_error" : responseError(payload));
+      }
       return payload;
     } catch (error) {
       if (signal.aborted) throw new OfficialSearchError("timeout");
@@ -134,6 +145,15 @@ export function createOfficialClient({
   }
 
   return {
+    async webSearch(query, limit = 5) {
+      if (!accessSecret) throw new OfficialSearchError("missing_credentials");
+      const count = Math.min(20, Math.max(1, limit));
+      // V1 uses the documented GET directly, independent of the posts transport.
+      // Reuse the same auth, bounded JSON reader, timeout, and redirect policy.
+      const payload = await httpRequest(OFFICIAL_WEB_SEARCH_URL, { Query: query, Count: count }, true);
+      try { return normalizeWebResponse(payload); }
+      catch { throw new OfficialSearchError("invalid_response"); }
+    },
     async search(query, limit) {
       const count = Math.min(10, Math.max(1, limit));
       return request(OFFICIAL_SEARCH_URL, { Query: query, Count: count },
