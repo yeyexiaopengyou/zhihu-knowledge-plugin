@@ -705,6 +705,8 @@ html[data-surface="zhihu"] mark.kw {
 .search-questionnaire legend { padding: 0 6px; font-weight: 700; }
 .search-questionnaire-option { display: flex; align-items: baseline; gap: 8px; padding: 7px; cursor: pointer; }
 .search-questionnaire-option input { flex: none; }
+.search-questionnaire-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0 0; }
+.search-questionnaire #questionnaire-submit { margin-top: 8px; }
 .search-match { font-size: .88rem; }
 .search-match summary { cursor: pointer; }
 .pet-mood-tools[hidden] { display: none; }

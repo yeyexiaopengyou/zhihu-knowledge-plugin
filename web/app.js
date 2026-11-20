@@ -2015,7 +2015,9 @@ function renderQuestionnaire(flow) {
   $("questionnaire-form").hidden = false;
   setText($("questionnaire-status"), context.status === "answered"
     ? "已带入之前的选项。确认或修改后提交。"
-    : "选择希望筛选的条件。不确定的题目可以选「不确定 / 暂不提供」。");
+    : context.status === "skipped"
+      ? "上次已跳过这份问卷，可以直接再跳过，或重新选择后提交。"
+      : "选择希望筛选的条件。不确定的题目可以先跳过。");
 }
 
 async function startQuestionnaire(raw, launch) {
@@ -2042,8 +2044,10 @@ async function startQuestionnaire(raw, launch) {
   $("questionnaire-form").hidden = true;
   $("questionnaire-submit").disabled = false;
   $("questionnaire-retry").hidden = true;
+  const skipBtn = $("questionnaire-skip");
+  if (skipBtn) skipBtn.disabled = false;
   setText($("questionnaire-query"), query);
-  setText($("questionnaire-status"), "正在根据知乎搜索问题生成问卷…");
+  setText($("questionnaire-status"), "正在根据知乎搜索问题生成问卷…也可以先跳过。");
   showView("questionnaire");
   try {
     const session = await questionnaireRequest("session", "POST", {}, flow);
@@ -2057,9 +2061,20 @@ async function startQuestionnaire(raw, launch) {
       throw new Error(result.explanation || "这次未能生成问卷，请重试或换个搜索词。");
     }
     flow.result = result;
+    if (flow.wantsSkip) {
+      await skipQuestionnaire();
+      return;
+    }
     renderQuestionnaire(flow);
   } catch (error) {
     flow.failed = true;
+    if (flow.wantsSkip) {
+      flow.complete = true;
+      renderEntry();
+      renderResults();
+      showView("results");
+      return;
+    }
     questionnaireError(flow, error.message, () => void startQuestionnaire(query, launch));
   }
 }
@@ -2100,6 +2115,58 @@ async function showQuestionnaireResults(flow) {
     });
   } catch (error) {
     questionnaireError(flow, error.message, () => void showQuestionnaireResults(flow));
+  }
+}
+
+
+async function skipQuestionnaire() {
+  const flow = questionnaireFlow;
+  const button = $("questionnaire-skip");
+  const submit = $("questionnaire-submit");
+  if (!flow || button?.disabled) return;
+  if (flow.complete) {
+    showView("results");
+    return;
+  }
+  flow.wantsSkip = true;
+  if (button) button.disabled = true;
+  if (submit) submit.disabled = true;
+  $("questionnaire-retry").hidden = true;
+  setText($("questionnaire-status"), "已跳过问卷，正在查找知乎帖子…");
+  if (!flow.result) {
+    if (flow.failed) {
+      flow.complete = true;
+      renderEntry();
+      renderResults();
+      showView("results");
+      void fetchWebSearch(flow.query).then(payload => {
+        if (questionnaireFlow !== flow) return;
+        applyWebSearchPayload(payload);
+        renderWebFacts();
+      });
+    }
+    if (button) button.disabled = false;
+    if (submit) submit.disabled = false;
+    return;
+  }
+  try {
+    const { topic, questionnaire, context } = flow.result;
+    flow.saved = await questionnaireRequest("answers", "PUT", {
+      topicKey: topic.key,
+      questionnaireVersion: questionnaire.version,
+      expectedRevision: context.revision,
+      status: "skipped",
+      answers: {},
+    }, flow);
+    if (questionnaireFlow === flow) await showQuestionnaireResults(flow);
+  } catch (error) {
+    questionnaireError(flow, error.message, () => void skipQuestionnaire());
+    flow.failed = true;
+  } finally {
+    if (questionnaireFlow === flow) {
+      if (button) button.disabled = false;
+      if (submit) submit.disabled = false;
+    }
   }
 }
 
@@ -2569,6 +2636,31 @@ function enterZhiTan() {
   const typed = String(input ? input.value : "").trim();
   void startQuestionnaire(typed || state.query);
 }
+
+function coverAvailable() {
+  return Boolean(window.ZhtanCover);
+}
+
+function playCoverIfNeeded(fromPage) {
+  if (!coverAvailable()) return Promise.resolve();
+  return window.ZhtanCover.play({ fromPage: !!fromPage, markSeen: true });
+}
+
+function replayCover() {
+  if (!coverAvailable()) {
+    showView("entry");
+    return;
+  }
+  void window.ZhtanCover.play({ fromPage: false, markSeen: true, replay: true }).then(() => {
+    enterZhiTan();
+  });
+}
+
+async function enterZhiTanFromPage() {
+  await playCoverIfNeeded(true);
+  enterZhiTan();
+}
+
 
 function extensionRuntime() {
   const api = globalThis.chrome;
@@ -5123,8 +5215,8 @@ function bindPet() {
     if (!btn) return;
     const act = btn.dataset.act;
     closePetMenu();
-    if (act === "enter") enterZhiTan();
-    else if (act === "replay") showView("entry");
+    if (act === "enter") void enterZhiTanFromPage();
+    else if (act === "replay") replayCover();
     else if (act === "account") showView("account");
     else if (act === "follow") setFollowing(!pet.following);
     else if (act === "idle") {
@@ -5400,7 +5492,7 @@ function bindChrome() {
   });
   $("brand").addEventListener("click", (event) => {
     event.preventDefault();
-    if (state.view === "entry") enterZhiTan();
+    if (state.view === "entry") void enterZhiTanFromPage();
     else showView("results");
   });
   $("nav-account").addEventListener("click", () => showView("account"));
@@ -5435,14 +5527,17 @@ function bindChrome() {
     void startQuestionnaire(input ? input.value : state.query);
   });
   $("questionnaire-form").addEventListener("submit", submitQuestionnaire);
-  $("enter-from-zhihu").addEventListener("click", () => enterZhiTan());
+  $("questionnaire-skip").addEventListener("click", () => void skipQuestionnaire());
+  $("enter-from-zhihu").addEventListener("click", () => {
+    void enterZhiTanFromPage();
+  });
   document.addEventListener("click", (event) => {
     const back = event.target.closest(".js-back-results");
     if (!back) return;
     event.preventDefault();
     showView("results");
   });
-  $("replay-entry").addEventListener("click", () => showView("entry"));
+  $("replay-entry").addEventListener("click", () => replayCover());
   document.querySelectorAll(".js-connect-zhihu").forEach((btn) => {
     btn.addEventListener("click", openConnectDialog);
   });
@@ -5603,6 +5698,11 @@ async function init() {
   }
   renderEntry();
   renderResults();
+  const pendingCover = document.documentElement.getAttribute("data-cover") === "pending"
+    || (Boolean(launch.view) && launch.view !== "account" && coverAvailable());
+  if (pendingCover && coverAvailable()) {
+    await window.ZhtanCover.play({ fromPage: false, markSeen: true });
+  }
   if (launch.view) await applyLaunchIntent(launch);
   else if (location.hash === "#results") showView("results");
   else if (location.hash === "#account") showView("account");

@@ -4,11 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>知探</title>
-  <script src="./boot.js"></script>
+  <script src="./boot.js?v=20261120v"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261120k" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=20261120s" />
+  <link rel="stylesheet" href="./cover.css?v=20261120x" />
   <link rel="stylesheet" href="./debate-stage.css?v=2" />
   <link rel="stylesheet" href="./owner-card.css?v=1" />
 </head>
@@ -66,7 +67,11 @@
         <p class="zhihu-follow" id="entry-follow">6 个示意回答 · 未请求到官方结果</p>
 
         <div class="entry-cta" id="entry-cta">
-          <button type="button" id="enter-from-zhihu" class="entry-cta-btn">用知探筛选这批结果</button>
+          <div class="zhtan-magnet entry-magnet" id="enter-from-zhihu-magnet">
+            <div class="zhtan-magnet__inner">
+              <button type="button" id="enter-from-zhihu" class="entry-cta-btn">用知探筛选这批结果</button>
+            </div>
+          </div>
           <p class="entry-cta-sub">先帮你过滤和对照，再决定点进哪一条</p>
         </div>
 
@@ -84,7 +89,10 @@
           <div id="questionnaire-questions"></div>
           <button class="btn-primary" id="questionnaire-submit" type="submit">提交并查看筛选结果</button>
         </form>
-        <button class="btn-secondary" id="questionnaire-retry" type="button" hidden>重试</button>
+        <div class="search-questionnaire-actions">
+          <button class="btn-secondary" id="questionnaire-skip" type="button">跳过问卷</button>
+          <button class="btn-secondary" id="questionnaire-retry" type="button" hidden>重试</button>
+        </div>
       </div>
     </section>
 
@@ -282,8 +290,36 @@
 
   <div id="debate-modal" class="dm" hidden></div>
 
+  <div id="zhtan-blackout" class="zhtan-cover-layer" aria-hidden="true"></div>
+  <div id="zhtan-bloom" class="zhtan-cover-layer" aria-hidden="true"></div>
+  <div id="zhtan-cover" class="zhtan-cover-layer" hidden>
+    <div class="zhtan-cover-track" id="zhtan-cover-track">
+      <div class="zhtan-cover-stage" id="zhtan-cover-stage">
+        <div class="zhtan-cover-frame" id="zhtan-cover-frame">
+          <img id="zhtan-cover-media" class="zhtan-cover-media" src="./cover/lanterns.jpg" alt="" draggable="false" />
+          <div id="zhtan-cover-scrim" class="zhtan-cover-scrim"></div>
+          <div id="zhtan-cover-overlay" class="zhtan-cover-overlay">
+            <div class="zhtan-cover-copy">
+              <p class="l1">众里寻他千百度。</p>
+              <p class="l2">不是没有看见，是看见的太多。</p>
+              <p class="l3">知探把对照摊开，<br />让事实被看见。</p>
+              <div class="zhtan-magnet go-magnet" id="zhtan-cover-go-wrap">
+                <div class="zhtan-magnet__inner">
+                  <button type="button" id="zhtan-cover-go" class="zhtan-cover-go">进入知探</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <h1 id="zhtan-cover-title" class="zhtan-cover-title">知探</h1>
+        <p id="zhtan-cover-hint" class="zhtan-cover-hint">向下滚动进入</p>
+      </div>
+    </div>
+  </div>
+
   <script src="./debate-stage.js?v=2"></script>
-  <script src="./app.js?v=20261120k"></script>
+  <script src="./cover.js?v=20261120y"></script>
+  <script src="./app.js?v=20261120v"></script>
   <dialog id="tape-dialog" class="pane" aria-labelledby="tape-title">
     <h2 id="tape-title">选择要保存的片段</h2>
     <form id="tape-form">

@@ -1,0 +1,280 @@
+/* 知探首次入场封皮。不影响正式主题色盘。 */
+
+.zhtan-magnet {
+  position: relative;
+  display: inline-block;
+}
+
+.zhtan-magnet__inner {
+  will-change: transform;
+}
+
+.entry-magnet {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+}
+
+html[data-cover="pending"],
+html[data-cover="pending"] body,
+html.zhtan-cover-open,
+html.zhtan-cover-open body {
+  background: #000 !important;
+}
+
+html[data-cover="pending"] body > :not(.zhtan-cover-layer),
+html.zhtan-cover-pending-hide > :not(.zhtan-cover-layer) {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+html.zhtan-cover-open:not(.zhtan-cover-scrolling),
+html.zhtan-cover-open:not(.zhtan-cover-scrolling) body {
+  overflow: hidden !important;
+  height: 100% !important;
+  min-height: 100% !important;
+}
+
+html.zhtan-cover-open.zhtan-cover-scrolling {
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  scrollbar-width: none;
+  height: auto !important;
+  min-height: 100% !important;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.zhtan-cover-open.zhtan-cover-scrolling::-webkit-scrollbar {
+  display: none;
+}
+
+html.zhtan-cover-open.zhtan-cover-scrolling body {
+  overflow: visible !important;
+  height: auto !important;
+  min-height: 0 !important;
+  transform: none !important;
+  filter: none !important;
+}
+
+html.zhtan-cover-open:not([data-cover-leaving]) body > :not(.zhtan-cover-layer):not(script) {
+  display: none !important;
+}
+
+html[data-cover-leaving] body > :not(.zhtan-cover-layer):not(script) {
+  pointer-events: none !important;
+  transform: scale(1.04);
+  transform-origin: 50% 50%;
+  filter: blur(14px) saturate(0.85);
+  opacity: 0;
+  transition:
+    transform 0.82s cubic-bezier(0.22, 0.61, 0.36, 1),
+    filter 0.82s cubic-bezier(0.22, 0.61, 0.36, 1),
+    opacity 0.72s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.zhtan-cover-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+#zhtan-blackout {
+  z-index: 100040;
+  background: #000;
+  opacity: 0;
+}
+
+html[data-cover="pending"] #zhtan-blackout {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+#zhtan-bloom {
+  z-index: 100041;
+  background: radial-gradient(circle at 50% 48%, rgba(255, 236, 200, 0.72) 0%, rgba(255, 214, 150, 0.2) 14%, transparent 42%);
+  opacity: 0;
+}
+
+#zhtan-bloom.is-pulse {
+  animation: zhtan-cover-bloom 1.9s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+}
+
+@keyframes zhtan-cover-bloom {
+  0% { opacity: 0; }
+  28% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+#zhtan-cover {
+  z-index: 100010;
+  height: 100%;
+  height: 100dvh;
+  background: #000;
+  opacity: 0;
+  overflow: hidden;
+}
+
+#zhtan-cover::-webkit-scrollbar {
+  display: none;
+}
+
+#zhtan-cover.is-show {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: auto;
+  min-height: 100dvh;
+  overflow: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+#zhtan-cover[hidden] {
+  display: none;
+}
+
+#zhtan-cover.is-show[hidden] {
+  display: block;
+}
+
+.zhtan-cover-track {
+  position: relative;
+}
+
+.zhtan-cover-stage {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.zhtan-cover-frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  will-change: clip-path;
+}
+
+.zhtan-cover-media {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform-origin: center center;
+  will-change: transform;
+  user-select: none;
+  pointer-events: none;
+}
+
+.zhtan-cover-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(78% 68% at 50% 50%, transparent 28%, rgba(0, 0, 0, 0.62) 100%);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.zhtan-cover-title {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-weight: 600;
+  font-size: var(--se-title-size, 72px);
+  letter-spacing: 0.5em;
+  text-indent: 0.5em;
+  white-space: nowrap;
+  color: #fff;
+  text-shadow: 0 10px 48px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.zhtan-cover-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8%;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0.32em;
+  text-indent: 0.32em;
+  color: rgba(255, 255, 255, 0.74);
+  pointer-events: none;
+}
+
+.zhtan-cover-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 8vh 8vw 12vh;
+  opacity: 0;
+}
+
+.zhtan-cover-copy {
+  text-align: center;
+  color: #fff;
+  text-shadow: 0 8px 36px rgba(0, 0, 0, 0.45);
+}
+
+.zhtan-cover-copy .l1,
+.zhtan-cover-copy .l2 {
+  margin: 0;
+  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-size: clamp(20px, 3.1vw, 34px);
+  line-height: 1.75;
+  letter-spacing: 0.2em;
+  font-weight: 500;
+}
+
+.zhtan-cover-copy .l3 {
+  margin: 32px 0 0;
+  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-weight: 700;
+  font-size: clamp(26px, 4.4vw, 50px);
+  letter-spacing: 0.14em;
+  line-height: 1.5;
+}
+
+.go-magnet {
+  margin-top: 42px;
+  display: inline-block;
+  position: relative;
+}
+
+.zhtan-cover-go {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.48);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  height: 48px;
+  padding: 0 32px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 14px;
+  letter-spacing: 0.22em;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.zhtan-cover-go:hover,
+.go-magnet[data-magnet-active] .zhtan-cover-go {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-cover-leaving] body > :not(.zhtan-cover-layer):not(script) {
+    transition-duration: 0.01s;
+    filter: none;
+    transform: none;
+  }
+
+  #zhtan-bloom.is-pulse {
+    animation: none;
+    opacity: 0;
+  }
+}
