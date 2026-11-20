@@ -120,6 +120,9 @@
     this.msgCount = {};
     this.cursor = 0;
     this.playing = false;
+    this.entered = false;
+    this.pushed = false;
+    this.enteredAt = 0;
 
     var wins = el("div", "ds-wins");
     var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -222,6 +225,30 @@
   };
 
   /* ---------- 时间轴 ---------- */
+  // 只让四框依次上屏（真实使用：进来先看到四个窗口，再一句一句吵）
+  DebateStage.prototype.enter = function () {
+    if (this.entered) return this;
+    this.entered = true;
+    var self = this;
+    var wins = Array.prototype.slice.call(this.wins.children);
+    wins.forEach(function (win, i) {
+      self.later(i * T.winIn, function () { win.classList.add("is-in"); });
+    });
+    this.enteredAt = (wins.length - 1) * T.winIn + 120;
+    this.enterAt = Date.now();
+    return this;
+  };
+
+  // 推入一条真实轮次（用户点「下一轮」时调用）；入场没走完就先等它走完
+  DebateStage.prototype.push = function (round) {
+    var self = this;
+    if (!this.entered) this.enter();
+    var remain = Math.max(0, (this.enterAt || 0) + (this.enteredAt || 0) - Date.now());
+    if (remain > 0) this.later(remain, function () { self.say(round); });
+    else this.say(round);
+    return this;
+  };
+
   DebateStage.prototype.play = function () {
     var self = this;
     if (this.playing) return;

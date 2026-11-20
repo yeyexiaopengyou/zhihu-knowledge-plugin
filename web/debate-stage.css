@@ -455,3 +455,46 @@
   .ds-pet { position: relative; left: auto; top: auto; margin: 0 auto 10px; }
   .ds-lines { display: none; }
 }
+
+/* ==========================================================================
+   接入真实弹层：.dm.is-stage 时，弹层让位给舞台
+   （旧的气泡流 .dm-cards / .dm-stage 隐藏，只保留顶部栏与底部按钮）
+   ========================================================================== */
+.dm.is-stage .dm-panel {
+  width: 908px;
+  max-width: 96vw;
+  max-height: 94vh;
+  padding: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+.dm.is-stage .dm-cards,
+.dm.is-stage .dm-stage { display: none; }
+.dm.is-stage .dm-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: #09002C;
+}
+.dm.is-stage .dm-ctl {
+  position: sticky;
+  bottom: 0;
+  z-index: 40;
+  background: #09002C;
+  border-top: 1px solid #3A3366;
+}
+.ds-host { display: block; }
+.ds-host:empty::after {
+  content: "接入中";
+  display: block;
+  padding: 40px 0;
+  text-align: center;
+  color: #5B6B8A;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+@media (max-width: 760px) {
+  .dm.is-stage .dm-panel { width: 100%; max-height: none; }
+}

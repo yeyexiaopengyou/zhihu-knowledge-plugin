@@ -5350,3 +5350,86 @@ async function init() {
 }
 
 init();
+
+/* ==========================================================================
+   像素街机舞台 · 接入层（附加在文件末尾，不改动上面任何逻辑）
+   做法：包一层全局函数，把辩驳数据转给 window.DebateStage 渲染。
+   要回滚：删掉本段 + index.html 里的 <link>/<script> 两行即可。
+   ========================================================================== */
+(function () {
+  if (!window.DebateStage) return;
+
+  var mounted = null;
+
+  function stageHost() {
+    var modal = document.getElementById("debate-modal");
+    if (!modal) return null;
+    var panel = modal.querySelector(".dm-panel") || modal;
+    var host = modal.querySelector(".ds-host");
+    if (!host) {
+      host = document.createElement("div");
+      host.className = "ds-host";
+      panel.appendChild(host);
+    }
+    return host;
+  }
+
+  function mount(debate, rounds) {
+    if (!debate || !Array.isArray(debate.personas) || !debate.personas.length) return null;
+    var host = stageHost();
+    if (!host) return null;
+    var modal = document.getElementById("debate-modal");
+    if (modal) modal.classList.add("is-stage");
+    var key = String(debate.debateId || "") + "|" + debate.personas.length;
+    if (!mounted || mounted.key !== key) {
+      mounted = {
+        key: key,
+        stage: window.DebateStage.create(host, {
+          topicQuery: debate.topicQuery || "",
+          personas: debate.personas,
+          rounds: [],
+        }),
+      };
+      mounted.stage.enter();
+    }
+    (rounds || []).forEach(function (round) { mounted.stage.push(round); });
+    return mounted.stage;
+  }
+
+  var origPersonas = window.renderDebatePersonas;
+  if (typeof origPersonas === "function") {
+    window.renderDebatePersonas = function (debate) {
+      var out = origPersonas.apply(this, arguments);
+      try {
+        var list = (debate && debate.rounds) || [];
+        mount(debate, list);
+      } catch (err) { /* 渲染失败不影响原有弹层 */ }
+      return out;
+    };
+  }
+
+  var origAppend = window.appendDebateRound;
+  if (typeof origAppend === "function") {
+    window.appendDebateRound = function (round) {
+      var out = origAppend.apply(this, arguments);
+      try {
+        if (mounted && round) mounted.stage.push(round);
+      } catch (err) { /* 同上：舞台出错不影响原有流程 */ }
+      return out;
+    };
+  }
+
+  var origReset = window.resetDebateSlot;
+  if (typeof origReset === "function") {
+    window.resetDebateSlot = function () {
+      mounted = null;
+      var modal = document.getElementById("debate-modal");
+      if (modal) {
+        modal.classList.remove("is-stage");
+        var host = modal.querySelector(".ds-host");
+        if (host) host.replaceChildren();
+      }
+      return origReset.apply(this, arguments);
+    };
+  }
+})();
