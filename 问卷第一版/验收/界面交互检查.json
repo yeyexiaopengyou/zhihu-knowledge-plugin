@@ -1,0 +1,13 @@
+{
+  "usingRecordedOfficialResponses": true,
+  "passed": true,
+  "themesPersisted": true,
+  "formStatePreservedAcrossThemes": true,
+  "filtersAndSort": true,
+  "foldedCards": true,
+  "mobileScrollable": true,
+  "petMoodsDragAndMenu": true,
+  "noExtraBusinessRequests": true,
+  "errors": [],
+  "consoleErrors": []
+}

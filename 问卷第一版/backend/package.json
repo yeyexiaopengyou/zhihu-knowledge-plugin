@@ -1,0 +1,16 @@
+{
+  "name": "zhitan-questionnaire-v1",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "知探主题情景问卷、个性化知乎检索与双主题界面",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node topic-context/server.js",
+    "dev": "node --watch topic-context/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {}
+}
