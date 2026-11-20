@@ -6,6 +6,7 @@ const ARCADE_READ_MS = 520;
 const ARCADE_READ_RECENT_MS = 8000;
 const GATEWAY_ORIGIN = "http://127.0.0.1:3000";
 const GATEWAY_TIMEOUT_MS = 8000;
+const WEB_SEARCH_LIMIT = 20;
 const SAMPLE_NOTE = "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。";
 const QUERY_STOP_WORDS = new Set(["的", "了", "吗", "呢", "是", "在", "有", "和", "与", "或", "啊", "吧", "么", "呀", "嘛"]);
 const SNIPPET_MIN = 80;
@@ -892,6 +893,8 @@ const state = {
   selectedTags: new Set(),
   sort: "mixed",
   preferLived: false,
+  webResults: [],
+  webMeta: null,
   view: "entry",
   theme: "warm",
 };
@@ -1802,6 +1805,241 @@ function commitCurrentQuestion(raw) {
   return { next, queryChanged };
 }
 
+
+const WEB_FACT_REASONS = {
+  missing_credentials: "全网搜索暂不可用：本地中转站还没有配置访问密钥。",
+  auth_error: "全网搜索暂不可用：中转站的授权没有通过。",
+  permission_denied: "全网搜索暂不可用：当前授权没有全网搜索权限。",
+  quota_exhausted: "全网搜索额度已用完，这次没有返回资料。",
+  rate_or_quota_limited: "全网搜索当前被限流，稍后再试。",
+  timeout: "全网搜索超时，这次没有返回资料。",
+  network_error: "连不上全网搜索，这次没有返回资料。",
+  http_error: "全网搜索接口出错，这次没有返回资料。",
+  api_error: "全网搜索接口出错，这次没有返回资料。",
+  invalid_response: "全网搜索返回的数据无法使用，这次没有展示资料。",
+  official_unavailable: "全网搜索暂时不可用，这次没有返回资料。",
+  invalid_parameter: "全网搜索参数无效，这次没有返回资料。",
+};
+
+function emptyWebSearchPayload(query, mode, reason) {
+  return {
+    results: [],
+    meta: {
+      searchType: "web_search",
+      mode: mode,
+      query: query,
+      limit: WEB_SEARCH_LIMIT,
+      returned: 0,
+      fallbackReason: reason,
+      cached: false,
+    },
+  };
+}
+
+function hostFromUrl(url) {
+  try {
+    return new URL(url).hostname || "";
+  } catch (err) {
+    return "";
+  }
+}
+
+function isZhihuWebSource(item) {
+  const host = String(hostFromUrl(item && item.url) || (item && item.sourceDomain) || "").trim().toLowerCase();
+  return host === "zhihu.com" || host.endsWith(".zhihu.com");
+}
+
+function visibleWebResults() {
+  return (state.webResults || []).filter((item) => !isZhihuWebSource(item));
+}
+
+function normalizeWebResult(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const url = safeHttpUrl(raw.url);
+  if (!url) return null;
+  const title = String(raw.title || "").trim();
+  const summary = String(raw.summary || "").trim();
+  const sourceDomain = String(raw.sourceDomain || "").trim() || hostFromUrl(url);
+  const updatedAt = String(raw.updatedAt || "").trim();
+  const rawId = raw.id;
+  const id = rawId == null || String(rawId).trim() === "" ? null : String(rawId);
+  return { id, title, summary, url, sourceDomain, updatedAt };
+}
+
+function normalizeWebSearchPayload(json, query) {
+  if (!json || typeof json !== "object" || (json.error && !json.meta)) {
+    const code = json && json.error && json.error.code === "invalid_parameter"
+      ? "invalid_parameter"
+      : "official_unavailable";
+    return emptyWebSearchPayload(query, code === "invalid_parameter" ? "degraded" : "degraded", code);
+  }
+  const meta = json.meta && typeof json.meta === "object" ? json.meta : {};
+  const mode = meta.mode === "official" || meta.mode === "unavailable" || meta.mode === "degraded"
+    ? meta.mode
+    : "degraded";
+  if (mode !== "official") {
+    const reason = String(meta.fallbackReason || "official_unavailable");
+    return emptyWebSearchPayload(query, mode, reason);
+  }
+  const results = (Array.isArray(json.results) ? json.results : []).map(normalizeWebResult).filter(Boolean);
+  return {
+    results,
+    meta: {
+      searchType: "web_search",
+      mode: "official",
+      query: String(meta.query || query || ""),
+      limit: Number(meta.limit) || WEB_SEARCH_LIMIT,
+      returned: results.length,
+      fallbackReason: null,
+      cached: !!meta.cached,
+    },
+  };
+}
+
+function applyWebSearchPayload(payload) {
+  const next = payload && typeof payload === "object" ? payload : emptyWebSearchPayload(state.query, "degraded", "official_unavailable");
+  state.webResults = Array.isArray(next.results) ? next.results : [];
+  state.webMeta = next.meta || emptyWebSearchPayload(state.query, "degraded", "official_unavailable").meta;
+}
+
+function resetWebSearchState() {
+  state.webResults = [];
+  state.webMeta = null;
+}
+
+async function fetchWebSearch(query) {
+  const pathAndQuery = `/api/web/search?q=${encodeURIComponent(query)}&limit=${WEB_SEARCH_LIMIT}`;
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), GATEWAY_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${GATEWAY_ORIGIN}${pathAndQuery}`, { signal: ctrl.signal });
+    let json = null;
+    try {
+      json = await res.json();
+    } catch (err) {
+      json = null;
+    }
+    if (!res.ok) {
+      const code = (json && json.error && json.error.code) || "";
+      if (code === "invalid_parameter") return emptyWebSearchPayload(query, "degraded", "invalid_parameter");
+      if (res.status === 403 || code === "permission_denied") {
+        return emptyWebSearchPayload(query, "unavailable", "permission_denied");
+      }
+      return emptyWebSearchPayload(query, "degraded", "http_error");
+    }
+    return normalizeWebSearchPayload(json, query);
+  } catch (err) {
+    const aborted = err && err.name === "AbortError";
+    return emptyWebSearchPayload(query, "degraded", aborted ? "timeout" : "network_error");
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+function zhihuThinNote() {
+  if (state.dataMode !== "official") return "";
+  const count = (state.posts || []).length;
+  if (!count) return "当前知乎观点很少，对照可能不够充分。下面的全网摘要只作事实补充，不能代替知乎讨论。";
+  if (count <= 2) return "当前知乎结果偏少，观点对照可能不够充分。下面的全网摘要只作事实补充。";
+  return "";
+}
+
+function webFactsNoteText(meta) {
+  if (!meta) return "尚未检索全网资料。";
+  if (meta.mode === "official") {
+    const count = visibleWebResults().length;
+    if (count >= 10) return "";
+    if (count > 0) {
+      return "站外资料目前有 " + count + " 条。已按官方上限一次请求 20 条，去掉知乎站内结果后仍不足 10 条，不会编造补齐。";
+    }
+    if ((state.webResults || []).some(isZhihuWebSource)) {
+      return "全网搜索返回的结果都来自知乎站内，已从事实补充中去掉。";
+    }
+    return "未检索到相关的全网资料。";
+  }
+  return WEB_FACT_REASONS[meta.fallbackReason] || "全网搜索暂时不可用，这次没有返回资料。";
+}
+
+
+function openFactOnPage(article, item, listEl) {
+  if (!article) return;
+  const already = article.classList.contains("is-open");
+  if (listEl) {
+    Array.from(listEl.querySelectorAll(".web-fact.is-open")).forEach((node) => {
+      node.classList.remove("is-open");
+    });
+  } else {
+    article.classList.remove("is-open");
+  }
+  if (!already) article.classList.add("is-open");
+  article.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+function renderWebFactList(listEl, items) {
+  if (!listEl) return;
+  listEl.replaceChildren();
+  items.forEach((item, index) => {
+    const article = makeEl("article", "web-fact");
+    article.style.setProperty("--fact-i", String(index));
+    const kind = makeEl("p", "web-fact-kind");
+    setText(kind, "事实补充");
+    const title = makeEl("h3");
+    const keywords = activeKeywords(state.query);
+    setHighlighted(title, item.title || item.url || "", keywords);
+    article.append(kind, title);
+    if (item.summary) {
+      const summary = makeEl("p", "summary snippet");
+      setHighlighted(summary, item.summary, keywords);
+      article.append(summary);
+    }
+    const metaLine = [item.sourceDomain, formatDate(item.updatedAt)].filter(Boolean).join(" · ");
+    if (metaLine) {
+      const meta = makeEl("p", "post-meta");
+      setText(meta, metaLine);
+      article.append(meta);
+    }
+    const href = safeHttpUrl(item.url);
+    if (href) {
+      appendOriginalActions(article, href, "打开原文");
+    }
+    article.tabIndex = 0;
+    article.addEventListener("click", (event) => {
+      if (event.target.closest("button, a")) return;
+      openFactOnPage(article, item, listEl);
+    });
+    article.addEventListener("keydown", (event) => {
+      if (event.target.closest("button, a")) return;
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      openFactOnPage(article, item, listEl);
+    });
+    listEl.append(article);
+  });
+}
+
+function renderWebFacts() {
+  const items = visibleWebResults();
+  const noteText = webFactsNoteText(state.webMeta);
+  const thinText = zhihuThinNote();
+  const thin = $("zhihu-thin-note");
+  if (thin) {
+    thin.hidden = !thinText;
+    setText(thin, thinText);
+  }
+  const note = $("web-facts-note");
+  if (note) {
+    note.hidden = !noteText;
+    setText(note, noteText);
+  }
+  const workNote = $("workbench-facts-note");
+  if (workNote) {
+    workNote.hidden = !noteText;
+    setText(workNote, noteText);
+  }
+  renderWebFactList($("web-facts-list"), items);
+  renderWebFactList($("workbench-facts-list"), items);
+}
+
 async function runSearch(raw, opts) {
   const job = (async () => {
     const { next, queryChanged } = commitCurrentQuestion(raw);
@@ -1810,12 +2048,18 @@ async function runSearch(raw, opts) {
     const onEntry = state.view === "entry";
     if (onEntry) setEntrySearching(true);
     try {
-      const json = await gatewayGet(`/api/posts/search?q=${encodeURIComponent(next)}&limit=10`);
+      const postsReq = gatewayGet(`/api/posts/search?q=${encodeURIComponent(next)}&limit=10`);
+      const webReq = fetchWebSearch(next);
+      const postsOutcome = await postsReq.then((json) => ({ ok: true, json })).catch(() => ({ ok: false, json: null }));
+      const webPayload = await webReq;
       if (seq !== searchSeq) return;
-      applySearchPayload(next, json, queryChanged);
+      if (postsOutcome.ok) applySearchPayload(next, postsOutcome.json, queryChanged);
+      else applyLocalFallback(next, queryChanged);
+      applyWebSearchPayload(webPayload);
     } catch (err) {
       if (seq !== searchSeq) return;
       applyLocalFallback(next, queryChanged);
+      applyWebSearchPayload(emptyWebSearchPayload(next, "degraded", "official_unavailable"));
     }
     if (seq !== searchSeq) return;
     if (onEntry) setEntrySearching(false);
@@ -1999,8 +2243,9 @@ function resultsStickBottomGap() {
 }
 
 function workbenchStickNodes() {
+  const main = document.querySelector("#view-workbench .workbench-main");
   const tools = document.querySelector("#view-workbench .workbench > aside.pane");
-  return [$("post-card"), tools].filter(Boolean);
+  return [main, tools].filter(Boolean);
 }
 
 function allStickNodes() {
@@ -2329,18 +2574,21 @@ function bindOriginalButton(btn, href, keep) {
   return btn;
 }
 
-function appendOriginalActions(parent, href) {
+function appendOriginalActions(parent, href, openLabel, options) {
   if (!parent || !href) return;
   const wrap = document.createElement("span");
   wrap.className = "open-origin-group";
   const openBtn = makeEl("button", "open-origin");
-  setText(openBtn, "打开原帖");
+  setText(openBtn, openLabel || "打开原帖");
   bindOriginalButton(openBtn, href, false);
-  const keepBtn = makeEl("button", "open-origin-keep");
-  setText(keepBtn, "保留上一篇");
-  keepBtn.title = "不覆盖当前原帖，再开一个新标签";
-  bindOriginalButton(keepBtn, href, true);
-  wrap.append(openBtn, keepBtn);
+  wrap.append(openBtn);
+  if (!options || options.keep !== false) {
+    const keepBtn = makeEl("button", "open-origin-keep");
+    setText(keepBtn, "保留上一篇");
+    keepBtn.title = "不覆盖当前原帖，再开一个新标签";
+    bindOriginalButton(keepBtn, href, true);
+    wrap.append(keepBtn);
+  }
   parent.append(wrap);
 }
 
@@ -2813,6 +3061,7 @@ function renderResults() {
   renderFilters();
   renderCards();
   renderContrast();
+  renderWebFacts();
   applyTheme(state.theme, false);
   syncArcadeDecor();
   window.requestAnimationFrame(() => syncColumnStick({ reclamp: true }));
@@ -2866,6 +3115,7 @@ function fillWorkbench(post) {
   back.type = "button";
   setText(back, "返回结果页");
   card.append(back);
+  renderWebFacts();
 }
 
 const DEBATE_ROUND_TOTAL = 8;

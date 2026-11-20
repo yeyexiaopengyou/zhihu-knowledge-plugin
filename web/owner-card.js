@@ -98,10 +98,10 @@
           a.rel = "noreferrer noopener";
           a.style.color = "inherit";
           a.style.textDecoration = "none";
-          a.appendChild(text(a, quote.text));
+          text(a, quote.text);
           li.appendChild(a);
         } else {
-          li.appendChild(text(li, quote.text));
+          text(li, quote.text);
         }
         list.appendChild(li);
       });
@@ -131,7 +131,7 @@
       open.href = url;
       open.target = "_blank";
       open.rel = "noreferrer noopener";
-      open.appendChild(text(open, "打开原帖"));
+      text(open, "打开原帖");
       actions.appendChild(open);
     }
     var go = text(el("button", "owner-btn"), "用这个分身发起辩驳");
@@ -184,7 +184,7 @@
     a.href = href;
     a.target = "_blank";
     a.rel = "noreferrer noopener";
-    a.appendChild(text(a, label));
+    text(a, label);
     return a;
   }
 
@@ -422,7 +422,7 @@
     if (url) {
       var open = el("a", "owner-btn is-ghost");
       open.href = url; open.target = "_blank"; open.rel = "noreferrer noopener";
-      open.appendChild(text(open, "打开原帖"));
+      text(open, "打开原帖");
       actions.appendChild(open);
     }
     var toDebate = text(el("button", "owner-btn"), "以这个帖主发起辩驳");
@@ -452,7 +452,7 @@
     var history = [];
     function pushBubble(role, content, warn) {
       var bubble = el("p", "owner-bubble " + (role === "user" ? "is-user" : "is-author"));
-      bubble.appendChild(text(bubble, content));
+      text(bubble, content);
       if (warn) {
         var tip = text(el("i", "owner-bubble-warn"), "（这句引文在原文里找不到，谨慎看）");
         bubble.appendChild(tip);
