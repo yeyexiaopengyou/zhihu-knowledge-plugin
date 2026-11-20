@@ -373,9 +373,31 @@
     head.appendChild(text(el("span", "owner-hex"), "#9C31FF"));
     root.appendChild(head);
 
+    var reading = null;
+    function openReading(order) {
+      if (!reading) {
+        reading = buildReading(persona);
+        root.insertBefore(reading, actionsRow || null);
+      }
+      reading.hidden = false;
+      var mark = reading.querySelector('[data-order="' + order + '"]');
+      if (mark && mark.scrollIntoView) mark.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (reading.scrollIntoView) reading.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    var actionsRow = null;
+
     if (persona.knowledge.quotes.length) {
-      var quoteBox = section("帖主原话");
-      persona.knowledge.quotes.forEach(function (row) { quoteBox.appendChild(item(row.text)); });
+      var quoteBox = section("帖主原话 · 点「原文」定位");
+      persona.knowledge.quotes.forEach(function (row) {
+        var line = el("p", "owner-item");
+        line.appendChild(text(el("b", "owner-item-name"), "#" + (row.order || 0) + " "));
+        line.appendChild(text(el("span"), row.text));
+        var jump = text(el("button", "owner-jump"), "原文");
+        jump.type = "button";
+        jump.addEventListener("click", function () { openReading(row.order || 0); });
+        line.appendChild(jump);
+        quoteBox.appendChild(line);
+      });
       root.appendChild(quoteBox);
     }
 
@@ -394,6 +416,7 @@
     }
 
     var actions = el("div", "owner-actions");
+    actionsRow = actions;
     var url = "";
     try { url = typeof safeHttpUrl === "function" ? safeHttpUrl(persona.source.url) : ""; } catch (e) { url = ""; }
     if (url) {
@@ -402,6 +425,15 @@
       open.appendChild(text(open, "打开原帖"));
       actions.appendChild(open);
     }
+    var toDebate = text(el("button", "owner-btn"), "以这个帖主发起辩驳");
+    toDebate.type = "button";
+    toDebate.addEventListener("click", function () {
+      var start = document.querySelector("#debate-slot .debate-start");
+      if (start && !start.disabled) { start.click(); return; }
+      var slot = document.getElementById("debate-slot");
+      if (slot) slot.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    actions.appendChild(toDebate);
     root.appendChild(actions);
 
     root.appendChild(text(el("h3", "owner-answer-title"), "和这个答主对话"));
@@ -478,5 +510,36 @@
 
   // 点进某一篇 → 直接生成作者人格卡（0 次模型调用，~2ms）
   wrap("openWorkbench", function (post) { loadAuthor(post); });
+  // 原文面板：整篇正文 + 按位置高亮引用，点引用滚到那一句（"出处"就在这里）
+  function buildReading(persona) {
+    var box = el("div", "owner-reading");
+    box.hidden = true;
+    var head = el("div", "owner-reading-head");
+    head.appendChild(text(el("span", "owner-reading-title"), "原文 · " + (persona.knowledge.textLength || 0) + " 字"));
+    var close = text(el("button", "owner-jump"), "收起");
+    close.type = "button";
+    close.addEventListener("click", function () { box.hidden = true; });
+    head.appendChild(close);
+    box.appendChild(head);
+
+    var body = el("p", "owner-reading-text");
+    var raw = String(persona.knowledge.fullText || "");
+    var quotes = (persona.knowledge.quotes || []).slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+    var cursor = 0;
+    quotes.forEach(function (quote) {
+      var at = Number(quote.at);
+      if (!Number.isFinite(at) || at < cursor || at >= raw.length) return;
+      body.appendChild(document.createTextNode(raw.slice(cursor, at)));
+      var mark = text(el("mark", "owner-mark"), raw.slice(at, at + String(quote.text).length));
+      mark.dataset.order = String(quote.order || 0);
+      mark.title = "引用 #" + (quote.order || 0);
+      body.appendChild(mark);
+      cursor = at + String(quote.text).length;
+    });
+    body.appendChild(document.createTextNode(raw.slice(cursor)));
+    box.appendChild(body);
+    return box;
+  }
+
   window.OwnerCard = { render: render, renderEmpty: renderEmpty, renderAnswer: renderAnswer, renderAuthor: renderAuthor, loadAuthor: loadAuthor };
 })();

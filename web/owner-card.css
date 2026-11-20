@@ -278,3 +278,49 @@
   padding: 6px 8px;
 }
 .owner-chat-input:focus { outline: none; border-color: var(--ow-id); }
+
+/* ---------- 引用定位（原文面板） ---------- */
+.owner-jump {
+  appearance: none;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--ow-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ow-acid);
+  font-family: var(--ow-mono);
+  font-size: 9px;
+  cursor: pointer;
+}
+.owner-reading {
+  border: 1px solid var(--ow-buff);
+  background: var(--ow-bg);
+  padding: 7px 8px;
+}
+.owner-reading-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+.owner-reading-title {
+  font-family: var(--ow-mono);
+  font-size: 9px;
+  color: var(--ow-muted);
+  letter-spacing: 0.06em;
+}
+.owner-reading-text {
+  margin: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ow-text);
+  white-space: pre-wrap;
+}
+.owner-mark {
+  background: #9C31FF;
+  color: #040014;
+  padding: 0 1px;
+  scroll-margin-top: 40px;
+}

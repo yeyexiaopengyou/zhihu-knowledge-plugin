@@ -5391,6 +5391,19 @@ init();
         }),
       };
       mounted.stage.enter();
+      // 用户插话：用当前 debate，调 user-turn（用户那句 + 对方切碎后的回击）
+      mounted.stage.onUserSend = function (text, replyTo) {
+        var debate = debateCtl && debateCtl.debate;
+        if (!debate) return Promise.resolve({ ok: false });
+        var index = (debate.rounds || []).length + 1;
+        return gatewayPost("/api/debate/user-turn", { debate: debate, text: text, replyTo: replyTo, index: index })
+          .then(function (res) {
+            if (!res.ok) return res;
+            debateCtl.debate = res.data.debate;
+            mounted.stage.pushUserTurn(res.data.userRound, res.data.aiRound);
+            return res;
+          });
+      };
       // 只在新建舞台时补播已有轮次（关掉再打开不会重复插入）
       (rounds || []).forEach(function (round) { mounted.stage.push(round); });
     }
