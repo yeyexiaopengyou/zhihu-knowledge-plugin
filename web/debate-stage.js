@@ -130,6 +130,8 @@
     this.root.appendChild(wins);
     this.root.appendChild(this.petEl());
     this.root.appendChild(svg);
+    this.youBar = this.buildYouBar();
+    this.root.appendChild(this.youBar);
     this.svg = svg;
 
     var personas = (this.debate.personas || []).slice(0, 4);
@@ -273,7 +275,8 @@
     var self = this;
     var speaker = this.sideMap[round.attacker];
     if (!speaker) return;
-    var target = round.target && round.target !== round.attacker ? this.sideMap[round.target] : null;
+    var targetIsUser = round.target === "user";
+    var target = !targetIsUser && round.target && round.target !== round.attacker ? this.sideMap[round.target] : null;
 
     speaker.count += 1;
     var msg = el("article", "ds-msg");
@@ -292,7 +295,9 @@
     }
     msg.appendChild(body);
 
-    if (target) {
+    if (targetIsUser) {
+      msg.appendChild(text(el("span", "ds-tag"), "→你"));
+    } else if (target) {
       var tag = text(el("span", "ds-tag"), "→" + target.ch + "方");
       msg.appendChild(tag);
       this.hit(target, speaker);
@@ -362,6 +367,62 @@
     this.root.classList.remove("is-nudge");
     void this.root.offsetWidth;
     this.root.classList.add("is-nudge");
+  };
+
+  // 「你的回合」：说一句、选回给谁；真正发请求由接入层（stage.onUserSend）负责
+  DebateStage.prototype.buildYouBar = function () {
+    var self = this;
+    var bar = el("div", "ds-you");
+    bar.appendChild(text(el("span", "ds-you-label"), "你的回合"));
+
+    var pick = el("select", "ds-you-pick");
+    ((this.debate && this.debate.personas) || []).forEach(function (persona, i) {
+      var option = el("option");
+      option.value = persona.personaId;
+      option.appendChild(text(option, "回 " + CH[i] + "方"));
+      pick.appendChild(option);
+    });
+
+    var log = el("div", "ds-you-log");
+    var input = el("input", "ds-you-input");
+    input.type = "text";
+    input.placeholder = "说一句，对方会把它切碎再打回来";
+    var send = text(el("button", "ds-btn ds-you-send"), "说");
+    send.type = "button";
+    this.youLog = log;
+    this.youPick = pick;
+
+    function fire() {
+      var say = String(input.value || "").trim();
+      if (!say || typeof self.onUserSend !== "function") return;
+      input.value = "";
+      send.disabled = true;
+      send.textContent = "…";
+      function reset() { send.disabled = false; send.textContent = "说"; }
+      Promise.resolve(self.onUserSend(say, pick.value)).then(reset, reset);
+    }
+    send.addEventListener("click", fire);
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") { event.preventDefault(); fire(); }
+    });
+
+    var row = el("div", "ds-you-row");
+    row.append(pick, input, send);
+    bar.append(log, row);
+    return bar;
+  };
+
+  // 用户那一来一回：自己说的 + 对方回击
+  DebateStage.prototype.pushUserTurn = function (userRound, aiRound) {
+    if (this.youLog && userRound) {
+      var line = el("p", "ds-you-line");
+      line.appendChild(text(el("b"), "你 "));
+      line.appendChild(text(el("span"), userRound.utterance.text));
+      this.youLog.appendChild(line);
+      while (this.youLog.children.length > 2) this.youLog.removeChild(this.youLog.firstChild);
+    }
+    if (aiRound) this.say(aiRound);
+    return this;
   };
 
   DebateStage.prototype.reset = function () {

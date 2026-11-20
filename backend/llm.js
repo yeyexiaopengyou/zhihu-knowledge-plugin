@@ -109,3 +109,10 @@ function failClosed() {
   if (llmStats.lastStatus === "idle" || llmStats.lastStatus === "ok") llmStats.lastStatus = "call_failed";
   return null;
 }
+
+// 进程级共享实例：对话等按需场景用它，保证限流/总量闸门的状态是连续的
+let sharedLlm = null;
+export function getSharedLlm(env = process.env) {
+  if (!sharedLlm) sharedLlm = createLlmFromEnv(env);
+  return sharedLlm;
+}

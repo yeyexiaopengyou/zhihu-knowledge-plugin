@@ -1,0 +1,326 @@
+/* ==========================================================================
+   AI 帖主卡（工作台右侧 author-slot）
+   - 数据完全复用辩驳：backend 的 createDebate 现在顺带返回 owner（就是当前这篇帖的分身）
+   - 样式复用辩驳的像素硬件语言：芯片卡 / 1px 硬边 / 身份色引线 / 零圆角
+   ========================================================================== */
+
+.owner-root {
+  --ow-bg: #09002C;
+  --ow-panel: #15083B;
+  --ow-buff: #262044;
+  --ow-line: #3A3366;
+  --ow-metal: #5A557A;
+  --ow-text: #EBE9F4;
+  --ow-muted: #A6A2BC;
+  --ow-id: #9C31FF;
+  --ow-acid: #98E63C;
+  --ow-ink: #040014;
+  --ow-mono: ui-monospace, "Consolas", "Courier New", monospace;
+
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 12px;
+  background: var(--ow-bg);
+  border: 1px solid var(--ow-line);
+  color: var(--ow-text);
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  box-sizing: border-box;
+}
+.owner-root *,
+.owner-root *::before,
+.owner-root *::after { box-sizing: border-box; }
+
+/* 顶部：芯片 + 名字 + 标签 + Hex */
+.owner-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.owner-chip {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 28px;
+  background: var(--ow-ink);
+  overflow: hidden;
+}
+.owner-pin {
+  position: absolute;
+  width: 1px;
+  height: 3px;
+  background: var(--ow-metal);
+}
+.owner-core {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 30px;
+  height: 16px;
+  margin: -8px 0 0 -15px;
+  background: var(--ow-id);
+  box-shadow: 0 0 0 2px var(--ow-buff);
+}
+.owner-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.owner-name { font-size: 13px; font-weight: 600; color: var(--ow-text); }
+.owner-sub {
+  font-size: 11px;
+  color: var(--ow-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.owner-hex {
+  flex: none;
+  font-family: var(--ow-mono);
+  font-size: 9px;
+  color: var(--ow-acid);
+  letter-spacing: 0.04em;
+}
+
+/* 立场 / 不退让 */
+.owner-row {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 6px 8px 6px 9px;
+  border-left: 2px solid var(--ow-id);
+  background: var(--ow-panel);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.owner-row b {
+  flex: none;
+  font-family: var(--ow-mono);
+  font-size: 9px;
+  font-weight: 400;
+  color: var(--ow-acid);
+  letter-spacing: 0.04em;
+}
+.owner-row span { min-width: 0; color: var(--ow-text); }
+
+/* 原话引用 */
+.owner-quotes {
+  border: 1px solid var(--ow-buff);
+  background: var(--ow-bg);
+  padding: 6px 8px;
+}
+.owner-quotes h3 {
+  margin: 0 0 4px;
+  font-family: var(--ow-mono);
+  font-size: 9px;
+  font-weight: 400;
+  color: var(--ow-muted);
+  letter-spacing: 0.04em;
+}
+.owner-quotes ul { margin: 0; padding: 0; list-style: none; }
+.owner-quotes li {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ow-text);
+  padding-left: 8px;
+  border-left: 2px solid var(--ow-id);
+  margin-bottom: 6px;
+}
+.owner-quotes li:last-child { margin-bottom: 0; }
+
+/* 作者 / 依据 */
+.owner-meta {
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ow-muted);
+  margin: 0;
+}
+.owner-basis { margin-top: 2px; }
+
+/* 按钮 */
+.owner-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.owner-btn {
+  appearance: none;
+  border: 1px solid var(--ow-id);
+  border-radius: 0;
+  padding: 6px 12px;
+  background: var(--ow-id);
+  color: var(--ow-ink);
+  box-shadow: 4px 4px 0 var(--ow-ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+.owner-btn.is-ghost {
+  background: transparent;
+  color: var(--ow-acid);
+  border-color: var(--ow-line);
+  box-shadow: none;
+}
+
+/* 空态 */
+.owner-empty {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ow-muted);
+  margin: 0;
+}
+
+/* ---------- 综合回答（帖主总结） ---------- */
+.owner-answer-title {
+  margin: 0;
+  font-family: var(--ow-mono);
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--ow-acid);
+  letter-spacing: 0.06em;
+}
+.owner-lead {
+  margin: 0;
+  padding: 8px 9px;
+  border-left: 2px solid var(--ow-id);
+  background: var(--ow-panel);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ow-text);
+}
+.owner-block {
+  border: 1px solid var(--ow-buff);
+  background: var(--ow-bg);
+  padding: 7px 8px 8px;
+}
+.owner-block-title {
+  margin: 0 0 5px;
+  font-family: var(--ow-mono);
+  font-size: 9px;
+  font-weight: 400;
+  color: var(--ow-muted);
+  letter-spacing: 0.06em;
+}
+.owner-item {
+  margin: 0 0 5px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ow-text);
+  padding-left: 8px;
+  border-left: 2px solid var(--ow-line);
+}
+.owner-item:last-child { margin-bottom: 0; }
+.owner-item-name { color: var(--ow-acid); font-weight: 600; }
+.owner-link { color: var(--ow-acid); text-decoration: none; }
+.owner-item-drop { border-left-color: #FF25F5; }
+.owner-strike { color: var(--ow-muted); text-decoration: line-through; }
+.owner-why {
+  font-style: normal;
+  font-family: var(--ow-mono);
+  font-size: 9px;
+  color: #FF25F5;
+}
+.owner-answer-btn {
+  appearance: none;
+  border: 1px solid #FF25F5;
+  border-radius: 0;
+  padding: 6px 12px;
+  background: transparent;
+  color: #FF25F5;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  margin-left: 8px;
+}
+.owner-answer-btn:disabled { color: #5A557A; border-color: #3A3366; cursor: default; }
+
+/* ---------- 与帖主对话 ---------- */
+.owner-chat {
+  border: 1px solid var(--ow-buff);
+  background: var(--ow-bg);
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.owner-chat-log {
+  max-height: 190px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.owner-bubble {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.55;
+  border-left: 2px solid var(--ow-line);
+  color: var(--ow-text);
+}
+.owner-bubble.is-user {
+  border-left-color: var(--ow-muted);
+  color: var(--ow-muted);
+}
+.owner-bubble.is-author { border-left-color: var(--ow-id); }
+.owner-bubble-warn {
+  display: block;
+  font-style: normal;
+  font-size: 10px;
+  color: #FF25F5;
+  margin-top: 2px;
+}
+.owner-chat-row { display: flex; gap: 6px; }
+.owner-chat-input {
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  border: 1px solid var(--ow-line);
+  border-radius: 0;
+  background: var(--ow-panel);
+  color: var(--ow-text);
+  font-family: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+}
+.owner-chat-input:focus { outline: none; border-color: var(--ow-id); }
+
+/* ---------- 引用定位（原文面板） ---------- */
+.owner-jump {
+  appearance: none;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--ow-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ow-acid);
+  font-family: var(--ow-mono);
+  font-size: 9px;
+  cursor: pointer;
+}
+.owner-reading {
+  border: 1px solid var(--ow-buff);
+  background: var(--ow-bg);
+  padding: 7px 8px;
+}
+.owner-reading-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+.owner-reading-title {
+  font-family: var(--ow-mono);
+  font-size: 9px;
+  color: var(--ow-muted);
+  letter-spacing: 0.06em;
+}
+.owner-reading-text {
+  margin: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ow-text);
+  white-space: pre-wrap;
+}
+.owner-mark {
+  background: #9C31FF;
+  color: #040014;
+  padding: 0 1px;
+  scroll-margin-top: 40px;
+}

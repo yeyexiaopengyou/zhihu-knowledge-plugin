@@ -348,7 +348,7 @@ test("CORS supports preflight/private network and optional explicit origin allow
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get("access-control-allow-origin"), "chrome-extension://test");
   assert.equal(preflight.headers.get("access-control-allow-private-network"), "true");
-  assert.equal(preflight.headers.get("access-control-allow-methods"), "GET, OPTIONS");
+  assert.equal(preflight.headers.get("access-control-allow-methods"), "GET, POST, OPTIONS");
   assert.equal(await preflight.text(), "");
   const blocked = await fetch(`${base}/api/health`, { headers: { Origin: "https://untrusted.example" } });
   assert.equal(blocked.headers.get("access-control-allow-origin"), null);

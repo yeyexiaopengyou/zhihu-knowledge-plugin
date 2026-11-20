@@ -498,3 +498,65 @@
 @media (max-width: 760px) {
   .dm.is-stage .dm-panel { width: 100%; max-height: none; }
 }
+
+/* ---------- 你的回合（用户插进辩论） ---------- */
+.ds-you {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  width: 560px;
+  margin-left: -280px;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  background: #15083B;
+  border: 1px solid #3A3366;
+  box-shadow: 4px 4px 0 #040014;
+}
+.ds-you-label {
+  font-family: var(--ds-mono, ui-monospace), monospace;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: #98E63C;
+}
+.ds-you-log { display: flex; flex-direction: column; gap: 3px; }
+.ds-you-line {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #A6A2BC;
+  border-left: 2px solid #EBE9F4;
+  padding-left: 6px;
+}
+.ds-you-line b { color: #EBE9F4; font-family: var(--ds-mono, ui-monospace), monospace; font-size: 9px; }
+.ds-you-row { display: flex; gap: 6px; align-items: center; }
+.ds-you-pick,
+.ds-you-input {
+  appearance: none;
+  border: 1px solid #3A3366;
+  border-radius: 0;
+  background: #09002C;
+  color: #EBE9F4;
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  padding: 5px 7px;
+}
+.ds-you-pick { flex: none; width: 92px; }
+.ds-you-input { flex: 1; min-width: 0; }
+.ds-you-input:focus, .ds-you-pick:focus { outline: none; border-color: #9C31FF; }
+.ds-you-send {
+  flex: none;
+  padding: 5px 12px;
+  border: 1px solid #9C31FF;
+  background: #9C31FF;
+  color: #040014;
+  box-shadow: 4px 4px 0 #040014;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ds-you-send:disabled { background: #262044; color: #5A557A; border-color: #3A3366; box-shadow: none; }
+@media (max-width: 760px) {
+  .ds-you { position: relative; left: auto; bottom: auto; width: 100%; margin: 10px 0 0; }
+}

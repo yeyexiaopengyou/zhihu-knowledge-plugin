@@ -7,7 +7,10 @@ import { readFileSync } from "node:fs";
 import {
   clusterPersonas, buildPersona, cutFragments, polishUtterance,
   detectFallacies, createDebateEngine, handleDebate, stanceClause, parseDebaterAnswer,
+  buildOwnerAnswer,
 } from "../debate.js";
+import { FALLACY_NAMES } from "../fallacies.js";
+import { buildAuthorPersona, chatWithAuthor } from "../author.js";
 
 // 读取真实样本帖，确保测试用的是契约里的真实字段而非编造数据
 const sample = JSON.parse(readFileSync(new URL("../../data/sample-posts.json", import.meta.url), "utf8"));
@@ -370,6 +373,164 @@ test("模型给了 heard 就用它做「他听成」，不再走规则拼句", a
   assert.equal(round.utterance.text, "你无非就是想说别辞职");
   assert.equal(round.utterance.guessedClaim, "他听成：所有情况都别辞职");
   assert.equal(round.utterance.synthetic, false, "模型发言必须标记为可被下轮切碎");
+});
+
+// ---------- AI 帖主：复用分身构造，字段完整且都来自原帖 ----------
+test("createDebate 带 owner（AI 帖主）：字段齐全、引用都是原帖子串、不混进辩驳分身", () => {
+  const engine = createDebateEngine({ llm: null });
+  const source = posts[0];
+  const debate = engine.createDebate({ posts, sourceContentId: source.contentId, maxGroups: 4 });
+  const owner = debate.owner;
+  assert.ok(owner, "start 必须带 owner");
+  assert.equal(owner.personaId, "owner");
+  assert.equal(owner.isOwner, true);
+  assert.equal(owner.source.contentId, source.contentId, "帖主必须绑定当前这篇");
+  for (const key of ["name", "stanceLabel", "belief", "neverYield", "basisNote"]) {
+    assert.ok(String(owner[key] || "").length > 0, `${key} 不能为空`);
+  }
+  // 超长 belief 会以「…」收尾，比较时先去掉
+  assert.ok(source.summary.includes(String(owner.belief).replace(/…$/u, "")), "belief 必须是原帖子串");
+  assert.ok(owner.quotes.length >= 1, "至少一句原话");
+  for (const quote of owner.quotes) {
+    assert.ok(source.summary.includes(quote.text), `引句必须是原帖子串：${quote.text}`);
+  }
+  assert.ok(owner.authorInfo && typeof owner.authorInfo.credibilityHint === "string");
+  assert.equal(debate.personas.some((p) => p.personaId === "owner"), false, "帖主不参与辩驳");
+});
+
+test("owner 是确定性的：同一篇帖两次结果一致", () => {
+  const engine = createDebateEngine({ llm: null });
+  const source = posts[0];
+  const a = engine.createDebate({ posts, sourceContentId: source.contentId, maxGroups: 4 }).owner;
+  const b = engine.createDebate({ posts, sourceContentId: source.contentId, maxGroups: 4 }).owner;
+  assert.deepEqual(
+    { belief: a.belief, neverYield: a.neverYield, quotes: a.quotes, basisNote: a.basisNote },
+    { belief: b.belief, neverYield: b.neverYield, quotes: b.quotes, basisNote: b.basisNote },
+  );
+});
+
+// ---------- AI 帖主综合回答：整合观点 + 剔除谬误 ----------
+test("owner 综合回答：整合各方主张、剔除被判谬误的部分、同一场可复现", async () => {
+  const engine = createDebateEngine({ llm: null });
+  let debate = engine.createDebate({ posts, sourceContentId: posts[0].contentId, maxGroups: 4 });
+  for (let index = 1; index <= 6; index += 1) {
+    const round = await engine.runRound(debate, index);
+    debate = { ...debate, rounds: [...debate.rounds, round] };
+  }
+  const answer = buildOwnerAnswer(debate);
+  assert.ok(answer.lead.length > 0, "必须有总述");
+  assert.equal(answer.kept.length, debate.personas.length, "每个分身的核心主张都要在");
+  for (const row of answer.kept) {
+    const persona = debate.personas.find((p) => p.personaId === row.personaId);
+    const material = `${persona.neverYield} ${persona.belief}`;
+    assert.ok(material.includes(row.claim), "核心主张必须来自原话，不能新造");
+  }
+  assert.equal(answer.dropped.length, answer.stats.stamps, "剔除项数必须等于印章数");
+  for (const row of answer.dropped) {
+    assert.ok(FALLACY_NAMES.includes(row.fallacy), `只能出现 8 个谬误名：${row.fallacy}`);
+    assert.ok(row.claim.length > 0, "剔除项要带上被判的那句");
+    assert.ok(row.why.length > 0, "要给一句人话解释");
+  }
+  assert.deepEqual(buildOwnerAnswer(debate), answer, "同一场辩驳两次结果必须一致");
+});
+
+test("owner 综合回答：空场不报错，接口可通、参数错给 400", async () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts, sourceContentId: posts[0].contentId, maxGroups: 4 });
+  const answer = buildOwnerAnswer(debate);
+  assert.ok(answer.lead.length > 0);
+  assert.equal(answer.rounds, 0);
+  assert.equal(answer.dropped.length, 0);
+
+  const res = mockRes();
+  await handleDebate(mockReq({ debate }), res, "/api/debate/owner");
+  assert.equal(res.statusCode, 200);
+  const body = JSON.parse(res.body);
+  assert.ok(Array.isArray(body.kept) && body.kept.length > 0);
+
+  const bad = mockRes();
+  await handleDebate(mockReq({}), bad, "/api/debate/owner");
+  assert.equal(bad.statusCode, 400);
+});
+
+// ---------- AI 帖主：作者人格卡 + 可对话角色 ----------
+test("作者人格卡：全文进知识域、其他回答只取本次检索的同作者、来源如实标注", () => {
+  const main = posts[0];
+  const siblings = [main, ...posts.slice(1, 5)];
+  const persona = buildAuthorPersona({ post: main, siblings });
+  assert.equal(persona.identity.name, main.authorName);
+  assert.equal(persona.knowledge.fullText, main.summary, "全文必须原样来自官方 ContentText");
+  assert.ok(persona.knowledge.quotes.length >= 1);
+  for (const quote of persona.knowledge.quotes) {
+    assert.ok(main.summary.includes(quote.text), "原话必须是正文字串");
+  }
+  assert.ok(persona.knowledge.others.length <= 3, "其他回答最多 3 篇");
+  assert.equal(persona.knowledge.othersCount, persona.knowledge.others.length);
+  assert.ok(!persona.knowledge.others.some((row) => row.title === main.title && row.line === persona.knowledge.quotes[0].text));
+  assert.ok(persona.limits.answerCount >= 1);
+  assert.ok(persona.limits.othersFrom.length > 0);
+  assert.ok(persona.prompt.system.includes("这篇里没写"), "越界必须承认");
+});
+
+test("作者人格卡：没有正文要明确报错，不能静默造一张空卡", () => {
+  assert.throws(() => buildAuthorPersona({ post: { contentId: "x", summary: "" } }), /正文/);
+});
+
+test("和帖主对话：引用必须能在原文里找到，找不到要标出来", async () => {
+  const persona = buildAuthorPersona({ post: posts[0], siblings: [] });
+  const ok = await chatWithAuthor({
+    persona,
+    question: "要不要开店",
+    llm: async () => "先算清楚能撑几个月，你自己的原话是「建议先按房租」。",
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.grounded, true, "引文来自原文时应判为可信");
+
+  const bad = await chatWithAuthor({
+    persona,
+    question: "要不要开店",
+    llm: async () => "原文里说「这句话原文里根本没有」。",
+  });
+  assert.equal(bad.ok, true);
+  assert.equal(bad.grounded, false, "引文不在原文时必须标为不可信");
+  assert.equal(bad.unverified.length, 1);
+
+  const off = await chatWithAuthor({ persona, question: "在吗", llm: null });
+  assert.equal(off.ok, false, "没有模型时要给降级信号");
+});
+
+// ---------- 用户参战：指定回复谁，被回复的人把用户的话切碎后打回来 ----------
+test("用户参战：指定 replyTo 后，对方切的是用户原话，且目标标为 user", async () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts, sourceContentId: posts[0].contentId, maxGroups: 4 });
+  const text = "我觉得先别辞职，把现金流算清楚更重要";
+  const turn = await engine.runUserTurn(debate, { text, replyTo: debate.personas[1].personaId, index: 9 });
+
+  assert.equal(turn.userRound.byUser, true);
+  assert.equal(turn.userRound.attacker, "user");
+  assert.equal(turn.userRound.target, debate.personas[1].personaId);
+  assert.equal(turn.userRound.utterance.text, text);
+
+  const ai = turn.aiRound;
+  assert.equal(ai.index, 10, "AI 回合紧跟在用户之后");
+  assert.equal(ai.target, "user", "AI 要把用户当靶子");
+  assert.equal(ai.attacker, debate.personas[1].personaId, "由被指定的分身回击");
+  assert.ok(ai.received.fragments.length >= 1);
+  for (const fragment of ai.received.fragments) {
+    assert.ok(isSubsequence(fragment, text), `切用户的话也必须只删字符：${fragment}`);
+  }
+  assert.equal(ai.received.from, "user");
+  for (const stamp of ai.stamps || []) {
+    assert.ok(ai.utterance.text.includes(stamp.evidenceText), "印章证据仍要落在发言里");
+  }
+});
+
+test("用户参战：空发言要报错；用户发言不做判罚（不给自己盖章）", async () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts, sourceContentId: posts[0].contentId, maxGroups: 4 });
+  await assert.rejects(() => engine.runUserTurn(debate, { text: "   ", replyTo: "p1", index: 1 }), /不能为空/);
+  const turn = await engine.runUserTurn(debate, { text: "我不同意", replyTo: "p1", index: 1 });
+  assert.deepEqual(turn.userRound.stamps, [], "用户不是被审判对象");
 });
 
 // ---------- 测试辅助 ----------

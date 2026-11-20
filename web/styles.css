@@ -1076,11 +1076,13 @@ html[data-theme="warm"][data-surface="app"] #view-results.is-active {
 .post-preview {
   padding: 16px 18px;
   cursor: pointer;
-  transition: transform var(--view-ms) ease, box-shadow 240ms ease;
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
 }
 
 .post-preview:hover {
+  z-index: 9;
   transform: translateY(-2px);
+  border-color: var(--accent);
 }
 
 .post-preview.is-flash {
@@ -2012,6 +2014,7 @@ html:not([data-theme="arcade"][data-surface="app"]) .account-arcade-stats {
 
 [data-theme="arcade"][data-surface="app"] .post-preview:hover {
   transform: none;
+  border-color: var(--cyan);
   background: rgba(0, 240, 255, 0.06);
   box-shadow: 6px 6px 0 var(--ink), 0 0 24px rgba(0, 240, 255, 0.16);
 }
@@ -2824,6 +2827,7 @@ html.is-results-compact[data-theme="arcade"][data-surface="app"] body[data-view=
 @media (prefers-reduced-motion: reduce) {
   .view,
   .post-preview,
+  .post-preview:hover,
   .pet-body,
   .bubble,
   .dm-bubble,
@@ -2840,6 +2844,10 @@ html.is-results-compact[data-theme="arcade"][data-surface="app"] body[data-view=
   [data-theme="arcade"][data-surface="app"] .brand::after,
   [data-theme="arcade"][data-surface="app"] .arcade-ticker-track {
     animation: none;
+  }
+
+  .post-preview:hover {
+    transform: none;
   }
 }
 
