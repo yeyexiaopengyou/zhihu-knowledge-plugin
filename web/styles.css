@@ -509,7 +509,7 @@ html[data-theme="warm"][data-surface="app"] body[data-view="workbench"] .chrome 
   pointer-events: none;
 }
 
-.view:not(.is-active):not(.is-leaving):not(.is-under-expand):not(.is-under-reveal) {
+.view:not(.is-active):not(.is-leaving):not(.is-under-expand):not(.is-under-reveal):not(.is-dissolve-out):not(.is-dissolve-in) {
   height: 0;
   overflow: hidden;
 }
@@ -1859,9 +1859,7 @@ html[data-surface="zhihu"] .arcade-read {
 }
 
 [data-theme="arcade"][data-surface="app"] body {
-  background:
-    radial-gradient(ellipse at 50% 8%, rgba(47, 107, 255, 0.16), transparent 52%),
-    var(--bg);
+  background: transparent;
   color: var(--text);
   letter-spacing: 0.06em;
   -webkit-font-smoothing: none;
@@ -2144,9 +2142,9 @@ html:not([data-theme="arcade"][data-surface="app"]) .account-arcade-stats {
 
 [data-theme="arcade"][data-surface="app"] .post-preview:hover {
   transform: none;
-  border-color: var(--cyan);
-  background: rgba(0, 240, 255, 0.06);
-  box-shadow: 6px 6px 0 var(--ink), 0 0 24px rgba(0, 240, 255, 0.16);
+  border-color: var(--line);
+  background: var(--panel);
+  box-shadow: 6px 6px 0 var(--ink);
 }
 
 [data-theme="arcade"][data-surface="app"] .post-preview.is-flash {
@@ -3161,13 +3159,19 @@ html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .search-su
   transition-timing-function: ease-out;
 }
 
-html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview {
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .web-fact {
   transition: transform 0.3s ease-out, box-shadow 0.3s ease-out, border-color 0.3s ease-out, opacity 0.3s ease-out;
 }
 
-html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview:hover {
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview:hover,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .web-fact:hover {
   transform: translateY(-8px) scale(1.02);
   box-shadow: var(--shadow), 0 18px 32px color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .web-fact:hover {
+  z-index: 9;
 }
 
 html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview.is-reordering {
@@ -3307,6 +3311,148 @@ html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .post-prev
   will-change: transform, opacity;
 }
 
+#zhtan-arcade-glitch {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: auto;
+  overflow: hidden;
+  cursor: default;
+}
+
+html.is-arcade-glitch .view.is-under-reveal,
+html.is-arcade-glitch #zhtan-arcade-glitch,
+html.is-arcade-glitch #view-account.is-arcade-glitch-view {
+  animation: zhtan-glitch-shake 140ms steps(2, end) infinite;
+}
+
+#zhtan-arcade-glitch .zhtan-glitch-noise {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 120px 120px;
+  image-rendering: pixelated;
+}
+
+html.is-arcade-glitch #zhtan-arcade-glitch .zhtan-glitch-noise {
+  opacity: 0.42;
+  animation: zhtan-glitch-noise 120ms steps(2, end) infinite;
+}
+
+#zhtan-arcade-glitch .zhtan-glitch-scan {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0 2px,
+    rgba(0, 240, 255, 0.16) 2px 3px
+  );
+  mix-blend-mode: screen;
+}
+
+html.is-arcade-glitch #zhtan-arcade-glitch .zhtan-glitch-scan {
+  opacity: 1;
+  animation: zhtan-glitch-scan 80ms steps(2, end) infinite;
+}
+
+#zhtan-arcade-glitch .zhtan-glitch-rgb,
+#zhtan-arcade-glitch .zhtan-glitch-rgb::before,
+#zhtan-arcade-glitch .zhtan-glitch-rgb::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+#zhtan-arcade-glitch .zhtan-glitch-rgb::before,
+#zhtan-arcade-glitch .zhtan-glitch-rgb::after {
+  content: "";
+  opacity: 0;
+  mix-blend-mode: screen;
+}
+
+html.is-arcade-glitch #zhtan-arcade-glitch .zhtan-glitch-rgb::before {
+  background: rgba(0, 240, 255, 0.28);
+  transform: translate(-5px, 0);
+  opacity: 1;
+}
+
+html.is-arcade-glitch #zhtan-arcade-glitch .zhtan-glitch-rgb::after {
+  background: rgba(255, 43, 214, 0.24);
+  transform: translate(5px, 1px);
+  opacity: 1;
+}
+
+#zhtan-arcade-glitch .zhtan-glitch-blocks {
+  position: absolute;
+  inset: 0;
+}
+
+#zhtan-arcade-glitch .zhtan-glitch-blocks span {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  box-shadow: 0 0 12px currentColor, 0 0 22px rgba(232, 240, 255, 0.45);
+  mix-blend-mode: screen;
+  animation: zhtan-glitch-block 280ms steps(2, end) both;
+}
+
+#zhtan-arcade-glitch .zhtan-glitch-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 14px;
+  margin-top: -7px;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent 0%, #00F0FF 14%, #E8F0FF 50%, #FF2BD6 86%, transparent 100%);
+  box-shadow: 0 0 18px #00F0FF, 0 0 36px rgba(255, 43, 214, 0.7), 0 0 8px #E8F0FF;
+  will-change: transform, opacity;
+}
+
+#view-account.is-arcade-glitch-view {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  overflow: hidden;
+  will-change: clip-path, transform;
+  background: var(--bg);
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  pointer-events: none;
+}
+
+@keyframes zhtan-glitch-shake {
+  0%,
+  100% { transform: translate(0, 0); }
+  20% { transform: translate(-7px, 2px); }
+  40% { transform: translate(6px, -4px); }
+  60% { transform: translate(-5px, 3px); }
+  80% { transform: translate(5px, -2px); }
+}
+
+@keyframes zhtan-glitch-noise {
+  0%,
+  100% { transform: translate(0, 0); }
+  50% { transform: translate(-12px, 10px); }
+}
+
+@keyframes zhtan-glitch-scan {
+  0% { background-position: 0 0; }
+  100% { background-position: 0 3px; }
+}
+
+@keyframes zhtan-glitch-block {
+  0% { opacity: 0; }
+  15%,
+  85% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+
 #view-workbench.is-expand-enter,
 #view-workbench.is-size-expand {
   opacity: 1;
@@ -3372,6 +3518,10 @@ html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .search-su
   #view-workbench.is-expand-enter,
   #view-account.is-reveal,
   #view-account.is-reveal-out,
+  #view-account.is-arcade-glitch-view,
+  #zhtan-arcade-glitch,
+  html.is-arcade-glitch,
+  html.is-arcade-glitch-burst,
   .view.is-under-expand,
   .view.is-under-reveal,
   html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .zhtan-card-ghost,
@@ -4165,4 +4315,750 @@ html.is-debate-open .pet {
   top: calc(var(--chrome-height) + 12px);
   max-height: none;
   overflow: visible;
+}
+
+/* 街机：结果页 <-> 单帖 16px 像素溶解，帖子卡 Bayer 网点悬停 */
+.view.is-dissolve-out,
+.view.is-dissolve-in {
+  opacity: 1;
+  transform: none;
+  transition: none;
+  visibility: visible;
+  pointer-events: none;
+  height: auto;
+}
+
+html.is-arcade-dissolve,
+html.is-arcade-dissolve body {
+  overflow: hidden;
+}
+
+#zhtan-arcade-dissolve-bg {
+  position: fixed;
+  z-index: 27;
+  pointer-events: none;
+  background: var(--bg);
+}
+
+/* t533: dissolve settles to paper (白底黑字) for the whole hover */
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25:hover {
+  background-color: #0D1018;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50:hover {
+  background-color: #0D1018;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%221%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%223%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%221%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75:hover {
+  background-color: #0D1018;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%221%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%223%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%221%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%223%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%221%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%223%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%221%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25 h3 {
+  background-color: #A9B8D4;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  -webkit-background-clip: text;
+  background-clip: text;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25 .summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25 .summary-points,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25 .summary-points li,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25 .post-meta,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25 .search-match,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25 .search-match summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25 .search-match p,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25 .search-match li {
+  background-color: #5B6B8A;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  -webkit-background-clip: text;
+  background-clip: text;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50 h3 {
+  background-color: #A9B8D4;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%221%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%223%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%221%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  -webkit-background-clip: text;
+  background-clip: text;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50 .summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50 .summary-points,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50 .summary-points li,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50 .post-meta,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50 .search-match,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50 .search-match summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50 .search-match p,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50 .search-match li {
+  background-color: #5B6B8A;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%221%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%223%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%221%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  -webkit-background-clip: text;
+  background-clip: text;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 h3 {
+  background-color: #A9B8D4;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%221%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%223%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%221%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%223%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%221%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%223%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%221%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  -webkit-background-clip: text;
+  background-clip: text;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 .summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 .summary-points,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 .summary-points li,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 .post-meta,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 .search-match,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 .search-match summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 .search-match p,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 .search-match li {
+  background-color: #5B6B8A;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%221%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%223%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%221%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%223%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%221%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%223%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%221%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2305060A%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  -webkit-background-clip: text;
+  background-clip: text;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25 mark.kw,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25 .zhtan-title-kw {
+  background-color: #00F0FF;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  -webkit-background-clip: text;
+  background-clip: text;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50 mark.kw,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50 .zhtan-title-kw {
+  background-color: #00F0FF;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%221%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%223%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%221%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  -webkit-background-clip: text;
+  background-clip: text;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 mark.kw,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 .zhtan-title-kw {
+  background-color: #00F0FF;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%221%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%223%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%221%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%223%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%221%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%223%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%221%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%2312264A%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  -webkit-background-clip: text;
+  background-clip: text;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100:hover {
+  background-color: #FFFFFF;
+  background-image: none;
+  color: #05060A;
+  border-color: #1B2334;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 h3,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .summary-points,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .summary-points li,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .post-meta,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .search-match,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .search-match summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .search-match p,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .search-match li {
+  color: #05060A;
+  -webkit-text-fill-color: #05060A;
+  background: none;
+  background-image: none;
+  background-color: transparent;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 mark.kw,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .zhtan-title-kw,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 h3 mark.kw,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 h3 .zhtan-title-kw {
+  color: #12264A;
+  -webkit-text-fill-color: #12264A;
+  background: none;
+  background-image: none;
+  background-color: transparent;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 .open-origin,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .open-origin,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 .open-origin-keep,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .open-origin-keep,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .open-origin-keep:hover,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .open-origin-keep:focus-visible {
+  color: #0A3A66;
+  -webkit-text-fill-color: #0A3A66;
+}
+
+html[data-theme="arcade"][data-surface="app"] #view-account.is-active,
+html[data-theme="arcade"][data-surface="app"] #view-account.is-reveal,
+html[data-theme="arcade"][data-surface="app"] #view-account.is-reveal-out,
+html[data-theme="arcade"][data-surface="app"] #view-account.is-arcade-glitch-view {
+  position: fixed;
+  inset: 0;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  z-index: 50;
+  background: var(--bg);
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  overflow: auto;
+  box-sizing: border-box;
+}
+
+html[data-theme="arcade"][data-surface="app"].is-arcade-account-open .view.is-under-reveal {
+  visibility: hidden;
+  opacity: 0;
+}
+
+html[data-theme="arcade"][data-surface="app"] #post-card h2 .zhtan-title-cursor {
+  display: inline-block;
+  width: 0.65em;
+  height: 1em;
+  margin-left: 0.12em;
+  vertical-align: -0.12em;
+  background: var(--cyan);
+  box-shadow: 0 0 0 1px var(--cyan), 0 0 10px var(--cyan);
+  pointer-events: none;
+}
+
+html[data-theme="arcade"][data-surface="app"] #post-card h2 .zhtan-title-kw,
+html[data-theme="arcade"][data-surface="app"] #post-card h2 mark.kw {
+  color: var(--cyan);
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font-weight: 700;
+}
+#zhtan-arcade-tear,
+#zhtan-arcade-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  pointer-events: auto;
+  overflow: hidden;
+  background: transparent;
+  cursor: default;
+}
+
+#zhtan-arcade-tear .zhtan-tear-canvas,
+#zhtan-arcade-snow .zhtan-snow-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  pointer-events: none;
+}
+
+#zhtan-arcade-tear .zhtan-tear-bands,
+#zhtan-arcade-tear .zhtan-tear-live {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#zhtan-arcade-tear .zhtan-tear-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  overflow: hidden;
+  pointer-events: none;
+  will-change: transform;
+  background: transparent;
+}
+
+#zhtan-arcade-tear .zhtan-tear-band .zhtan-tear-live {
+  position: absolute;
+  left: 0;
+  right: 0;
+  width: 100%;
+}
+
+html.is-arcade-snow,
+html.is-arcade-tear,
+html.is-arcade-snow body,
+html.is-arcade-tear body {
+  overflow: hidden;
+}
+
+html[data-theme="arcade"][data-surface="app"] #view-workbench,
+html[data-theme="arcade"][data-surface="app"] #view-workbench.is-active,
+html[data-theme="arcade"][data-surface="app"] body[data-view="workbench"] .stage {
+  background: #0B0B0F;
+}
+/* t523 bitmap base */
+html[data-theme="arcade"][data-surface="app"] {
+  background-color: #0B0B0F;
+  background-image: radial-gradient(circle at 12px 12px, #1B2334 0 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-repeat: repeat;
+  background-attachment: fixed;
+}
+
+html[data-theme="arcade"][data-surface="app"] body,
+html[data-theme="arcade"][data-surface="app"] .stage,
+html[data-theme="arcade"][data-surface="app"] #view-workbench,
+html[data-theme="arcade"][data-surface="app"] #view-workbench.is-active,
+html[data-theme="arcade"][data-surface="app"] body[data-view="workbench"] .stage,
+html[data-theme="arcade"][data-surface="app"] #view-results,
+html[data-theme="arcade"][data-surface="app"] #view-results.is-active {
+  background-color: transparent;
+  background-image: none;
+}
+
+/* t523 workbench #post-card stays a dark panel */
+html[data-theme="arcade"][data-surface="app"] #post-card,
+html[data-theme="arcade"][data-surface="app"] #post-card.pane {
+  background-color: #0D1018;
+  background-image: none;
+  color: #E8F0FF;
+  border-color: #1B2334;
+}
+
+/* t528: result cards keep the original dark panel; only type dissolves on hover */
+html[data-theme="arcade"][data-surface="app"] .post-preview,
+html[data-theme="arcade"][data-surface="app"] .post-preview:hover,
+html[data-theme="arcade"][data-surface="app"] .post-preview:not([class*="is-bayer-"]),
+html[data-theme="arcade"][data-surface="app"] .post-preview:not([class*="is-bayer-"]):hover {
+  background-color: #0D1018;
+  background-image: none;
+  color: #A9B8D4;
+  border-color: #1B2334;
+}
+
+html[data-theme="arcade"][data-surface="app"] #post-card h2,
+html[data-theme="arcade"][data-surface="app"] #post-card .post-summary,
+html[data-theme="arcade"][data-surface="app"] #post-card p,
+html[data-theme="arcade"][data-surface="app"] #post-card strong {
+  color: #E8F0FF;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview h3 {
+  color: #A9B8D4;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview .summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview .summary-points,
+html[data-theme="arcade"][data-surface="app"] .post-preview .post-meta,
+html[data-theme="arcade"][data-surface="app"] .post-preview .search-match {
+  color: #5B6B8A;
+}
+
+html[data-theme="arcade"][data-surface="app"] #post-card .hint,
+html[data-theme="arcade"][data-surface="app"] #post-card .post-summary-blank,
+html[data-theme="arcade"][data-surface="app"] #post-card .post-meta {
+  color: #A9B8D4;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview .open-origin,
+html[data-theme="arcade"][data-surface="app"] #post-card .open-origin,
+html[data-theme="arcade"][data-surface="app"] #post-card .text-link,
+html[data-theme="arcade"][data-surface="app"] #post-card .js-back-results {
+  color: #00F0FF;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview .open-origin-keep,
+html[data-theme="arcade"][data-surface="app"] #post-card .open-origin-keep {
+  color: #5B6B8A;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview .open-origin-keep:hover,
+html[data-theme="arcade"][data-surface="app"] .post-preview .open-origin-keep:focus-visible,
+html[data-theme="arcade"][data-surface="app"] #post-card .open-origin-keep:hover,
+html[data-theme="arcade"][data-surface="app"] #post-card .open-origin-keep:focus-visible {
+  color: #00F0FF;
+}
+
+/* t528: tags stay readable on the dark card at rest and during text dissolve */
+html[data-theme="arcade"][data-surface="app"] .post-preview .post-tags .bubble,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-invert .post-tags .bubble {
+  background: #0D1018;
+  color: #E8F0FF;
+  border: 2px dashed #00F0FF;
+  box-shadow: none;
+  -webkit-text-fill-color: #E8F0FF;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview .post-tags .bubble:hover,
+html[data-theme="arcade"][data-surface="app"] .post-preview .post-tags .bubble:focus-visible {
+  background: #0D1018;
+  color: #00F0FF;
+  -webkit-text-fill-color: #00F0FF;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview .post-tags .bubble[aria-pressed="true"],
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-invert .post-tags .bubble[aria-pressed="true"] {
+  background: #00F0FF;
+  color: #05060A;
+  border-style: solid;
+  box-shadow: none;
+  -webkit-text-fill-color: #05060A;
+}
+
+
+/* t533: reinforce paper settle after later rest :hover rules */
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25:hover {
+  background-color: #0D1018;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-50:hover {
+  background-color: #0D1018;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%221%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%223%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%221%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75:hover {
+  background-color: #0D1018;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%224%22%20height%3D%224%22%20viewBox%3D%220%200%204%204%22%20shape-rendering%3D%22crispEdges%22%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%221%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%222%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%223%22%20y%3D%220%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%221%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%223%22%20y%3D%221%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%220%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%221%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%222%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%223%22%20y%3D%222%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%221%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%221%22%20height%3D%221%22%20fill%3D%22%23FFFFFF%22/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100:hover {
+  background-color: #FFFFFF;
+  background-image: none;
+  color: #05060A;
+  border-color: #1B2334;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 h3,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .summary-points,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .summary-points li,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .post-meta,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .search-match,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .search-match summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .search-match p,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .search-match li {
+  color: #05060A;
+  -webkit-text-fill-color: #05060A;
+  background: none;
+  background-image: none;
+  background-color: transparent;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 mark.kw,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .zhtan-title-kw,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 h3 mark.kw,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 h3 .zhtan-title-kw {
+  color: #12264A;
+  -webkit-text-fill-color: #12264A;
+  background: none;
+  background-image: none;
+  background-color: transparent;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 .open-origin,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .open-origin,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-75 .open-origin-keep,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .open-origin-keep,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .open-origin-keep:hover,
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-100 .open-origin-keep:focus-visible {
+  color: #0A3A66;
+  -webkit-text-fill-color: #0A3A66;
+}
+
+/* t529: edge-only hover glitch on arcade result cards */
+html[data-theme="arcade"][data-surface="app"] .post-preview {
+  overflow: visible;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-edge-glitch {
+  position: absolute;
+  inset: -8px;
+  pointer-events: none;
+  z-index: 12;
+  overflow: visible;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-edge-glitch canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-edge-glitch {
+    display: none;
+  }
+}
+
+
+/* t533: 2s glitch off only clears overlays; colors stay on the dissolve settle */
+
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 11;
+  overflow: hidden;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer {
+  position: absolute;
+  inset: 0;
+  padding: 16px 18px;
+  box-sizing: border-box;
+  pointer-events: none;
+  overflow: hidden;
+  transition: none;
+  filter: none;
+  text-shadow: none;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-shift,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-shift h3,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-shift .summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-shift .summary-points,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-shift .post-meta,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-shift .search-match,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-shift mark.kw,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-shift .zhtan-title-kw {
+  color: #05060A;
+  -webkit-text-fill-color: #05060A;
+  background: none;
+  background-image: none;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-red,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-red h3,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-red .summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-red .summary-points,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-red .post-meta,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-red .search-match,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-red mark.kw,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-red .zhtan-title-kw {
+  color: #FF3B30;
+  -webkit-text-fill-color: #FF3B30;
+  background: none;
+  background-image: none;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-cyan,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-cyan h3,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-cyan .summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-cyan .summary-points,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-cyan .post-meta,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-cyan .search-match,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-cyan mark.kw,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-cyan .zhtan-title-kw {
+  color: #00F0FF;
+  -webkit-text-fill-color: #00F0FF;
+  background: none;
+  background-image: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear {
+    display: none;
+  }
+}
+
+html[data-theme="arcade"][data-surface="app"] .feed-title,
+html[data-theme="arcade"][data-surface="app"] #zhihu-views-title {
+  color: #E8F0FF;
+}
+
+/* t523 tear overlay must sit above #view-account (z 50) from frame 0 */
+#zhtan-arcade-tear {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  pointer-events: auto;
+  overflow: hidden;
+  background: transparent;
+}
+
+html.is-arcade-tear #zhtan-arcade-tear,
+html[data-theme="arcade"][data-surface="app"].is-arcade-tear #zhtan-arcade-tear {
+  z-index: 200;
+}
+
+html[data-theme="arcade"][data-surface="app"].is-arcade-tear #view-account,
+html[data-theme="arcade"][data-surface="app"].is-arcade-tear #view-account.is-active,
+html[data-theme="arcade"][data-surface="app"].is-arcade-tear #view-account.is-reveal,
+html[data-theme="arcade"][data-surface="app"].is-arcade-tear #view-account.is-reveal-out,
+html[data-theme="arcade"][data-surface="app"].is-arcade-tear #view-account.is-arcade-glitch-view {
+  z-index: 40;
+}
+
+#zhtan-arcade-tear .zhtan-tear-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+#zhtan-arcade-tear .zhtan-tear-lives,
+#zhtan-arcade-tear .zhtan-tear-copy {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#zhtan-arcade-tear .zhtan-tear-copy.is-red,
+#zhtan-arcade-tear .zhtan-tear-copy.is-cyan {
+  isolation: isolate;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+#zhtan-arcade-tear .zhtan-tear-copy.is-red .zhtan-tear-tint {
+  position: absolute;
+  inset: 0;
+  background: #FF3B30;
+  mix-blend-mode: source-atop;
+  opacity: 0.9;
+  pointer-events: none;
+  z-index: 2;
+}
+
+#zhtan-arcade-tear .zhtan-tear-copy.is-cyan .zhtan-tear-tint {
+  position: absolute;
+  inset: 0;
+  background: #00F0FF;
+  mix-blend-mode: source-atop;
+  opacity: 0.9;
+  pointer-events: none;
+  z-index: 2;
+}
+
+#zhtan-arcade-tear .zhtan-tear-scan {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(11, 11, 15, 0.35) 0 1px,
+    transparent 1px 4px
+  );
+  opacity: 0.35;
+  mix-blend-mode: multiply;
+}
+
+#zhtan-arcade-snow {
+  z-index: 200;
 }

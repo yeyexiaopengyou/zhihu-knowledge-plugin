@@ -2434,6 +2434,11 @@ function applyTheme(mode, persist) {
   });
   syncArcadeDecor();
   drawFox(pet.pose || "idle");
+  if (next !== "arcade") {
+    cancelArcadePixelDissolve();
+    clearArcadeBayerHovers();
+    cancelArcadeTitleType(true);
+  }
   if (next !== "arcade" && arcadeReadPending) finishArcadeRead(true);
   renderArcadeHud();
   if (state.view === "results") {
@@ -2828,16 +2833,24 @@ function clearAccountRevealItems() {
 }
 
 function cancelAccountReveal(keepLayer) {
+  if (arcadeTear && !keepLayer) {
+    clearAccountRevealItems();
+    return;
+  }
   if (accountReveal && accountReveal.anim) {
     try { accountReveal.anim.cancel(); } catch (err) {}
   }
   clearAccountRevealItems();
+  clearArcadeGlitch(keepLayer);
   const account = $("view-account");
   if (account && !keepLayer) {
-    account.classList.remove("is-reveal", "is-reveal-out");
+    account.classList.remove("is-reveal", "is-reveal-out", "is-arcade-glitch-view");
     account.style.clipPath = "";
   }
-  if (!keepLayer) accountReveal = null;
+  if (!keepLayer) {
+    document.documentElement.classList.remove("is-arcade-account-open");
+    accountReveal = null;
+  }
 }
 
 function finishAccountUnderlay() {
@@ -2860,6 +2873,10 @@ function showRevealUnderlay(dest) {
 }
 
 function openAccountReveal() {
+  if (isArcadeTheme()) {
+    openAccountGlitch();
+    return;
+  }
   const origin = accountRevealOrigin();
   const account = $("view-account");
   if (!origin || !account) {
@@ -2931,6 +2948,10 @@ function openAccountReveal() {
 }
 
 function closeAccountReveal(name, opts) {
+  if (isArcadeTheme() || (accountReveal && accountReveal.kind === "glitch")) {
+    closeAccountGlitch(name, opts);
+    return;
+  }
   const account = $("view-account");
   const dest = name || "results";
   if (!account) {
@@ -2986,6 +3007,263 @@ function closeAccountReveal(name, opts) {
   anim.finished.then(finish).catch(finish);
 }
 
+function openAccountGlitch() {
+  const origin = accountRevealOrigin();
+  const account = $("view-account");
+  if (!account) {
+    showView("account", { skipReveal: true });
+    return;
+  }
+  cancelAccountReveal(false);
+  const fromView = rememberAccountFrom(state.view);
+  syncAccountBackLabel();
+  let session = null;
+  function settleTearOpen() {
+    if (!session || accountReveal !== session || session.settled) return;
+    session.settled = true;
+    try {
+      account.getAnimations().forEach((anim) => {
+        try { anim.cancel(); } catch (err) {}
+      });
+    } catch (err) {}
+    account.style.clipPath = "";
+    account.style.removeProperty("clip-path");
+    account.classList.add("is-active", "is-reveal");
+    account.classList.remove("is-arcade-glitch-view", "is-reveal-out", "is-leaving");
+    document.documentElement.classList.add("is-arcade-account-open");
+    clearArcadeGlitch(false);
+    setSurface("account");
+    accountReveal = {
+      kind: "tear",
+      anim: null,
+      fx: [],
+      fromView: fromView,
+      x: session.x,
+      y: session.y,
+    };
+  }
+  startArcadeAccountTear({ closing: false, onDone: settleTearOpen });
+  const prev = document.querySelector('.view[data-view="' + fromView + '"]');
+  if (prev) {
+    prev.classList.add("is-under-reveal");
+    prev.classList.remove("is-leaving", "is-expand-enter");
+  }
+  account.classList.add("is-active", "is-reveal");
+  account.classList.remove("is-leaving", "is-under-expand", "is-under-reveal", "is-expand-enter", "is-reveal-out", "is-arcade-glitch-view");
+  account.style.clipPath = "";
+  account.style.removeProperty("clip-path");
+  void account.offsetWidth;
+  state.view = "account";
+  setBubble(bubbleForView("account"));
+  closePetMenu();
+  closePetMood();
+  onPetViewChange("account");
+  document.querySelectorAll(".view").forEach((el) => {
+    el.inert = el.dataset.view !== "account";
+  });
+  session = {
+    kind: "tear",
+    anim: null,
+    fx: [],
+    fromView: fromView,
+    x: origin ? origin.x : 0,
+    y: origin ? origin.y : 0,
+    settled: false,
+  };
+  accountReveal = session;
+  session.failSafeTimer = window.setTimeout(settleTearOpen, ARCADE_TEAR_MS + 80);
+}
+
+function closeAccountGlitch(name, opts) {
+  const account = $("view-account");
+  const dest = name || "results";
+  if (!account) {
+    showView(dest, Object.assign({}, opts || {}, { skipReveal: true }));
+    return;
+  }
+  const saved = accountReveal;
+  const fromView = (saved && saved.fromView) || "results";
+  if (saved && saved.blockTimer) window.clearTimeout(saved.blockTimer);
+  if (saved && saved.waveTimer) window.clearTimeout(saved.waveTimer);
+  if (saved && saved.settleTimer) window.clearTimeout(saved.settleTimer);
+  if (saved && saved.failSafeTimer) window.clearTimeout(saved.failSafeTimer);
+  if (saved && saved.anim) {
+    try { saved.anim.cancel(); } catch (err) {}
+  }
+  if (saved && saved.fx) {
+    saved.fx.forEach((anim) => {
+      try { anim.cancel(); } catch (err) {}
+    });
+  }
+  clearAccountRevealItems();
+  document.documentElement.classList.remove("is-arcade-account-open");
+  showRevealUnderlay(dest);
+  account.classList.add("is-reveal", "is-reveal-out", "is-active");
+  account.classList.remove("is-arcade-glitch-view");
+  account.style.clipPath = "";
+  account.style.removeProperty("clip-path");
+  void account.offsetWidth;
+  const session = {
+    kind: "tear",
+    anim: null,
+    fx: [],
+    fromView: fromView,
+    closing: true,
+    settled: false,
+  };
+  accountReveal = session;
+  const finish = function () {
+    if (accountReveal !== session || session.settled) return;
+    session.settled = true;
+    account.classList.remove("is-active", "is-reveal", "is-reveal-out", "is-leaving", "is-arcade-glitch-view");
+    account.style.clipPath = "";
+    account.style.visibility = "";
+    account.style.removeProperty("clip-path");
+    clearArcadeGlitch(false);
+    state.view = dest;
+    setSurface(dest);
+    setBubble(bubbleForView(dest));
+    closePetMenu();
+    closePetMood();
+    onPetViewChange(dest);
+    const stay = document.querySelector('.view[data-view="' + dest + '"]');
+    if (stay) {
+      stay.classList.add("is-active");
+      stay.classList.remove("is-under-reveal", "is-leaving", "is-expand-enter");
+    }
+    finishAccountUnderlay();
+    document.querySelectorAll(".view").forEach((el) => {
+      el.inert = el.dataset.view !== dest;
+    });
+    if (dest === "results") {
+      syncRankKeywords(state.query);
+      renderKwBar();
+    }
+  };
+  startArcadeAccountTear({ closing: true, destView: dest, onDone: finish });
+  account.style.visibility = "hidden";
+  session.failSafeTimer = window.setTimeout(finish, ARCADE_TEAR_MS + 80);
+}
+
+function clearArcadeGlitch(keepLayer) {
+  const root = document.documentElement;
+  root.classList.remove("is-arcade-glitch", "is-arcade-glitch-burst", "is-arcade-glitch-out");
+  document.body.classList.remove("is-arcade-glitch", "is-arcade-glitch-burst", "is-arcade-glitch-out");
+  if (accountReveal) {
+    if (accountReveal.blockTimer) window.clearTimeout(accountReveal.blockTimer);
+    if (accountReveal.waveTimer) window.clearTimeout(accountReveal.waveTimer);
+    if (accountReveal.settleTimer) window.clearTimeout(accountReveal.settleTimer);
+    if (accountReveal.failSafeTimer) window.clearTimeout(accountReveal.failSafeTimer);
+    if (accountReveal.fx) {
+      accountReveal.fx.forEach((anim) => {
+        try { anim.cancel(); } catch (err) {}
+      });
+    }
+  }
+  const layer = document.getElementById("zhtan-arcade-glitch");
+  if (layer && !keepLayer) layer.remove();
+  if (!keepLayer && !arcadeTear) cancelArcadeAccountTear();
+}
+
+function arcadeGlitchLayer() {
+  let layer = document.getElementById("zhtan-arcade-glitch");
+  if (layer) return layer;
+  layer = document.createElement("div");
+  layer.id = "zhtan-arcade-glitch";
+  layer.setAttribute("aria-hidden", "true");
+  layer.innerHTML = '<div class="zhtan-glitch-noise"></div>'
+    + '<div class="zhtan-glitch-scan"></div>'
+    + '<div class="zhtan-glitch-rgb"></div>'
+    + '<div class="zhtan-glitch-blocks"></div>'
+    + '<div class="zhtan-glitch-wave"></div>';
+  document.body.appendChild(layer);
+  return layer;
+}
+
+function spawnArcadeGlitchBlocks(layer) {
+  const holder = layer && layer.querySelector(".zhtan-glitch-blocks");
+  if (!holder) return;
+  holder.replaceChildren();
+  const colors = ["#00F0FF", "#FF2BD6", "#FFE600", "#2F6BFF", "#E8F0FF"];
+  const w = window.innerWidth || 0;
+  const h = window.innerHeight || 0;
+  const count = ARCADE_GLITCH_BLOCKS;
+  let sliceCount = 0;
+  for (let i = 0; i < count; i += 1) {
+    const el = document.createElement("span");
+    const slice = sliceCount < 2 && Math.random() < 0.1;
+    if (slice) sliceCount += 1;
+    let bw;
+    let bh;
+    let x;
+    let y;
+    if (slice) {
+      bw = w;
+      bh = (1 + Math.floor(Math.random() * 4)) * 8;
+      x = 0;
+      y = Math.floor(Math.random() * Math.max(8, h - bh) / 8) * 8;
+    } else {
+      bw = (3 + Math.floor(Math.random() * 10)) * 8;
+      bh = (1 + Math.floor(Math.random() * 4)) * 8;
+      x = Math.floor(Math.random() * Math.max(8, w - bw) / 8) * 8;
+      y = Math.floor(Math.random() * Math.max(8, h - bh) / 8) * 8;
+    }
+    const color = colors[i % colors.length];
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+    el.style.width = bw + "px";
+    el.style.height = bh + "px";
+    el.style.background = color;
+    el.style.color = color;
+    el.style.animationDelay = Math.floor(Math.random() * 80) + "ms";
+    holder.appendChild(el);
+  }
+}
+
+function startArcadeGlitchBlocks(layer, session) {
+  const tick = function () {
+    if (accountReveal !== session) return;
+    spawnArcadeGlitchBlocks(layer);
+    session.blockTimer = window.setTimeout(tick, 120);
+  };
+  tick();
+}
+
+function applyAccountWaveClip(el, hiddenPercent) {
+  el.style.clipPath = "inset(0% 0% " + Math.max(0, Math.min(100, hiddenPercent)) + "% 0%)";
+}
+
+function playAccountItemGlitch(delayMs) {
+  const items = accountRevealItems();
+  items.forEach((el, i) => {
+    el.getAnimations().forEach((anim) => {
+      try { anim.cancel(); } catch (err) {}
+    });
+    el.classList.add("is-reveal-item");
+    const itemAnim = el.animate(
+      [
+        { opacity: 0, transform: "translate(12px, 0)" },
+        { opacity: 1, transform: "translate(-4px, 0)", offset: 0.62 },
+        { opacity: 1, transform: "translate(0, 0)" },
+      ],
+      {
+        duration: 320,
+        delay: delayMs + i * REVEAL_ITEM_STAGGER,
+        easing: "steps(3, end)",
+        fill: "both",
+      },
+    );
+    const clear = function () {
+      try { itemAnim.cancel(); } catch (err) {}
+      el.classList.remove("is-reveal-item");
+      el.style.opacity = "";
+      el.style.transform = "";
+    };
+    itemAnim.finished.then(clear).catch(clear);
+  });
+}
+
+
 function showView(name, opts) {
   if ((name === "results" || name === "workbench") && !questionnaireFlow?.complete) {
     if (state.view !== "questionnaire") void startQuestionnaire(state.query);
@@ -2999,6 +3277,10 @@ function showView(name, opts) {
     rememberAccountFrom(state.view);
     syncAccountBackLabel();
   }
+  if (arcadeTear && !arcadeTear.settled) {
+    const stay = arcadeTear.destView || (arcadeTear.closing ? "results" : "account");
+    if (name !== stay) cancelArcadeAccountTear();
+  }
   if (!(opts && opts.skipReveal)) {
     if (name === "account" && canAccountReveal()) {
       openAccountReveal();
@@ -3009,7 +3291,18 @@ function showView(name, opts) {
       return;
     }
   }
+  if (isArcadePixelDissolveRunning()) {
+    if (name === "results" || name === "workbench") return;
+    cancelArcadePixelDissolve();
+  }
   const expand = opts && opts.expandFrom;
+  if (!(opts && opts.skipDissolve) && !expand && canArcadePixelDissolve(state.view, name)) {
+    if (!prefersUiMotionReduce()) {
+      playArcadePixelDissolve(name, opts);
+      return;
+    }
+    opts = Object.assign({}, opts || {}, { instant: true });
+  }
   const instant = opts && opts.instant;
   const next = document.querySelector(`.view[data-view="${name}"]`);
   const prev = document.querySelector(`.view[data-view="${state.view}"]`);
@@ -3036,6 +3329,12 @@ function showView(name, opts) {
   next.classList.remove("is-leaving", "is-under-expand", "is-under-reveal");
   next.classList.toggle("is-expand-enter", !!expand);
   state.view = name;
+  if (name !== "results") clearArcadeBayerHovers();
+  if (name === "workbench") {
+    if (!(opts && opts.skipDissolve) && !isArcadePixelDissolveRunning()) startPendingArcadeTitleType();
+  } else {
+    cancelArcadeTitleType(true);
+  }
   setSurface(name);
   if (name === "results") {
     syncRankKeywords(state.query);
@@ -3476,6 +3775,10 @@ function isSoftMotionTheme() {
   return theme === "warm" || theme === "dark";
 }
 
+function isArcadeTheme() {
+  return document.documentElement.getAttribute("data-theme") === "arcade";
+}
+
 function staggerCharDelay(index, total) {
   if (total <= 1) return 0;
   const span = Math.min(45, 800 / Math.max(total - 1, 1));
@@ -3545,9 +3848,1349 @@ const EXPAND_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 const REVEAL_MS = 560;
 const REVEAL_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 const REVEAL_ITEM_STAGGER = Math.round(1000 / 60 * 4);
+const ARCADE_GLITCH_LEAD_MS = 60;
+const ARCADE_GLITCH_BURST_MS = 320;
+const ARCADE_GLITCH_WAVE_MS = 600;
+const ARCADE_GLITCH_HOLD_MS = 80;
+const ARCADE_GLITCH_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+const ARCADE_GLITCH_BLOCKS = 20;
 let accountReveal = null;
 let lastCascadeAt = 0;
 let expandMotion = null;
+
+const UI_FRAME_MS = 1000 / 60;
+const ARCADE_DISSOLVE_MS = 720;
+const ARCADE_DISSOLVE_FRAMES = 43;
+const ARCADE_DISSOLVE_CELL = 16;
+const ARCADE_BAYER_HOLD_FRAMES = 12;
+const ARCADE_BAYER_CLASSES = ["", "is-bayer-25", "is-bayer-50", "is-bayer-75", "is-bayer-100"];
+let arcadeDissolve = null;
+let arcadeBayerMap = new Map();
+let arcadeEdgeGlitchMap = new Map();
+let uiFrameRaf = 0;
+let uiFrameAcc = 0;
+let uiFrameLast = 0;
+
+const ARCADE_TEAR_MS = 820;
+const ARCADE_TEAR_FRAMES = 49;
+const ARCADE_TEAR_BAND = 8;
+/* t534: longer arcade snow, still ~60 logical fps */
+const ARCADE_SNOW_MS = 1100;
+const ARCADE_SNOW_FRAMES = 66;
+const ARCADE_FX_CYAN = "#00F0FF";
+const ARCADE_FX_RED = "#FF3B30";
+const ARCADE_FX_BG = "#0B0B0F";
+const ARCADE_FX_WHITE = "#E8F0FF";
+let arcadeTear = null;
+let arcadeSnow = null;
+
+function hash01(a, b) {
+  let x = (Math.imul((a | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul((b | 0) + 0x165667b1, 0xc2b2ae35)) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x7feb9d19) >>> 0;
+  return (x >>> 0) / 4294967296;
+}
+
+function arcadeFxDpr() {
+  return Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+}
+
+function sizeArcadeFxCanvas(canvas, cssW, cssH, dpr) {
+  const w = Math.max(1, Math.round(cssW * dpr));
+  const h = Math.max(1, Math.round(cssH * dpr));
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  canvas.style.width = cssW + "px";
+  canvas.style.height = cssH + "px";
+  return { w: cssW, h: cssH, pw: w, ph: h, dpr: dpr };
+}
+
+function cloneVisibleArcade() {
+  const wrap = document.createElement("div");
+  wrap.className = "zhtan-tear-live";
+  wrap.setAttribute("aria-hidden", "true");
+  wrap.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none;background:" + ARCADE_FX_BG + ";";
+  const nodes = document.querySelectorAll(".chrome, .stage, #arcade-hud, .arcade-fx");
+  nodes.forEach((el) => {
+    if (el.closest("#zhtan-arcade-tear, #zhtan-arcade-snow, #zhtan-arcade-glitch, #zhtan-arcade-dissolve-bg")) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll("script, video, iframe, canvas").forEach((node) => node.remove());
+    clone.style.position = "fixed";
+    clone.style.left = r.left + "px";
+    clone.style.top = r.top + "px";
+    clone.style.width = r.width + "px";
+    clone.style.height = r.height + "px";
+    clone.style.right = "auto";
+    clone.style.bottom = "auto";
+    clone.style.margin = "0";
+    clone.style.transform = "none";
+    clone.style.animation = "none";
+    clone.style.pointerEvents = "none";
+    wrap.append(clone);
+  });
+  return wrap;
+}
+
+function inlineCloneStyles(src, dst) {
+  if (!src || !dst || src.nodeType !== 1 || dst.nodeType !== 1) return;
+  try {
+    const cs = getComputedStyle(src);
+    if (cs.cssText) dst.style.cssText = cs.cssText;
+    else {
+      for (let i = 0; i < cs.length; i += 1) {
+        const prop = cs[i];
+        dst.style.setProperty(prop, cs.getPropertyValue(prop), cs.getPropertyPriority(prop));
+      }
+    }
+  } catch (err) {}
+  const kids = src.children;
+  const copies = dst.children;
+  const n = Math.min(kids.length, copies.length);
+  for (let i = 0; i < n; i += 1) inlineCloneStyles(kids[i], copies[i]);
+}
+
+function canvasLooksPainted(canvas) {
+  try {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return false;
+    const w = canvas.width;
+    const h = canvas.height;
+    if (!w || !h) return false;
+    const sample = ctx.getImageData(0, 0, Math.min(w, 48), Math.min(h, 48)).data;
+    let colored = 0;
+    for (let i = 0; i < sample.length; i += 16) {
+      const r = sample[i];
+      const g = sample[i + 1];
+      const b = sample[i + 2];
+      const a = sample[i + 3];
+      if (a > 8 && (r > 20 || g > 20 || b > 24)) colored += 1;
+    }
+    return colored > 8;
+  } catch (err) {
+    return true;
+  }
+}
+
+function captureArcadeViewport(done) {
+  const w = window.innerWidth || 1;
+  const h = window.innerHeight || 1;
+  const dpr = arcadeFxDpr();
+  const live = cloneVisibleArcade();
+  const srcNodes = document.querySelectorAll(".chrome, .stage, #arcade-hud, .arcade-fx");
+  const clones = live.children;
+  let si = 0;
+  srcNodes.forEach((el) => {
+    if (el.closest("#zhtan-arcade-tear, #zhtan-arcade-snow, #zhtan-arcade-glitch, #zhtan-arcade-dissolve-bg")) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    if (si < clones.length) inlineCloneStyles(el, clones[si]);
+    si += 1;
+  });
+  const holder = document.createElement("div");
+  holder.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
+  holder.setAttribute("style", "width:" + w + "px;height:" + h + "px;background:" + ARCADE_FX_BG + ";margin:0;padding:0;overflow:hidden;");
+  holder.append(live);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + " " + h + '">'
+    + '<foreignObject x="0" y="0" width="100%" height="100%">' + holder.outerHTML + "</foreignObject></svg>";
+  const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  let settled = false;
+  const finish = function (canvas) {
+    if (settled) return;
+    settled = true;
+    URL.revokeObjectURL(url);
+    done(canvas || null);
+  };
+  const timer = window.setTimeout(function () { finish(null); }, 220);
+  img.onload = function () {
+    window.clearTimeout(timer);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(w * dpr));
+    canvas.height = Math.max(1, Math.round(h * dpr));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      finish(null);
+      return;
+    }
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = ARCADE_FX_BG;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    finish(canvasLooksPainted(canvas) ? canvas : null);
+  };
+  img.onerror = function () {
+    window.clearTimeout(timer);
+    finish(null);
+  };
+  img.src = url;
+}
+
+function ensureArcadeTearLayer() {
+  let layer = document.getElementById("zhtan-arcade-tear");
+  if (layer && layer.querySelector(".zhtan-tear-lives") && layer.querySelector("#zhtan-tear-clip-base")) {
+    return layer;
+  }
+  if (layer) layer.remove();
+  layer = document.createElement("div");
+  layer.id = "zhtan-arcade-tear";
+  layer.setAttribute("aria-hidden", "true");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "zhtan-tear-defs");
+  svg.setAttribute("width", "0");
+  svg.setAttribute("height", "0");
+  const defs = document.createElementNS(ns, "defs");
+  ["base", "red", "cyan"].forEach((name) => {
+    const cp = document.createElementNS(ns, "clipPath");
+    cp.setAttribute("id", "zhtan-tear-clip-" + name);
+    cp.setAttribute("clipPathUnits", "userSpaceOnUse");
+    defs.appendChild(cp);
+  });
+  svg.appendChild(defs);
+  const lives = document.createElement("div");
+  lives.className = "zhtan-tear-lives";
+  const scan = document.createElement("div");
+  scan.className = "zhtan-tear-scan";
+  layer.append(svg, lives, scan);
+  document.body.appendChild(layer);
+  return layer;
+}
+
+function removeArcadeTearLayer() {
+  const layer = document.getElementById("zhtan-arcade-tear");
+  if (layer) layer.remove();
+  document.documentElement.classList.remove("is-arcade-tear");
+}
+
+function cancelArcadeAccountTear() {
+  if (!arcadeTear) {
+    removeArcadeTearLayer();
+    return;
+  }
+  if (arcadeTear.failSafeTimer) {
+    window.clearTimeout(arcadeTear.failSafeTimer);
+    arcadeTear.failSafeTimer = 0;
+  }
+  arcadeTear = null;
+  removeArcadeTearLayer();
+}
+
+function finishArcadeAccountTear() {
+  const session = arcadeTear;
+  if (!session || session.settled) return;
+  session.settled = true;
+  if (session.failSafeTimer) {
+    window.clearTimeout(session.failSafeTimer);
+    session.failSafeTimer = 0;
+  }
+  arcadeTear = null;
+  removeArcadeTearLayer();
+  if (typeof session.onDone === "function") session.onDone();
+}
+
+function makeArcadeTearCopy(kind) {
+  const wrap = document.createElement("div");
+  wrap.className = "zhtan-tear-copy is-" + kind;
+  const live = cloneVisibleArcade();
+  wrap.append(live);
+  if (kind !== "base") {
+    const tint = document.createElement("div");
+    tint.className = "zhtan-tear-tint";
+    wrap.append(tint);
+  }
+  return wrap;
+}
+
+function tearClipPath(rects) {
+  let d = "";
+  for (let i = 0; i < rects.length; i += 1) {
+    const r = rects[i];
+    d += "M" + r.x + " " + r.y + "h" + r.w + "v" + r.h + "h" + (-r.w) + "z";
+  }
+  return 'path("' + d + '")';
+}
+
+function applyTearClip(el, rects) {
+  if (!el) return;
+  const value = tearClipPath(rects);
+  el.style.clipPath = value;
+  el.style.webkitClipPath = value;
+}
+
+function paintArcadeLiveTear(session) {
+  if (!session || session.settled) return;
+  const w = session.w;
+  const h = session.h;
+  const frame = session.frame;
+  const p = Math.min(1, frame / Math.max(1, ARCADE_TEAR_FRAMES - 1));
+  let amt;
+  if (p < 0.12) amt = 0.42 + 0.58 * (p / 0.12);
+  else if (p < 0.52) amt = 1;
+  else amt = Math.max(0, 1 - (p - 0.52) / 0.48);
+  if (session.closing) {
+    if (p < 0.55) amt = 1;
+    else amt = Math.max(0, 1 - (p - 0.55) / 0.45);
+  }
+  let reveal = 0;
+  if (p > 0.4) reveal = Math.min(1, (p - 0.4) / 0.6);
+  const band = 10;
+  const maxShift = Math.round(28 + amt * 140);
+  const split = Math.max(1, Math.round(2 + amt * 5));
+  const packs = { base: [], red: [], cyan: [] };
+  for (let y = 0; y < h; y += band) {
+    const bh = Math.min(band, h - y);
+    const id = hash01(y, session.seed);
+    const dir = id < 0.5 ? -1 : 1;
+    const mag = (0.22 + 0.78 * Math.abs(Math.sin(id * 14.7 + frame * 0.31))) * amt;
+    let shift = Math.round(dir * mag * maxShift);
+    if (id > 0.87) shift += Math.round(Math.sin(frame * 1.6 + id * 21) * 20 * amt);
+    const hole = reveal > 0 && (hash01(y, session.seed + 9) < reveal * reveal || (id > 0.92 && reveal > 0.3));
+    if (hole) continue;
+    packs.base.push({ x: shift, y: y, w: w, h: bh });
+    packs.red.push({ x: shift - split, y: y, w: w, h: bh });
+    packs.cyan.push({ x: shift + split, y: y, w: w, h: bh });
+    if (amt > 0.38 && id > 0.8) {
+      const sw = 22 + Math.round(id * 96);
+      const sx = Math.round((id * 0.8) * Math.max(1, w - 90));
+      packs.base.push({ x: sx + shift + dir * Math.round(28 * amt), y: y, w: sw, h: bh });
+      packs.red.push({ x: sx + shift - split + dir * Math.round(28 * amt), y: y, w: sw, h: bh });
+      packs.cyan.push({ x: sx + shift + split + dir * Math.round(28 * amt), y: y, w: sw, h: bh });
+    }
+  }
+  const copies = session.copies || {};
+  applyTearClip(copies.base, packs.base);
+  applyTearClip(copies.red, packs.red);
+  applyTearClip(copies.cyan, packs.cyan);
+  if (copies.red) copies.red.style.opacity = String(0.28 + 0.4 * amt);
+  if (copies.cyan) copies.cyan.style.opacity = String(0.28 + 0.4 * amt);
+}
+
+function stepArcadeAccountTear() {
+  const session = arcadeTear;
+  if (!session || session.settled) return;
+  session.frame += 1;
+  paintArcadeLiveTear(session);
+  if (session.frame >= ARCADE_TEAR_FRAMES) finishArcadeAccountTear();
+}
+
+function startArcadeAccountTear(opts) {
+  cancelArcadeAccountTear();
+  const w = window.innerWidth || 1;
+  const h = window.innerHeight || 1;
+  const layer = ensureArcadeTearLayer();
+  const lives = layer.querySelector(".zhtan-tear-lives");
+  lives.replaceChildren();
+  const copies = {
+    base: makeArcadeTearCopy("base"),
+    red: makeArcadeTearCopy("red"),
+    cyan: makeArcadeTearCopy("cyan"),
+  };
+  lives.append(copies.base, copies.red, copies.cyan);
+  const session = {
+    closing: !!(opts && opts.closing),
+    destView: (opts && opts.destView) || (opts && opts.closing ? "results" : "account"),
+    frame: 0,
+    settled: false,
+    seed: Math.floor(Math.random() * 99991) + 1,
+    w: w,
+    h: h,
+    copies: copies,
+    clips: {
+      base: layer.querySelector("#zhtan-tear-clip-base"),
+      red: layer.querySelector("#zhtan-tear-clip-red"),
+      cyan: layer.querySelector("#zhtan-tear-clip-cyan"),
+    },
+    onDone: opts && opts.onDone,
+    failSafeTimer: 0,
+  };
+  arcadeTear = session;
+  document.documentElement.classList.add("is-arcade-tear");
+  layer.classList.add("is-on");
+  paintArcadeLiveTear(session);
+  session.failSafeTimer = window.setTimeout(function () {
+    if (arcadeTear === session) finishArcadeAccountTear();
+  }, ARCADE_TEAR_MS + 80);
+  startUiFrameClock();
+}
+
+function ensureArcadeSnowLayer() {
+  let layer = document.getElementById("zhtan-arcade-snow");
+  if (layer) return layer;
+  layer = document.createElement("div");
+  layer.id = "zhtan-arcade-snow";
+  layer.setAttribute("aria-hidden", "true");
+  layer.innerHTML = '<canvas class="zhtan-snow-canvas"></canvas>';
+  document.body.appendChild(layer);
+  return layer;
+}
+
+function removeArcadeSnowLayer() {
+  const layer = document.getElementById("zhtan-arcade-snow");
+  if (layer) layer.remove();
+  document.documentElement.classList.remove("is-arcade-snow");
+}
+
+function cancelArcadeSnow() {
+  if (!arcadeSnow) {
+    removeArcadeSnowLayer();
+    return;
+  }
+  if (arcadeSnow.failSafeTimer) {
+    window.clearTimeout(arcadeSnow.failSafeTimer);
+    arcadeSnow.failSafeTimer = 0;
+  }
+  const prev = arcadeSnow.prev;
+  const next = arcadeSnow.next;
+  arcadeSnow = null;
+  if (prev) prev.classList.remove("is-dissolve-out", "is-leaving", "is-under-expand");
+  if (next) next.classList.remove("is-dissolve-in", "is-expand-enter");
+  removeArcadeSnowLayer();
+}
+
+function finishArcadeSnow() {
+  const session = arcadeSnow;
+  if (!session) return;
+  if (session.failSafeTimer) {
+    window.clearTimeout(session.failSafeTimer);
+    session.failSafeTimer = 0;
+  }
+  arcadeSnow = null;
+  if (session.prev) session.prev.classList.remove("is-dissolve-out", "is-leaving", "is-under-expand");
+  if (session.next) session.next.classList.remove("is-dissolve-in", "is-expand-enter");
+  removeArcadeSnowLayer();
+  window.requestAnimationFrame(function () {
+    syncResultsCompact();
+    syncChromeHeight();
+  });
+  const destView = session.next && session.next.getAttribute("data-view");
+  if (destView === "workbench") startPendingArcadeTitleType();
+}
+
+function paintArcadeSnowFrame(session) {
+  const ctx = session.ctx;
+  const buf = session.bufCtx;
+  if (!ctx || !buf) return;
+  const cw = session.cw;
+  const ch = session.ch;
+  const p = Math.min(1, session.frame / Math.max(1, ARCADE_SNOW_FRAMES - 1));
+  let cover;
+  if (p < 0.16) cover = p / 0.16;
+  else if (p < 0.46) cover = 1;
+  else cover = Math.max(0, 1 - (p - 0.46) / 0.54);
+  const img = session.image;
+  const data = img.data;
+  const seed = session.seed;
+  const frame = session.frame;
+  for (let y = 0; y < ch; y += 1) {
+    const rowShift = ((y + frame * 3) % 11 === 0) ? (Math.floor(hash01(y, seed) * 17) - 8) : 0;
+    const scan = ((y + frame) % 6 === 0);
+    for (let x = 0; x < cw; x += 1) {
+      const i = (y * cw + x) * 4;
+      const patch = hash01((x >> 3) + seed, (y >> 3) + (seed << 1));
+      let local = cover;
+      if (p > 0.46) local = cover * (patch > (1 - cover) * 0.85 ? 1 : patch * cover);
+      if (local < 0.04 || hash01(x * 13 + y, seed + frame) > local) {
+        data[i] = 0;
+        data[i + 1] = 0;
+        data[i + 2] = 0;
+        data[i + 3] = 0;
+        continue;
+      }
+      let sx = x + rowShift;
+      if (sx < 0) sx += cw;
+      if (sx >= cw) sx -= cw;
+      const v = hash01(sx + frame * 17, y + seed) > 0.5 ? 255 : 0;
+      if (scan && v) {
+        data[i] = 232;
+        data[i + 1] = 240;
+        data[i + 2] = 255;
+      } else {
+        data[i] = v;
+        data[i + 1] = v;
+        data[i + 2] = v;
+      }
+      data[i + 3] = 255;
+    }
+  }
+  buf.putImageData(img, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, session.pw, session.ph);
+  ctx.drawImage(session.buf, 0, 0, session.pw, session.ph);
+  if (cover > 0.12) {
+    const split = Math.max(1, Math.round(2 * session.dpr));
+    if (!session.rgb) {
+      session.rgb = document.createElement("canvas");
+      session.rgb.width = session.pw;
+      session.rgb.height = session.ph;
+      session.rgbCtx = session.rgb.getContext("2d");
+    }
+    const rgb = session.rgbCtx;
+    if (rgb) {
+      rgb.clearRect(0, 0, session.pw, session.ph);
+      rgb.imageSmoothingEnabled = false;
+      rgb.globalCompositeOperation = "source-over";
+      rgb.drawImage(session.buf, 0, 0, session.pw, session.ph);
+      rgb.globalCompositeOperation = "source-atop";
+      rgb.fillStyle = "rgba(255,59,48,0.9)";
+      rgb.fillRect(0, 0, session.pw, session.ph);
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      ctx.globalAlpha = 0.18 + 0.2 * cover;
+      ctx.drawImage(session.rgb, -split, 0);
+      rgb.globalCompositeOperation = "source-over";
+      rgb.clearRect(0, 0, session.pw, session.ph);
+      rgb.drawImage(session.buf, 0, 0, session.pw, session.ph);
+      rgb.globalCompositeOperation = "source-atop";
+      rgb.fillStyle = "rgba(0,240,255,0.9)";
+      rgb.fillRect(0, 0, session.pw, session.ph);
+      ctx.drawImage(session.rgb, split, 0);
+      ctx.restore();
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+function stepArcadeSnow() {
+  const session = arcadeSnow;
+  if (!session) return;
+  session.frame += 1;
+  paintArcadeSnowFrame(session);
+  if (session.frame >= ARCADE_SNOW_FRAMES) finishArcadeSnow();
+}
+
+function startArcadeSnow(prev, next, opts) {
+  cancelArcadeSnow();
+  const w = window.innerWidth || 1;
+  const h = window.innerHeight || 1;
+  const dpr = arcadeFxDpr();
+  const layer = ensureArcadeSnowLayer();
+  const canvas = layer.querySelector(".zhtan-snow-canvas");
+  const size = sizeArcadeFxCanvas(canvas, w, h, dpr);
+  const scale = 2;
+  const cw = Math.max(80, Math.ceil(w / scale));
+  const ch = Math.max(45, Math.ceil(h / scale));
+  const buf = document.createElement("canvas");
+  buf.width = cw;
+  buf.height = ch;
+  const bufCtx = buf.getContext("2d");
+  const session = {
+    prev: prev,
+    next: next,
+    opts: opts || {},
+    frame: 0,
+    seed: Math.floor(Math.random() * 99991) + 1,
+    w: w,
+    h: h,
+    pw: size.pw,
+    ph: size.ph,
+    dpr: dpr,
+    cw: cw,
+    ch: ch,
+    canvas: canvas,
+    ctx: canvas ? canvas.getContext("2d") : null,
+    buf: buf,
+    bufCtx: bufCtx,
+    image: bufCtx ? bufCtx.createImageData(cw, ch) : null,
+    failSafeTimer: 0,
+  };
+  arcadeSnow = session;
+  document.documentElement.classList.add("is-arcade-snow");
+  layer.classList.add("is-on");
+  paintArcadeSnowFrame(session);
+  session.failSafeTimer = window.setTimeout(function () {
+    if (arcadeSnow === session) finishArcadeSnow();
+  }, ARCADE_SNOW_MS + 80);
+  startUiFrameClock();
+}
+
+function isArcadePixelDissolveRunning() {
+  return Boolean(arcadeSnow || arcadeDissolve);
+}
+
+function canArcadePixelDissolve(from, to) {
+  return isArcadeAppTheme()
+    && ((from === "results" && to === "workbench") || (from === "workbench" && to === "results"));
+}
+
+function wantsArcadeBayerHover() {
+  return isArcadeAppTheme() && !prefersUiMotionReduce();
+}
+
+function needsUiFrameClock() {
+  if (arcadeTear) return true;
+  if (arcadeSnow) return true;
+  if (arcadeDissolve) return true;
+  if (arcadeTitleType) return true;
+  let busy = false;
+  arcadeBayerMap.forEach((item) => {
+    if (item && item.dir) busy = true;
+  });
+  return busy;
+}
+
+function startUiFrameClock() {
+  if (uiFrameRaf) return;
+  uiFrameAcc = 0;
+  uiFrameLast = 0;
+  const loop = function (now) {
+    if (!uiFrameLast) uiFrameLast = now;
+    uiFrameAcc += now - uiFrameLast;
+    uiFrameLast = now;
+    let steps = 0;
+    while (uiFrameAcc >= UI_FRAME_MS && steps < 5) {
+      uiFrameAcc -= UI_FRAME_MS;
+      steps += 1;
+      stepArcadeAccountTear();
+      stepArcadeSnow();
+      stepArcadePixelDissolve();
+      stepArcadeBayerHovers();
+      stepArcadeTitleType();
+    }
+    if (uiFrameAcc >= UI_FRAME_MS) uiFrameAcc %= UI_FRAME_MS;
+    if (needsUiFrameClock()) {
+      uiFrameRaf = window.requestAnimationFrame(loop);
+    } else {
+      uiFrameRaf = 0;
+      uiFrameAcc = 0;
+      uiFrameLast = 0;
+    }
+  };
+  uiFrameRaf = window.requestAnimationFrame(loop);
+}
+
+function shuffleIndexList(count) {
+  const list = [];
+  for (let i = 0; i < count; i += 1) list.push(i);
+  for (let i = count - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = list[i];
+    list[i] = list[j];
+    list[j] = tmp;
+  }
+  return list;
+}
+
+function visibleArcadeDissolveClip() {
+  const stage = document.querySelector(".stage");
+  const chromeH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--chrome-height")) || 0;
+  const box = stage ? stage.getBoundingClientRect() : {
+    left: 0,
+    right: window.innerWidth,
+    top: chromeH,
+    width: window.innerWidth,
+  };
+  const left = box.left;
+  const width = box.width || window.innerWidth;
+  const top = Math.max(box.top, chromeH, 0);
+  const height = Math.max(0, window.innerHeight - top);
+  return { left: left, top: top, width: width, height: height };
+}
+
+function paintDissolveMask(canvas, cols, rows, visible) {
+  if (canvas.width !== cols) canvas.width = cols;
+  if (canvas.height !== rows) canvas.height = rows;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+  const img = ctx.createImageData(cols, rows);
+  const data = img.data;
+  for (let i = 0; i < visible.length; i += 1) {
+    const o = i * 4;
+    data[o] = 255;
+    data[o + 1] = 255;
+    data[o + 2] = 255;
+    data[o + 3] = visible[i] ? 255 : 0;
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
+function applyDissolveMask(el, url, sizeX, sizeY, posX, posY) {
+  if (!el) return;
+  const size = sizeX + "px " + sizeY + "px";
+  const pos = posX + "px " + posY + "px";
+  el.style.maskImage = "url(" + url + ")";
+  el.style.webkitMaskImage = "url(" + url + ")";
+  el.style.maskSize = size;
+  el.style.webkitMaskSize = size;
+  el.style.maskPosition = pos;
+  el.style.webkitMaskPosition = pos;
+  el.style.maskRepeat = "no-repeat";
+  el.style.webkitMaskRepeat = "no-repeat";
+}
+
+function clearDissolveMask(el) {
+  if (!el) return;
+  [
+    "maskImage", "webkitMaskImage", "maskSize", "webkitMaskSize",
+    "maskPosition", "webkitMaskPosition", "maskRepeat", "webkitMaskRepeat",
+  ].forEach((key) => {
+    el.style[key] = "";
+  });
+}
+
+function freezeDissolveView(el, full, clip, z) {
+  if (!el || !full) return;
+  const width = Math.max(1, full.width);
+  const height = Math.max(1, full.height);
+  el.style.position = "fixed";
+  el.style.left = full.left + "px";
+  el.style.top = full.top + "px";
+  el.style.width = width + "px";
+  el.style.height = height + "px";
+  el.style.margin = "0";
+  el.style.overflow = "visible";
+  el.style.zIndex = String(z);
+  el.style.transition = "none";
+  el.style.opacity = "1";
+  el.style.transform = "none";
+  el.style.visibility = "visible";
+  el.style.pointerEvents = "none";
+  const insetTop = Math.max(0, clip.top - full.top);
+  const insetLeft = Math.max(0, clip.left - full.left);
+  const insetRight = Math.max(0, (full.left + width) - (clip.left + clip.width));
+  const insetBottom = Math.max(0, (full.top + height) - (clip.top + clip.height));
+  el.style.clipPath = "inset(" + insetTop + "px " + insetRight + "px " + insetBottom + "px " + insetLeft + "px)";
+}
+
+function clearDissolveViewLock(el) {
+  if (!el) return;
+  clearDissolveMask(el);
+  [
+    "position", "left", "top", "width", "height", "margin", "overflow", "zIndex",
+    "transition", "opacity", "transform", "visibility", "pointerEvents", "clipPath",
+  ].forEach((key) => {
+    el.style[key] = "";
+  });
+}
+
+function syncDissolveMasks(session) {
+  if (!session) return;
+  const oldUrl = paintDissolveMask(session.oldCanvas, session.cols, session.rows, session.oldVisible);
+  const newUrl = paintDissolveMask(session.newCanvas, session.cols, session.rows, session.newVisible);
+  const sizeX = session.cols * ARCADE_DISSOLVE_CELL;
+  const sizeY = session.rows * ARCADE_DISSOLVE_CELL;
+  if (session.prev) {
+    applyDissolveMask(
+      session.prev,
+      oldUrl,
+      sizeX,
+      sizeY,
+      session.clip.left - session.oldFull.left,
+      session.clip.top - session.oldFull.top,
+    );
+  }
+  if (session.next) {
+    applyDissolveMask(
+      session.next,
+      newUrl,
+      sizeX,
+      sizeY,
+      session.clip.left - session.newFull.left,
+      session.clip.top - session.newFull.top,
+    );
+  }
+}
+
+function ensureDissolveBackdrop(clip) {
+  let el = document.getElementById("zhtan-arcade-dissolve-bg");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "zhtan-arcade-dissolve-bg";
+    el.setAttribute("aria-hidden", "true");
+    document.body.appendChild(el);
+  }
+  el.style.left = clip.left + "px";
+  el.style.top = clip.top + "px";
+  el.style.width = Math.max(0, clip.width) + "px";
+  el.style.height = Math.max(0, clip.height) + "px";
+  return el;
+}
+
+function removeDissolveBackdrop() {
+  const el = document.getElementById("zhtan-arcade-dissolve-bg");
+  if (el) el.remove();
+}
+
+function cancelArcadePixelDissolve() {
+  cancelArcadeSnow();
+  if (!arcadeDissolve) return;
+  if (arcadeDissolve.failSafeTimer) {
+    window.clearTimeout(arcadeDissolve.failSafeTimer);
+    arcadeDissolve.failSafeTimer = 0;
+  }
+  const prev = arcadeDissolve.prev;
+  const next = arcadeDissolve.next;
+  arcadeDissolve = null;
+  clearDissolveViewLock(prev);
+  clearDissolveViewLock(next);
+  if (prev) prev.classList.remove("is-dissolve-out", "is-leaving", "is-under-expand");
+  if (next) next.classList.remove("is-dissolve-in", "is-expand-enter");
+  document.documentElement.classList.remove("is-arcade-dissolve");
+  removeDissolveBackdrop();
+}
+
+function finishArcadePixelDissolve() {
+  const session = arcadeDissolve;
+  if (!session) return;
+  if (session.failSafeTimer) {
+    window.clearTimeout(session.failSafeTimer);
+    session.failSafeTimer = 0;
+  }
+  arcadeDissolve = null;
+  clearDissolveViewLock(session.prev);
+  clearDissolveViewLock(session.next);
+  if (session.prev) session.prev.classList.remove("is-dissolve-out", "is-leaving", "is-under-expand");
+  if (session.next) session.next.classList.remove("is-dissolve-in", "is-expand-enter");
+  document.documentElement.classList.remove("is-arcade-dissolve");
+  removeDissolveBackdrop();
+  window.requestAnimationFrame(() => {
+    syncResultsCompact();
+    syncChromeHeight();
+  });
+  const destView = session.next && session.next.getAttribute("data-view");
+  if (destView === "workbench") startPendingArcadeTitleType();
+}
+
+function stepArcadePixelDissolve() {
+  const session = arcadeDissolve;
+  if (!session) return;
+  const budget = session.perFrame;
+  let i;
+  for (i = 0; i < budget && session.hideAt < session.hideOrder.length; i += 1) {
+    session.oldVisible[session.hideOrder[session.hideAt]] = 0;
+    session.hideAt += 1;
+  }
+  for (i = 0; i < budget && session.showAt < session.showOrder.length; i += 1) {
+    session.newVisible[session.showOrder[session.showAt]] = 1;
+    session.showAt += 1;
+  }
+  session.frame += 1;
+  syncDissolveMasks(session);
+  if (session.hideAt >= session.hideOrder.length && session.showAt >= session.showOrder.length) {
+    finishArcadePixelDissolve();
+  }
+}
+
+function playArcadePixelDissolve(name, opts) {
+  const prev = document.querySelector('.view[data-view="' + state.view + '"]');
+  const next = document.querySelector('.view[data-view="' + name + '"]');
+  if (!prev || !next) {
+    showView(name, Object.assign({}, opts || {}, { skipDissolve: true, instant: true }));
+    return;
+  }
+  clearArcadeBayerHovers();
+  cancelExpandToWorkbench();
+  if (!(opts && opts.skipReveal)) cancelAccountReveal(false);
+  cancelArcadePixelDissolve();
+  cancelArcadeSnow();
+  showView(name, Object.assign({}, opts || {}, {
+    skipDissolve: true,
+    instant: true,
+    skipScroll: true,
+  }));
+  if (prev) prev.classList.remove("is-leaving");
+  if (!(opts && opts.skipScroll)) resetPageScroll();
+  startArcadeSnow(prev, next, opts);
+}
+
+function syncArcadeBayerClass(card, item) {
+  if (!card) return;
+  card.classList.remove("is-bayer-25", "is-bayer-50", "is-bayer-75", "is-bayer-100", "is-bayer-invert");
+  if (!item || item.level <= 0) return;
+  const name = ARCADE_BAYER_CLASSES[item.level];
+  if (name) card.classList.add(name);
+  if (item.level >= 3) card.classList.add("is-bayer-invert");
+}
+
+function clearArcadeBayerHovers() {
+  arcadeBayerMap.forEach((item, card) => {
+    if (card) syncArcadeBayerClass(card, null);
+  });
+  arcadeBayerMap.clear();
+  clearArcadeEdgeGlitches();
+}
+
+function setArcadeBayerDir(card, dir) {
+  let item = arcadeBayerMap.get(card);
+  if (!item) {
+    item = { level: 0, dir: 0, hold: 0 };
+    arcadeBayerMap.set(card, item);
+  }
+  if (item.dir !== dir) {
+    item.dir = dir;
+    item.hold = 0;
+  }
+  if (dir > 0 && item.level === 0) {
+    item.level = 1;
+    item.hold = 0;
+    syncArcadeBayerClass(card, item);
+  }
+  startUiFrameClock();
+}
+
+function stepArcadeBayerHovers() {
+  if (!arcadeBayerMap.size) return;
+  if (!wantsArcadeBayerHover()) {
+    clearArcadeBayerHovers();
+    return;
+  }
+  const stale = [];
+  arcadeBayerMap.forEach((item, card) => {
+    if (!card || !card.isConnected) {
+      stale.push(card);
+      return;
+    }
+    if (!item.dir) return;
+    item.hold += 1;
+    if (item.hold < ARCADE_BAYER_HOLD_FRAMES) return;
+    item.hold = 0;
+    item.level = Math.max(0, Math.min(4, item.level + item.dir));
+    if ((item.level === 0 && item.dir < 0) || (item.level === 4 && item.dir > 0)) {
+      item.dir = 0;
+    }
+    syncArcadeBayerClass(card, item);
+    if (item.level === 0 && item.dir === 0) stale.push(card);
+  });
+  stale.forEach((card) => {
+    if (card) syncArcadeBayerClass(card, null);
+    arcadeBayerMap.delete(card);
+  });
+}
+
+function bindArcadeBayerHovers() {
+  if (document.documentElement.dataset.arcadeBayer === "on") return;
+  document.documentElement.dataset.arcadeBayer = "on";
+  document.addEventListener("pointerover", (event) => {
+    if (!wantsArcadeBayerHover()) return;
+    if (event.pointerType === "touch") return;
+    const card = event.target.closest(".post-preview");
+    if (!card) return;
+    if (event.relatedTarget && card.contains(event.relatedTarget)) return;
+    setArcadeBayerDir(card, 1);
+    startArcadeEdgeGlitch(card);
+  });
+  document.addEventListener("pointerout", (event) => {
+    const card = event.target.closest(".post-preview");
+    if (!card) return;
+    if (event.relatedTarget && card.contains(event.relatedTarget)) return;
+    if (!arcadeBayerMap.has(card)) return;
+    setArcadeBayerDir(card, -1);
+    stopArcadeEdgeGlitch(card);
+  });
+}
+
+
+/* t531/t533: 1s continuous edge+text tear, 2s paper pause, loop while hovered */
+const ARCADE_GLITCH_ON_MS = 1000;
+const ARCADE_GLITCH_OFF_MS = 1000;
+const ARCADE_EDGE_GLITCH_MS = 32;
+const ARCADE_EDGE_GLITCH_MAX = 12;
+const ARCADE_EDGE_OUTSET = 8;
+const ARCADE_EDGE_BAND = 6;
+const ARCADE_EDGE_COLORS = ["#0D1018", "#0B0B0F", "#1B2334", "#E8F0FF", "#A9B8D4", "#5B6B8A", "#00F0FF", "#FF3B30"];
+const ARCADE_TEXT_TEAR_KINDS = ["shift", "red", "shift", "cyan", "shift"];
+const ARCADE_TEXT_TEAR_SEL = "h3, .summary, .summary-points, .post-meta, .search-match";
+
+function clearArcadeEdgeGlitches() {
+  Array.from(arcadeEdgeGlitchMap.keys()).forEach((card) => stopArcadeEdgeGlitch(card));
+}
+
+function clearArcadeTextTear(state) {
+  if (!state) return;
+  if (state.tearWrap && state.tearWrap.parentNode) state.tearWrap.parentNode.removeChild(state.tearWrap);
+  state.tearWrap = null;
+  state.tearSlices = null;
+}
+
+function stopArcadeEdgeGlitch(card) {
+  const state = arcadeEdgeGlitchMap.get(card);
+  if (!state) {
+    if (card) {
+      card.classList.remove("is-glitch-pause", "is-glitch-on");
+    }
+    return;
+  }
+  if (state.timer) {
+    window.clearTimeout(state.timer);
+    state.timer = 0;
+  }
+  clearArcadeTextTear(state);
+  if (state.wrap && state.wrap.parentNode) state.wrap.parentNode.removeChild(state.wrap);
+  if (card) card.classList.remove("is-glitch-pause", "is-glitch-on");
+  arcadeEdgeGlitchMap.delete(card);
+}
+
+function sizeArcadeEdgeGlitch(card, state) {
+  const outset = ARCADE_EDGE_OUTSET;
+  const width = Math.max(1, Math.round(card.offsetWidth + outset * 2));
+  const height = Math.max(1, Math.round(card.offsetHeight + outset * 2));
+  if (state.canvas.width !== width || state.canvas.height !== height) {
+    state.canvas.width = width;
+    state.canvas.height = height;
+  }
+  state.w = width;
+  state.h = height;
+  state.outset = outset;
+}
+
+function paintArcadeEdgeGlitch(card, state) {
+  if (!state || !state.ctx) return;
+  sizeArcadeEdgeGlitch(card, state);
+  const ctx = state.ctx;
+  const w = state.w;
+  const h = state.h;
+  const band = state.outset + ARCADE_EDGE_BAND;
+  ctx.clearRect(0, 0, w, h);
+  const count = 8 + Math.floor(Math.random() * (ARCADE_EDGE_GLITCH_MAX - 7));
+  for (let i = 0; i < count; i += 1) {
+    const side = Math.floor(Math.random() * 4);
+    let bw;
+    let bh;
+    let x;
+    let y;
+    if (side === 0 || side === 2) {
+      bw = 8 + Math.floor(Math.random() * 28);
+      bh = 2 + Math.floor(Math.random() * 5);
+      x = Math.floor(Math.random() * Math.max(1, w - bw));
+      if (side === 0) {
+        y = Math.floor(Math.random() * Math.max(1, band - bh + 1));
+      } else {
+        y = h - band + Math.floor(Math.random() * Math.max(1, band - bh + 1));
+      }
+    } else {
+      bw = 2 + Math.floor(Math.random() * 5);
+      bh = 8 + Math.floor(Math.random() * 24);
+      y = Math.floor(Math.random() * Math.max(1, h - bh));
+      if (side === 3) {
+        x = Math.floor(Math.random() * Math.max(1, band - bw + 1));
+      } else {
+        x = w - band + Math.floor(Math.random() * Math.max(1, band - bw + 1));
+      }
+    }
+    ctx.fillStyle = ARCADE_EDGE_COLORS[(Math.random() * ARCADE_EDGE_COLORS.length) | 0];
+    ctx.fillRect(x, y, bw, bh);
+    if (Math.random() < 0.45) {
+      const split = (Math.random() < 0.5 ? -1 : 1) * (1 + ((Math.random() * 3) | 0));
+      ctx.fillStyle = Math.random() < 0.5 ? "#FF3B30" : "#00F0FF";
+      ctx.fillRect(x + split, y, Math.max(2, bw - 2), bh);
+    }
+  }
+}
+
+function ensureArcadeTextTear(card, state) {
+  if (state.tearWrap && state.tearWrap.parentNode === card && state.tearSlices && state.tearSlices.length) {
+    return;
+  }
+  clearArcadeTextTear(state);
+  const wrap = document.createElement("div");
+  wrap.className = "zhtan-text-tear";
+  wrap.setAttribute("aria-hidden", "true");
+  const sources = Array.from(card.querySelectorAll(ARCADE_TEXT_TEAR_SEL)).filter((el) => {
+    return !el.closest(".zhtan-text-tear, .zhtan-edge-glitch");
+  });
+  const slices = [];
+  ARCADE_TEXT_TEAR_KINDS.forEach((kind) => {
+    const layer = document.createElement("div");
+    layer.className = "zhtan-text-tear-layer is-" + kind;
+    sources.forEach((el) => {
+      const clone = el.cloneNode(true);
+      clone.removeAttribute("id");
+      if (clone.tagName === "DETAILS") clone.open = el.open;
+      layer.appendChild(clone);
+    });
+    wrap.appendChild(layer);
+    slices.push(layer);
+  });
+  card.appendChild(wrap);
+  state.tearWrap = wrap;
+  state.tearSlices = slices;
+}
+
+function paintArcadeTextTear(card, state) {
+  if (!state.tearSlices || !state.tearSlices.length) return;
+  const h = Math.max(1, card.offsetHeight);
+  state.tearSlices.forEach((layer) => {
+    const band = 3 + Math.floor(Math.random() * 6);
+    const y = Math.floor(Math.random() * Math.max(1, h - band));
+    const bottom = Math.max(0, h - y - band);
+    const dx = (Math.random() < 0.5 ? -1 : 1) * (3 + Math.floor(Math.random() * 10));
+    const clip = "inset(" + y + "px 0 " + bottom + "px 0)";
+    layer.style.clipPath = clip;
+    layer.style.webkitClipPath = clip;
+    layer.style.transform = "translateX(" + dx + "px)";
+  });
+}
+
+function scheduleArcadeGlitchTick(card, state, delay) {
+  if (state.timer) {
+    window.clearTimeout(state.timer);
+    state.timer = 0;
+  }
+  state.timer = window.setTimeout(() => tickArcadeGlitchCycle(card, state), delay);
+}
+
+function enterArcadeGlitchOn(card, state) {
+  state.phase = "on";
+  state.phaseAt = performance.now();
+  card.classList.remove("is-glitch-pause");
+  card.classList.add("is-glitch-on");
+  if (state.wrap) state.wrap.style.display = "";
+  ensureArcadeTextTear(card, state);
+  paintArcadeEdgeGlitch(card, state);
+  paintArcadeTextTear(card, state);
+  scheduleArcadeGlitchTick(card, state, ARCADE_EDGE_GLITCH_MS);
+}
+
+function enterArcadeGlitchOff(card, state) {
+  state.phase = "off";
+  state.phaseAt = performance.now();
+  card.classList.remove("is-glitch-on", "is-glitch-pause");
+  clearArcadeTextTear(state);
+  if (state.ctx && state.canvas) state.ctx.clearRect(0, 0, state.canvas.width, state.canvas.height);
+  if (state.wrap) state.wrap.style.display = "none";
+  scheduleArcadeGlitchTick(card, state, ARCADE_GLITCH_OFF_MS);
+}
+
+function tickArcadeGlitchCycle(card, state) {
+  if (arcadeEdgeGlitchMap.get(card) !== state) return;
+  if (!card.isConnected || !wantsArcadeBayerHover()) {
+    stopArcadeEdgeGlitch(card);
+    return;
+  }
+  const now = performance.now();
+  if (state.phase === "on") {
+    if (now - state.phaseAt >= ARCADE_GLITCH_ON_MS) {
+      enterArcadeGlitchOff(card, state);
+      return;
+    }
+    if (!document.hidden) {
+      paintArcadeEdgeGlitch(card, state);
+      paintArcadeTextTear(card, state);
+    }
+    const remain = ARCADE_GLITCH_ON_MS - (now - state.phaseAt);
+    scheduleArcadeGlitchTick(card, state, Math.max(0, Math.min(ARCADE_EDGE_GLITCH_MS, remain)));
+    return;
+  }
+  enterArcadeGlitchOn(card, state);
+}
+
+function startArcadeEdgeGlitch(card) {
+  if (!card || !wantsArcadeBayerHover()) return;
+  if (arcadeEdgeGlitchMap.has(card)) return;
+  const wrap = document.createElement("div");
+  wrap.className = "zhtan-edge-glitch";
+  wrap.setAttribute("aria-hidden", "true");
+  const canvas = document.createElement("canvas");
+  wrap.appendChild(canvas);
+  card.appendChild(wrap);
+  const ctx = canvas.getContext("2d");
+  const state = {
+    wrap: wrap,
+    canvas: canvas,
+    ctx: ctx,
+    timer: 0,
+    w: 0,
+    h: 0,
+    outset: ARCADE_EDGE_OUTSET,
+    phase: "on",
+    phaseAt: 0,
+    tearWrap: null,
+    tearSlices: null,
+  };
+  arcadeEdgeGlitchMap.set(card, state);
+  enterArcadeGlitchOn(card, state);
+}
+
+const ARCADE_TITLE_BLINK_FRAMES = 8;
+const ARCADE_TITLE_CHAR_FRAMES = 2;
+let arcadeTitleType = null;
+
+function arcadeTitleKeywords(text) {
+  const words = [];
+  const seen = new Set();
+  const add = function (word) {
+    const w = String(word || "").trim();
+    if (!w) return;
+    const key = w.toLocaleLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    words.push(w);
+  };
+  (state.rankKeywords || []).forEach(add);
+  if (!words.length && typeof extractHighlights === "function") {
+    try {
+      const hi = extractHighlights(state.query, { title: text, summary: "" });
+      ((hi && hi.keywords) || []).forEach(add);
+    } catch (err) {}
+  }
+  if (!words.length) {
+    String(state.query || "").split(/[\s,，、]+/).forEach(add);
+  }
+  return words;
+}
+
+function keywordMarkAt(index, ranges) {
+  for (let i = 0; i < ranges.length; i += 1) {
+    if (index >= ranges[i][0] && index < ranges[i][1]) return true;
+  }
+  return false;
+}
+
+function titleKeywordRanges(text, keywords) {
+  const ranges = [];
+  const lower = String(text || "").toLocaleLowerCase();
+  (keywords || []).forEach((word) => {
+    const needle = String(word || "").toLocaleLowerCase();
+    if (!needle) return;
+    let from = 0;
+    while (from <= lower.length - needle.length) {
+      const at = lower.indexOf(needle, from);
+      if (at < 0) break;
+      ranges.push([at, at + needle.length]);
+      from = at + Math.max(1, needle.length);
+    }
+  });
+  return ranges;
+}
+
+function paintArcadeWorkbenchTitle(el, text, count, keywords, showCursor) {
+  if (!el) return;
+  const full = String(text || "");
+  const n = Math.max(0, Math.min(full.length, count));
+  const ranges = titleKeywordRanges(full, keywords);
+  el.replaceChildren();
+  if (full) el.setAttribute("aria-label", full);
+  else el.removeAttribute("aria-label");
+  let run = "";
+  let runKw = false;
+  const flush = function () {
+    if (!run) return;
+    if (runKw) {
+      const mark = document.createElement("mark");
+      mark.className = "kw zhtan-title-kw";
+      mark.textContent = run;
+      el.append(mark);
+    } else {
+      el.append(document.createTextNode(run));
+    }
+    run = "";
+  };
+  for (let i = 0; i < n; i += 1) {
+    const kw = keywordMarkAt(i, ranges);
+    if (run && kw !== runKw) flush();
+    runKw = kw;
+    run += full.charAt(i);
+  }
+  flush();
+  if (showCursor) {
+    const caret = document.createElement("span");
+    caret.className = "zhtan-title-cursor";
+    caret.setAttribute("aria-hidden", "true");
+    el.append(caret);
+  }
+}
+
+function workbenchTitleEl() {
+  return document.querySelector("#post-card > h2, #post-card h2");
+}
+
+function wantsArcadeTitleType() {
+  return isArcadeAppTheme() && !prefersUiMotionReduce() && state.view === "workbench";
+}
+
+function cancelArcadeTitleType(showFull) {
+  const session = arcadeTitleType;
+  arcadeTitleType = null;
+  if (!session) return;
+  if (showFull && session.el && session.el.isConnected) {
+    paintArcadeWorkbenchTitle(session.el, session.text, (session.text || "").length, session.keywords, false);
+  }
+}
+
+function startPendingArcadeTitleType() {
+  const session = arcadeTitleType;
+  if (!session || session.mode !== "pending") return;
+  if (!wantsArcadeTitleType()) {
+    cancelArcadeTitleType(true);
+    return;
+  }
+  session.mode = "blink";
+  session.phase = 0;
+  session.hold = 0;
+  session.count = 0;
+  session.cursorOn = true;
+  paintArcadeWorkbenchTitle(session.el, session.text, 0, session.keywords, true);
+  startUiFrameClock();
+}
+
+function scheduleArcadeTitleType(text) {
+  const full = String(text || "");
+  const el = workbenchTitleEl();
+  const keywords = arcadeTitleKeywords(full);
+  cancelArcadeTitleType(false);
+  if (!el) return;
+  if (!isArcadeAppTheme() || document.documentElement.dataset.surface === "zhihu") return;
+  el.dataset.rawTitle = full;
+  if (prefersUiMotionReduce()) {
+    paintArcadeWorkbenchTitle(el, full, full.length, keywords, false);
+    return;
+  }
+  arcadeTitleType = {
+    el: el,
+    text: full,
+    keywords: keywords,
+    mode: "pending",
+    phase: 0,
+    hold: 0,
+    count: 0,
+    cursorOn: true,
+  };
+  paintArcadeWorkbenchTitle(el, full, 0, keywords, false);
+  if (state.view === "workbench" && !isArcadePixelDissolveRunning()) startPendingArcadeTitleType();
+}
+
+function stepArcadeTitleType() {
+  const session = arcadeTitleType;
+  if (!session || session.mode === "pending") return;
+  if (!session.el || !session.el.isConnected || !wantsArcadeTitleType()) {
+    cancelArcadeTitleType(true);
+    return;
+  }
+  session.hold += 1;
+  if (session.mode === "blink") {
+    if (session.hold < ARCADE_TITLE_BLINK_FRAMES) return;
+    session.hold = 0;
+    session.phase += 1;
+    session.cursorOn = session.phase % 2 === 0;
+    if (session.phase >= 4) {
+      session.mode = "type";
+      session.cursorOn = true;
+      session.count = 0;
+      session.hold = 0;
+      if (!session.text) {
+        cancelArcadeTitleType(true);
+        return;
+      }
+    }
+    paintArcadeWorkbenchTitle(session.el, session.text, session.count, session.keywords, session.cursorOn);
+    return;
+  }
+  if (session.mode === "type") {
+    if (session.hold < ARCADE_TITLE_CHAR_FRAMES) return;
+    session.hold = 0;
+    session.count += 1;
+    if (session.count >= session.text.length) {
+      paintArcadeWorkbenchTitle(session.el, session.text, session.text.length, session.keywords, false);
+      arcadeTitleType = null;
+      return;
+    }
+    paintArcadeWorkbenchTitle(session.el, session.text, session.count, session.keywords, true);
+  }
+}
 
 function playSpringCascade(elements, startIndex, motion) {
   if (!isSoftMotionTheme() || prefersUiMotionReduce()) return;
@@ -3733,6 +5376,7 @@ function playWarmResultListMotion(list, firstRects, oldNodes) {
 }
 
 function renderCards() {
+  clearArcadeBayerHovers();
   const list = $("result-list");
   const posts = visiblePosts();
   const empty = $("empty-filter");
@@ -3963,11 +5607,13 @@ function fillPreservedSummary(el, value) {
 }
 
 function fillWorkbench(post) {
+  cancelArcadeTitleType(false);
   const card = $("post-card");
   card.replaceChildren();
   if (!post) return;
   const title = makeEl("h2");
-  setText(title, post.title || "");
+  const titleText = post.title || "";
+    setText(title, titleText);
   // 工作台左栏说明白这段是什么：官方摘要，不是原帖正文
   const summaryLabel = makeEl("p", "post-summary-label");
   setText(summaryLabel, "观点概括");
@@ -4012,6 +5658,7 @@ function fillWorkbench(post) {
   setText(back, "返回结果页");
   card.append(back);
   renderWebFacts();
+  if (typeof titleText !== "undefined") scheduleArcadeTitleType(titleText);
 }
 
 const DEBATE_ROUND_TOTAL = 8;
@@ -5417,6 +7064,7 @@ function playExpandToWorkbench(sourceEl, post, seq) {
 
 function openWorkbench(post, sourceEl) {
   if (!post || !questionnaireFlow?.complete) return;
+  if (isArcadePixelDissolveRunning()) return;
   state.activePostId = String(post.contentId || "");
   const seq = ++workbenchSeq;
   const id = String(post.contentId || "");
@@ -6481,6 +8129,7 @@ function bindChrome() {
     btn.addEventListener("click", () => applyTheme(btn.dataset.mode, true));
   });
   bindArcadeSparks();
+  bindArcadeBayerHovers();
 }
 
 
