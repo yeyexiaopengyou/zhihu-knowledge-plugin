@@ -209,9 +209,9 @@
   };
 
   var cfg = {
-    startWidth: 42,
-    startHeight: 58,
-    startRadius: 24,
+    startWidth: 22,
+    startHeight: 42,
+    startRadius: 18,
     endRadius: 0,
     mediaZoom: 1.35,
     scrollDistance: 1.2,
@@ -287,7 +287,10 @@
     nodes.track.style.height =
       coverState.stageH * (1 + Math.max(0, cfg.scrollDistance) + Math.max(0, cfg.holdDistance)) + "px";
     var w = nodes.root.clientWidth || coverState.stageH;
-    nodes.stage.style.setProperty("--se-title-size", clamp(w * 0.075, 20, 84) + "px");
+    nodes.stage.style.setProperty("--se-start-w", cfg.startWidth + "%");
+    nodes.stage.style.setProperty("--se-start-h", cfg.startHeight + "%");
+    // Title is sized to spill past the starting frame, like a lockup wider than the card.
+    nodes.stage.style.setProperty("--se-title-size", clamp(w * 0.1, 40, 200) + "px");
   };
 
   var readProgress = function () {

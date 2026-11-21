@@ -233,7 +233,7 @@ html[data-cover="pending"] #zhtan-blackout {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 8%;
+  bottom: calc((100% - var(--se-start-h, 42%)) / 2 - 2.4rem);
   display: grid;
   place-items: center;
   margin: 0;

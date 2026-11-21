@@ -509,9 +509,25 @@ html[data-theme="warm"][data-surface="app"] body[data-view="workbench"] .chrome 
   pointer-events: none;
 }
 
-.view:not(.is-active):not(.is-leaving) {
+.view:not(.is-active):not(.is-leaving):not(.is-under-expand):not(.is-under-reveal) {
   height: 0;
   overflow: hidden;
+}
+
+.view.is-under-expand,
+.view.is-under-reveal {
+  opacity: 1;
+  transform: none;
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  top: 20px;
+  visibility: visible;
+  pointer-events: none;
+}
+
+.view.is-under-reveal {
+  transition: none;
 }
 
 .query-label,
@@ -807,10 +823,33 @@ html[data-surface="zhihu"] mark.kw {
   color: #fff;
 }
 
+.kw-list.is-sorting {
+  position: relative;
+}
+
+.kw-slot {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.kw-pill.is-reordering {
+  transition: none;
+  will-change: transform;
+}
+
 .kw-pill.is-dragging {
-  opacity: 0.55;
+  position: fixed;
+  z-index: 80;
+  margin: 0;
+  opacity: 1;
   cursor: grabbing;
-  transform: scale(1.04);
+  pointer-events: none;
+  box-shadow: 0 10px 22px color-mix(in srgb, var(--text) 16%, transparent);
+  transform: scale(1.06);
+  transition: none;
 }
 
 .kw-note {
@@ -3076,6 +3115,222 @@ html.is-results-compact[data-theme="arcade"][data-surface="app"] body[data-view=
   border-color: var(--cyan);
 }
 
+
+/* 简约/深色：结果页排序缓动、列表对照交错入场、按钮悬停缓出、按下回弹、标题按字符显现。街机不走这套。 */
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .chip,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .bubble,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .filter-entry,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .source-btn,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .btn-primary,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .btn-secondary,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .account-entry,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .search-submit {
+  transition:
+    background-color 0.3s ease-out,
+    color 0.3s ease-out,
+    border-color 0.3s ease-out,
+    box-shadow 0.3s ease-out,
+    transform 0.3s cubic-bezier(0.22, 1.85, 0.36, 1);
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .chip:hover,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .bubble:hover,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .filter-entry:hover,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .source-btn:hover,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .btn-secondary:hover,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .account-entry:hover,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .search-submit:hover {
+  transform: translateY(-2px);
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .chip:hover,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .filter-entry:hover {
+  border-color: var(--accent);
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .chip:active,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .bubble:active,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .filter-entry:active,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .source-btn:active,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .btn-primary:active,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .btn-secondary:active,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .account-entry:active,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .search-submit:active {
+  transform: scale(0.9);
+  transition-duration: 0.12s;
+  transition-timing-function: ease-out;
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview {
+  transition: transform 0.3s ease-out, box-shadow 0.3s ease-out, border-color 0.3s ease-out, opacity 0.3s ease-out;
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview:hover {
+  transform: translateY(-8px) scale(1.02);
+  box-shadow: var(--shadow), 0 18px 32px color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview.is-reordering {
+  transition: none;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .zhtan-card-ghost {
+  position: fixed;
+  z-index: 7;
+  margin: 0;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .zhtan-ch {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(0.4em);
+  animation: zhtan-ch-in 0.42s ease-out forwards;
+  animation-delay: calc(var(--ch-i, 0) * 1ms);
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .zhtan-ch.is-space {
+  width: 0.35em;
+}
+
+@keyframes zhtan-ch-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.4em);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) #view-account .page-back,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) #view-account .js-connect-zhihu {
+  transition:
+    background-color 0.3s ease-out,
+    color 0.3s ease-out,
+    border-color 0.3s ease-out,
+    box-shadow 0.3s ease-out,
+    transform 0.3s cubic-bezier(0.22, 1.85, 0.36, 1);
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .account-entry:hover,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) #view-account .page-back:hover,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) #view-account .js-connect-zhihu:hover {
+  transform: translateY(-5px);
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .account-entry:active,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) #view-account .page-back:active,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) #view-account .js-connect-zhihu:active {
+  transform: scale(0.84);
+  transition-duration: 0.12s;
+  transition-timing-function: ease-out;
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .mode-pick {
+  transition:
+    transform 0.3s ease-out,
+    box-shadow 0.3s ease-out,
+    border-color 0.3s ease-out,
+    background-color 0.3s ease-out,
+    color 0.3s ease-out;
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .mode-pick:hover {
+  transform: translateY(-8px) scale(1.02);
+  box-shadow: var(--shadow), 0 18px 32px color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .contrast-side.is-reordering,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .source-btn.is-reordering {
+  transition: none;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .post-preview.is-expand-source {
+  opacity: 0;
+}
+
+.zhtan-expand-ghost {
+  position: fixed;
+  z-index: 35;
+  margin: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--text) 12%, transparent);
+  contain: layout style paint;
+  will-change: transform, opacity;
+}
+
+.zhtan-expand-ghost-title {
+  margin: 16px 18px 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#view-account.is-reveal,
+#view-account.is-reveal-out {
+  position: fixed;
+  inset: 0;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 50;
+  margin: 0;
+  padding: 20px 24px 40px;
+  overflow: auto;
+  background: var(--bg);
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  pointer-events: auto;
+  transition: none;
+  box-sizing: border-box;
+}
+
+#view-account .is-reveal-item {
+  will-change: transform, opacity;
+}
+
+#view-workbench.is-expand-enter,
+#view-workbench.is-size-expand {
+  opacity: 1;
+  transform: none;
+  transition: none;
+  pointer-events: none;
+  visibility: visible;
+}
+
+#view-workbench.is-size-expand {
+  position: fixed;
+  z-index: 35;
+  margin: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  background: var(--bg);
+  will-change: clip-path;
+}
+
+.zhtan-expand-inner {
+  box-sizing: border-box;
+  min-height: 100%;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .view,
   .post-preview,
@@ -3094,6 +3349,37 @@ html.is-results-compact[data-theme="arcade"][data-surface="app"] body[data-view=
   .dm-drift-word {
     animation: none;
     transition-duration: 0.01ms;
+  }
+
+
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .chip,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .bubble,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .filter-entry,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .source-btn,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .btn-primary,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .btn-secondary,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .account-entry,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .search-submit,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) #view-account .page-back,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) #view-account .js-connect-zhihu,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .mode-pick,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .mode-pick:hover,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview.is-reordering,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .contrast-side.is-reordering,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .source-btn.is-reordering,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .post-preview.is-expand-source,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .zhtan-expand-ghost,
+  #view-workbench.is-expand-enter,
+  #view-account.is-reveal,
+  #view-account.is-reveal-out,
+  .view.is-under-expand,
+  .view.is-under-reveal,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .zhtan-card-ghost,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .zhtan-ch {
+    animation: none;
+    transition-duration: 0.01ms;
+    transform: none;
+    opacity: 1;
   }
 
   [data-theme="arcade"][data-surface="app"] .brand::before,
