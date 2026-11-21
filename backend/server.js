@@ -83,7 +83,7 @@ export function createApiServer({ config = readConfig(), service, webService } =
     cacheTtlMs: config.cacheTtlMs,
     cacheMaxEntries: config.cacheMaxEntries,
   });
-  const questionnaire = createQuestionnaireGateway();
+  const questionnaire = createQuestionnaireGateway({ accessSecret: config.accessSecret });
   const server = http.createServer(async (req, res) => {
     const pathname = (req.url || "").split("?")[0];
     if (req.method === "GET" && pathname.startsWith("/app/")) {
