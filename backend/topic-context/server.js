@@ -6,7 +6,7 @@ import { Repository, TopicContextService, DomainError } from './core.js';
 import { ContextPostRetriever } from './retrieval.js';
 import { createFinalPostsService } from './final-posts.js';
 import { ManualModelProvider } from './manual.js';
-import { createChatModelClient, AutomaticQuestionnaireService } from './model-api.js';
+import { createChatModelClient, readModelConfig, AutomaticQuestionnaireService } from './model-api.js';
 import { createPostReviewer } from './post-review.js';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
@@ -111,7 +111,7 @@ function createContextHandler(service, retriever, modelClient = createChatModelC
 }
 
 // A gateway listener owns its session store. Different listening ports can run independently.
-export function createQuestionnaireGateway() {
+export function createQuestionnaireGateway({ accessSecret }) {
   let initialized;
   async function initialize(socket) {
     const endpoint = (socket.localAddress || 'localhost').replace(/:/g, '_') + '-' + socket.localPort;
@@ -119,8 +119,9 @@ export function createQuestionnaireGateway() {
     await mkdir(dir, { recursive: true });
     const repository = await new Repository(path.join(dir, 'store.json')).open();
     const service = new TopicContextService({ repository });
-    const model = createChatModelClient();
-    const retriever = new ContextPostRetriever({ contextService: service, postsService: createFinalPostsService(), reviewer: createPostReviewer(model) });
+    const model = createChatModelClient({ config: readModelConfig(process.env, { readSecret: () => accessSecret }) });
+    const postsService = createFinalPostsService({ accessSecret });
+    const retriever = new ContextPostRetriever({ contextService: service, postsService, reviewer: createPostReviewer(model) });
     return createContextHandler(service, retriever, model);
   }
   return async (req, res) => {

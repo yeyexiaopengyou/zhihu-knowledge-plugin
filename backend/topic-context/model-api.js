@@ -77,7 +77,7 @@ export class AutomaticQuestionnaireService {
   info() { return this.client.info(); }
   async resolve(token, input, { forSearch = false } = {}) {
     await this.manual.service.repo.transaction(state => { this.manual.service.session(state, token); return true; });
-    if (!this.client.info().configured) throw new DomainError(503, 'model_not_configured', '最终接口尚缺调用地址或模型名；不会使用此前的接口兜底');
+    if (!this.client.info().configured) throw new DomainError(503, 'model_not_configured', '未配置知乎访问密钥，请在后端配置后重启。');
     if (this.running.has(token) || this.running.size >= 4) throw new DomainError(429, 'model_busy', '已有生成任务进行中，请稍后重试');
     this.running.add(token); let pending;
     try {

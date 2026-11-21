@@ -38,8 +38,16 @@
 
 ## 运行情景问卷
 
-使用 Node.js 22 或更高版本。将知乎比赛密钥保存到本机 `backend/知乎_key.txt`，在 `backend/` 目录运行 `npm start`。在知乎搜索页点击「用知探筛选这批结果」，知探会根据当前搜索词生成问卷。提交后，在结果页查看按答卷匹配的知乎帖子，再打开帖子工作台使用 AI 辩驳等功能。也可打开 [本机知探](http://127.0.0.1:3000/app/) 体验同一流程。
+使用 Node.js 22 或更高版本。将仓库根目录的 `.env.example` 复制为本机的 `backend/.env`，填写 `ZHIHU_ACCESS_SECRET`。也可以把密钥单独保存在 `backend/知乎_key.txt`，文件内只填密钥。问卷、知乎搜索和 AI 帖主共用这项配置，环境变量优先于密钥文件。
 
-主流程问卷在 `web/index.html` 和 `web/app.js`，API 在 `backend/topic-context/`，由团队网关统一提供。团队搜索优先使用 `ZHIHU_ACCESS_SECRET`，未单独设置时使用同一个 `backend/知乎_key.txt`。匿名会话保存在本机，运行 `npm test` 可以验证后端功能。
+在仓库根目录运行以下命令，看到 `Posts API listening` 后保持终端开启。
+
+```sh
+node backend/server.js
+```
+
+打开 [问卷配置状态](http://127.0.0.1:3000/api/v1/topic-context/model/status)，看到 `"configured": true` 表示后端已读取知乎密钥。在知乎搜索页点击「用知探筛选这批结果」即可生成问卷，提交后可查看按答卷匹配的知乎帖子，再打开帖子工作台。
+
+主流程问卷在 `web/index.html` 和 `web/app.js`，API 在 `backend/topic-context/`，由团队网关统一提供。匿名会话保存在本机，在 `backend/` 下运行 `node --test` 可以验证后端功能。
 
 AI 帖主和辩驳可使用同一份知乎接口凭据。完成一次帖主对话或至少一轮辩驳后，可以勾选片段、预览所选内容的小结，再确认保存卡带。辩驳舞台也可直接收藏。卡带保存在当前浏览器，可在账户页查看或用同一问题的最新选择更新。

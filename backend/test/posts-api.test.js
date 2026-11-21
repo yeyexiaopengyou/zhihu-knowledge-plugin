@@ -75,6 +75,17 @@ test("questionnaire entry without trailing slash redirects to the page directory
   assert.equal(result.headers.get("location"), "/questionnaire/?q=test");
 });
 
+test("questionnaire uses the gateway's configured Zhihu Access Secret", async (t) => {
+  for (const accessSecret of ["", testSecret]) {
+    const base = await startServer(t, undefined, { ...config, accessSecret });
+    const result = await fetch(base + "/api/v1/topic-context/model/status");
+    assert.equal(result.status, 200);
+    const status = await result.json();
+    assert.equal(status.configured, Boolean(accessSecret));
+    assert.ok(!JSON.stringify(status).includes(testSecret));
+  }
+});
+
 test("the 14 fields match the unmodified shared contract and sample data", () => {
   const contract = readFileSync(new URL("../../docs/原帖数据包.md", import.meta.url), "utf8");
   const example = JSON.parse(contract.match(/```json\s*([\s\S]*?)```/)[1]);
