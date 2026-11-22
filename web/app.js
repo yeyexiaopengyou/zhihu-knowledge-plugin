@@ -3307,12 +3307,14 @@ function showView(name, opts) {
   if (arcadeSnow || arcadeDissolve) {
     cancelArcadePixelDissolve();
   }
+  if (name === "results" && state.view === "workbench" && !(opts && (opts.skipExpand || opts.sharedFrom || opts.expandFrom || opts.holdExpand))) {
+    if (expandMotion) return;
+    if (playCollapseFromWorkbench(opts)) return;
+  }
   const expand = opts && opts.expandFrom;
+  const holdExpand = opts && opts.holdExpand;
   const shared = opts && opts.sharedFrom;
-  if (!(opts && opts.skipDissolve) && !expand && !shared && canArcadePixelDissolve(state.view, name)) {
-    if (!prefersUiMotionReduce() && name === "results" && state.view === "workbench") {
-      if (playArcadeSharedToResults(opts)) return;
-    }
+  if (!(opts && opts.skipDissolve) && !expand && !shared && !holdExpand && canArcadePixelDissolve(state.view, name)) {
     opts = Object.assign({}, opts || {}, { instant: true });
   }
   const instant = opts && opts.instant;
@@ -3320,10 +3322,10 @@ function showView(name, opts) {
   const prev = document.querySelector(`.view[data-view="${state.view}"]`);
   if (!next) return;
 
-  if (!expand) cancelExpandToWorkbench();
+  if (!expand && !holdExpand) cancelExpandToWorkbench();
   if (!shared) cancelArcadeSharedElement();
   if (!(opts && opts.skipReveal)) cancelAccountReveal(false);
-  const keepUnder = expand || shared;
+  const keepUnder = expand || shared || holdExpand;
   if (prev) {
     prev.classList.remove("is-active", "is-expand-enter");
     prev.classList.toggle("is-under-expand", !!keepUnder);
@@ -3345,7 +3347,7 @@ function showView(name, opts) {
   state.view = name;
   if (name !== "results") clearArcadeBayerHovers();
   if (name === "workbench") {
-    if (!(opts && opts.skipDissolve) && !isArcadePixelDissolveRunning() && !isArcadeSharedElementRunning()) startPendingArcadeTitleType();
+    if (!(opts && (opts.skipDissolve || opts.expandFrom || opts.skipTitleType)) && !isArcadePixelDissolveRunning() && !isArcadeSharedElementRunning() && !expandMotion) startPendingArcadeTitleType();
   } else {
     cancelArcadeTitleType(true);
   }
@@ -3374,10 +3376,11 @@ function showView(name, opts) {
   clearTimeout(viewTimer);
   viewTimer = window.setTimeout(() => {
     document.querySelectorAll(".view.is-leaving, .view.is-under-expand, .view.is-under-reveal").forEach((el) => {
+      if (expandMotion && el.classList.contains("is-size-expand")) return;
       el.classList.remove("is-leaving", "is-under-expand", "is-under-reveal");
     });
     next.classList.remove("is-expand-enter");
-  }, expand ? EXPAND_MS : (shared ? ARCADE_SHARED_MS : (instant ? 0 : VIEW_MS)));
+  }, expand || holdExpand ? EXPAND_MS : (shared ? ARCADE_SHARED_MS : (instant ? 0 : VIEW_MS)));
   if (!(opts && opts.skipScroll) && !expand) resetPageScroll();
   window.requestAnimationFrame(() => {
     syncResultsCompact();
@@ -3899,6 +3902,355 @@ const ARCADE_FX_BG = "#0B0B0F";
 const ARCADE_FX_WHITE = "#E8F0FF";
 let arcadeTear = null;
 let arcadeSnow = null;
+
+/* t545-theme-fx-start */
+const THEME_CIRCLE_MS = 700;
+const THEME_CIRCLE_EASE = "ease-out";
+const THEME_ARC_MS = 1000;
+const THEME_ARC_CYAN = "#00F0FF";
+const THEME_ARC_YELLOW = "#FFE600";
+const THEME_ARC_RED = "#FF3B30";
+const THEME_ARC_WHITE = "#E8F0FF";
+let themeFx = null;
+
+function themeFxPoint(event) {
+  const x = event && Number.isFinite(event.clientX) ? event.clientX : (window.innerWidth || 0) / 2;
+  const y = event && Number.isFinite(event.clientY) ? event.clientY : (window.innerHeight || 0) / 2;
+  return { x: x, y: y };
+}
+
+function themeFxRadius(x, y) {
+  const w = window.innerWidth || 0;
+  const h = window.innerHeight || 0;
+  return Math.ceil(Math.max(
+    Math.hypot(x, y),
+    Math.hypot(w - x, y),
+    Math.hypot(x, h - y),
+    Math.hypot(w - x, h - y),
+  )) + 2;
+}
+
+function removeThemeRevealLayer() {
+  const el = document.getElementById("zhtan-theme-reveal");
+  if (el) el.remove();
+}
+
+function removeThemeArcLayer() {
+  const el = document.getElementById("zhtan-theme-arc");
+  if (el) el.remove();
+}
+
+function clearThemeRevealVars() {
+  const root = document.documentElement;
+  root.classList.remove("is-theme-circle-reveal");
+  root.style.removeProperty("--theme-reveal-x");
+  root.style.removeProperty("--theme-reveal-y");
+  root.style.removeProperty("--theme-reveal-r");
+}
+
+function cancelThemeFx(runDone) {
+  const session = themeFx;
+  themeFx = null;
+  if (!session) {
+    clearThemeRevealVars();
+    removeThemeRevealLayer();
+    removeThemeArcLayer();
+    return;
+  }
+  if (session.raf) {
+    window.cancelAnimationFrame(session.raf);
+    session.raf = 0;
+  }
+  if (session.failSafeTimer) {
+    window.clearTimeout(session.failSafeTimer);
+    session.failSafeTimer = 0;
+  }
+  if (session.vt && typeof session.vt.skipTransition === "function") {
+    try { session.vt.skipTransition(); } catch (err) {}
+  }
+  if (session.anim) {
+    try { session.anim.cancel(); } catch (err) {}
+  }
+  clearThemeRevealVars();
+  removeThemeRevealLayer();
+  removeThemeArcLayer();
+  if (runDone && typeof session.onDone === "function") session.onDone();
+}
+
+function buildThemeRevealVeil() {
+  const veil = document.createElement("div");
+  veil.id = "zhtan-theme-reveal";
+  veil.className = "zhtan-theme-reveal";
+  veil.setAttribute("aria-hidden", "true");
+  const root = document.documentElement;
+  const body = document.body;
+  const bg = getComputedStyle(root).backgroundColor || getComputedStyle(body).backgroundColor || "transparent";
+  veil.style.background = bg;
+  const skip = "#zhtan-theme-reveal, #zhtan-theme-arc, #zhtan-arcade-tear, #zhtan-arcade-snow, #zhtan-arcade-glitch, #zhtan-arcade-dissolve-bg";
+  const nodes = document.querySelectorAll(".chrome, .stage, #arcade-hud, .arcade-fx, #pet, .pet, .pet-bubble, .pet-menu, .pet-mood");
+  nodes.forEach((el) => {
+    if (el.closest(skip)) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll("script, video, iframe").forEach((node) => node.remove());
+    clone.style.position = "fixed";
+    clone.style.left = r.left + "px";
+    clone.style.top = r.top + "px";
+    clone.style.width = r.width + "px";
+    clone.style.height = r.height + "px";
+    clone.style.right = "auto";
+    clone.style.bottom = "auto";
+    clone.style.margin = "0";
+    clone.style.transform = "none";
+    clone.style.pointerEvents = "none";
+    veil.append(clone);
+  });
+  return veil;
+}
+
+function setThemeRevealHole(el, x, y, r) {
+  const hole = "radial-gradient(circle at " + x + "px " + y + "px, transparent " + r + "px, #000 " + Math.max(r, r + 1) + "px)";
+  el.style.webkitMaskImage = hole;
+  el.style.maskImage = hole;
+  el.style.webkitMaskRepeat = "no-repeat";
+  el.style.maskRepeat = "no-repeat";
+  el.style.webkitMaskSize = "100% 100%";
+  el.style.maskSize = "100% 100%";
+}
+
+function playThemeCircleRevealFallback(mode, persist, x, y, radius) {
+  const veil = buildThemeRevealVeil();
+  document.body.append(veil);
+  setThemeRevealHole(veil, x, y, 0);
+  applyTheme(mode, persist);
+  const started = performance.now();
+  const session = {
+    kind: "circle",
+    veil: veil,
+    raf: 0,
+    failSafeTimer: 0,
+  };
+  themeFx = session;
+  const tick = function (now) {
+    if (themeFx !== session) return;
+    const t = Math.min(1, (now - started) / THEME_CIRCLE_MS);
+    const eased = 1 - Math.pow(1 - t, 3);
+    setThemeRevealHole(veil, x, y, radius * eased);
+    if (t >= 1) {
+      themeFx = null;
+      if (session.failSafeTimer) {
+        window.clearTimeout(session.failSafeTimer);
+        session.failSafeTimer = 0;
+      }
+      removeThemeRevealLayer();
+      clearThemeRevealVars();
+      return;
+    }
+    session.raf = window.requestAnimationFrame(tick);
+  };
+  session.raf = window.requestAnimationFrame(tick);
+  session.failSafeTimer = window.setTimeout(function () {
+    if (themeFx === session) {
+      themeFx = null;
+      removeThemeRevealLayer();
+      clearThemeRevealVars();
+    }
+  }, THEME_CIRCLE_MS + 80);
+}
+
+function playThemeCircleReveal(mode, persist, event) {
+  cancelThemeFx(false);
+  const pt = themeFxPoint(event);
+  const radius = themeFxRadius(pt.x, pt.y);
+  const root = document.documentElement;
+  root.style.setProperty("--theme-reveal-x", pt.x + "px");
+  root.style.setProperty("--theme-reveal-y", pt.y + "px");
+  root.style.setProperty("--theme-reveal-r", radius + "px");
+  root.classList.add("is-theme-circle-reveal");
+  const cleanup = function () {
+    if (themeFx && themeFx.kind === "circle") themeFx = null;
+    clearThemeRevealVars();
+    removeThemeRevealLayer();
+  };
+  if (typeof document.startViewTransition === "function") {
+    let vt;
+    try {
+      vt = document.startViewTransition(function () {
+        applyTheme(mode, persist);
+      });
+    } catch (err) {
+      playThemeCircleRevealFallback(mode, persist, pt.x, pt.y, radius);
+      return;
+    }
+    themeFx = { kind: "circle", vt: vt };
+    vt.finished.then(cleanup).catch(cleanup);
+    return;
+  }
+  playThemeCircleRevealFallback(mode, persist, pt.x, pt.y, radius);
+}
+
+function paintThemeArcFrame(session, p) {
+  const ctx = session.ctx;
+  if (!ctx) return;
+  const w = session.w;
+  const h = session.h;
+  ctx.setTransform(session.dpr, 0, 0, session.dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const r = Math.max(6, p * session.r);
+  const flicker = 0.72 + hash01(session.seed, Math.floor(p * 48)) * 0.28;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.beginPath();
+  ctx.arc(session.x, session.y, r, 0, Math.PI * 2);
+  ctx.strokeStyle = THEME_ARC_CYAN;
+  ctx.globalAlpha = 0.4 * flicker;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  const segs = 42;
+  ctx.beginPath();
+  for (let i = 0; i <= segs; i += 1) {
+    const a = (i / segs) * Math.PI * 2;
+    const j = (hash01(session.seed + i, Math.floor(p * 28) + i) - 0.5) * 12;
+    const rr = r + j;
+    const px = session.x + Math.cos(a) * rr;
+    const py = session.y + Math.sin(a) * rr;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = THEME_ARC_WHITE;
+  ctx.globalAlpha = 0.88 * flicker;
+  ctx.lineWidth = 1.35;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(session.x, session.y, r, 0, Math.PI * 2);
+  ctx.strokeStyle = THEME_ARC_YELLOW;
+  ctx.globalAlpha = 0.22 * flicker;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  const forks = 7;
+  for (let i = 0; i < forks; i += 1) {
+    const frame = Math.floor(p * 20);
+    if (hash01(session.seed, i + frame * 13) < 0.28) continue;
+    const a = hash01(session.seed + 29, i * 4 + frame) * Math.PI * 2;
+    const len = 16 + hash01(session.seed + 7, i) * 26;
+    const steps = 4;
+    const nx = Math.cos(a);
+    const ny = Math.sin(a);
+    const tx = -ny;
+    const ty = nx;
+    let x0 = session.x + nx * (r - 3);
+    let y0 = session.y + ny * (r - 3);
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    for (let s = 1; s <= steps; s += 1) {
+      const t = s / steps;
+      const jit = (hash01(session.seed + i, s + frame) - 0.5) * 14;
+      ctx.lineTo(x0 + nx * len * t + tx * jit, y0 + ny * len * t + ty * jit);
+    }
+    const tone = i % 3;
+    ctx.strokeStyle = tone === 0 ? THEME_ARC_CYAN : tone === 1 ? THEME_ARC_YELLOW : THEME_ARC_RED;
+    ctx.globalAlpha = 0.8 * flicker;
+    ctx.lineWidth = 1.15;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function finishArcadeThemeArc(runDone) {
+  const session = themeFx && themeFx.kind === "arc" ? themeFx : null;
+  if (!session) {
+    removeThemeArcLayer();
+    return;
+  }
+  themeFx = null;
+  if (session.raf) {
+    window.cancelAnimationFrame(session.raf);
+    session.raf = 0;
+  }
+  if (session.failSafeTimer) {
+    window.clearTimeout(session.failSafeTimer);
+    session.failSafeTimer = 0;
+  }
+  removeThemeArcLayer();
+  if (runDone && typeof session.onDone === "function") session.onDone();
+}
+
+function playArcadeThemeArc(event, onDone) {
+  cancelThemeFx(false);
+  const pt = themeFxPoint(event);
+  const radius = themeFxRadius(pt.x, pt.y);
+  const layer = document.createElement("div");
+  layer.id = "zhtan-theme-arc";
+  layer.className = "zhtan-theme-arc";
+  layer.setAttribute("aria-hidden", "true");
+  const canvas = document.createElement("canvas");
+  canvas.className = "zhtan-theme-arc-canvas";
+  layer.append(canvas);
+  document.body.append(layer);
+  const w = window.innerWidth || 1;
+  const h = window.innerHeight || 1;
+  const dpr = arcadeFxDpr();
+  const size = sizeArcadeFxCanvas(canvas, w, h, dpr);
+  const session = {
+    kind: "arc",
+    layer: layer,
+    canvas: canvas,
+    ctx: canvas.getContext("2d"),
+    x: pt.x,
+    y: pt.y,
+    r: radius,
+    w: size.w,
+    h: size.h,
+    dpr: size.dpr,
+    seed: Math.floor(Math.random() * 99991) + 1,
+    start: performance.now(),
+    raf: 0,
+    failSafeTimer: 0,
+    onDone: onDone,
+  };
+  themeFx = session;
+  paintThemeArcFrame(session, 0);
+  const tick = function (now) {
+    if (themeFx !== session) return;
+    const t = Math.min(1, (now - session.start) / THEME_ARC_MS);
+    const eased = 1 - Math.pow(1 - t, 2);
+    paintThemeArcFrame(session, eased);
+    if (t >= 1) {
+      finishArcadeThemeArc(true);
+      return;
+    }
+    session.raf = window.requestAnimationFrame(tick);
+  };
+  session.raf = window.requestAnimationFrame(tick);
+  session.failSafeTimer = window.setTimeout(function () {
+    if (themeFx === session) finishArcadeThemeArc(true);
+  }, THEME_ARC_MS + 80);
+}
+
+function requestThemeChange(mode, persist, event) {
+  const next = mode === "arcade" ? "arcade" : mode === "dark" ? "dark" : "warm";
+  const current = document.documentElement.getAttribute("data-theme") || state.theme;
+  if (next === current && next === state.theme) {
+    cancelThemeFx(false);
+    applyTheme(next, persist);
+    return;
+  }
+  if (prefersUiMotionReduce() || document.documentElement.dataset.surface === "zhihu") {
+    cancelThemeFx(false);
+    applyTheme(next, persist);
+    return;
+  }
+  if (next === "arcade") {
+    playArcadeThemeArc(event, function () {
+      applyTheme(next, persist);
+    });
+    return;
+  }
+  playThemeCircleReveal(next, persist, event);
+}
+/* t545-theme-fx-end */
 
 function hash01(a, b) {
   let x = (Math.imul((a | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul((b | 0) + 0x165667b1, 0xc2b2ae35)) >>> 0;
@@ -4428,8 +4780,8 @@ function isArcadePixelDissolveRunning() {
 }
 
 function canArcadePixelDissolve(from, to) {
-  return isArcadeAppTheme()
-    && ((from === "results" && to === "workbench") || (from === "workbench" && to === "results"));
+  /* t545: do not use snow between results and workbench */
+  return false;
 }
 
 function wantsArcadeBayerHover() {
@@ -7285,8 +7637,9 @@ function playExpandToWorkbench(sourceEl, post, seq) {
       if (seq) void hydrateWorkbench(post, seq);
     }
     showView("workbench");
+    resetArcadeWorkbenchScroll();
   };
-  if (!sourceEl || !isSoftMotionTheme() || prefersUiMotionReduce()) {
+  if (!sourceEl || !canPlayExpandMotion()) {
     fallback();
     return;
   }
@@ -7302,8 +7655,10 @@ function playExpandToWorkbench(sourceEl, post, seq) {
     grantArcadeRead(post);
     resetDebateSlot();
   }
+  if (state.view === "results") arcadeResultsScroll = captureArcadeResultsScroll();
   sourceEl.classList.add("is-expand-source");
   showView("workbench", { expandFrom: true, skipScroll: true });
+  resetArcadeWorkbenchScroll();
   const destBox = workbench.getBoundingClientRect();
   const dest = destBox.width && destBox.height ? destBox : workbenchDestRect();
   if (!dest.width || !dest.height) {
@@ -7353,10 +7708,131 @@ function playExpandToWorkbench(sourceEl, post, seq) {
       el.classList.remove("is-under-expand");
     });
     workbench.style.pointerEvents = "";
+    resetArcadeWorkbenchScroll();
+    startPendingArcadeTitleType();
     if (post && seq) void hydrateWorkbench(post, seq);
   };
   anim.finished.then(finish).catch(finish);
 }
+
+/* t545-collapse-start */
+function canPlayExpandMotion() {
+  return !prefersUiMotionReduce() && document.documentElement.dataset.surface === "app";
+}
+
+function findResultsSourceCard() {
+  const id = String(state.activePostId || "").trim();
+  if (!id) return null;
+  return document.querySelector('#view-results .post-preview[data-id="' + CSS.escape(id) + '"]');
+}
+
+function pinWorkbenchExpand(workbench, dest) {
+  if (!workbench || !dest) return;
+  workbench.classList.add("is-size-expand");
+  workbench.classList.remove("is-expand-enter");
+  workbench.style.position = "fixed";
+  workbench.style.left = dest.left + "px";
+  workbench.style.top = dest.top + "px";
+  workbench.style.width = dest.width + "px";
+  workbench.style.height = dest.height + "px";
+  workbench.style.margin = "0";
+  workbench.style.overflow = "hidden";
+  workbench.style.zIndex = "35";
+  workbench.style.background = "var(--bg)";
+  workbench.style.boxShadow = "0 10px 24px color-mix(in srgb, var(--text) 12%, transparent)";
+  workbench.style.transform = "none";
+  workbench.style.transition = "none";
+  workbench.style.opacity = "1";
+  workbench.style.visibility = "visible";
+  workbench.style.willChange = "clip-path";
+}
+
+function playCollapseFromWorkbench(opts) {
+  if (expandMotion) return true;
+  cancelArcadeSharedElement();
+  cancelArcadeSnow();
+  cancelArcadePixelDissolve();
+  const workbench = document.querySelector("#view-workbench");
+  const finishNow = function () {
+    showView("results", Object.assign({}, opts || {}, {
+      skipExpand: true,
+      skipDissolve: true,
+      skipCascade: true,
+      skipScroll: true,
+      instant: true,
+    }));
+    restoreArcadeResultsScroll(arcadeResultsScroll);
+  };
+  if (!workbench || !canPlayExpandMotion()) {
+    finishNow();
+    return true;
+  }
+  const destBox = workbench.getBoundingClientRect();
+  const dest = destBox.width && destBox.height ? destBox : workbenchDestRect();
+  if (!dest.width || !dest.height) {
+    finishNow();
+    return true;
+  }
+  pinWorkbenchExpand(workbench, dest);
+  workbench.style.pointerEvents = "auto";
+  workbench.style.clipPath = "inset(0px 0px 0px 0px round 0px)";
+  showView("results", Object.assign({}, opts || {}, {
+    skipExpand: true,
+    skipDissolve: true,
+    skipCascade: true,
+    skipScroll: true,
+    instant: true,
+    holdExpand: true,
+  }));
+  restoreArcadeResultsScroll(arcadeResultsScroll);
+  const sourceEl = findResultsSourceCard();
+  const src = sourceEl ? sourceEl.getBoundingClientRect() : null;
+  const onscreen = Boolean(
+    src
+    && src.width >= 8
+    && src.height >= 8
+    && src.bottom > 8
+    && src.top < (window.innerHeight || 0) - 8
+    && src.right > 8
+    && src.left < (window.innerWidth || 0) - 8,
+  );
+  if (!sourceEl || !onscreen) {
+    clearExpandWorkbenchStyles(workbench);
+    document.querySelectorAll(".view.is-under-expand").forEach((el) => {
+      el.classList.remove("is-under-expand");
+    });
+    restoreArcadeResultsScroll(arcadeResultsScroll);
+    return true;
+  }
+  sourceEl.classList.add("is-expand-source");
+  const radius = getComputedStyle(sourceEl).borderRadius || "16px";
+  const insetTop = Math.max(0, src.top - dest.top);
+  const insetLeft = Math.max(0, src.left - dest.left);
+  const insetRight = Math.max(0, dest.left + dest.width - (src.left + src.width));
+  const insetBottom = Math.max(0, dest.top + dest.height - (src.top + src.height));
+  const toClip = "inset(" + insetTop + "px " + insetRight + "px " + insetBottom + "px " + insetLeft + "px round " + radius + ")";
+  const anim = workbench.animate(
+    [
+      { clipPath: "inset(0px 0px 0px 0px round 0px)" },
+      { clipPath: toClip },
+    ],
+    { duration: EXPAND_MS, easing: EXPAND_EASE, fill: "forwards" },
+  );
+  expandMotion = anim;
+  const finish = function () {
+    if (expandMotion === anim) expandMotion = null;
+    try { anim.cancel(); } catch (err) {}
+    clearExpandWorkbenchStyles(workbench);
+    sourceEl.classList.remove("is-expand-source");
+    document.querySelectorAll(".view.is-under-expand").forEach((el) => {
+      el.classList.remove("is-under-expand");
+    });
+    restoreArcadeResultsScroll(arcadeResultsScroll);
+  };
+  anim.finished.then(finish).catch(finish);
+  return true;
+}
+/* t545-collapse-end */
 
 const ARCADE_SHARED_MS = 520;
 const ARCADE_DOT_GAP = 24;
@@ -8056,54 +8532,31 @@ function playArcadeSharedToResults(opts) {
 
 function openWorkbench(post, sourceEl) {
   if (!post || !questionnaireFlow?.complete) return;
-  if (isArcadeSharedElementRunning()) return;
+  if (expandMotion) return;
+  if (isArcadeSharedElementRunning()) cancelArcadeSharedElement();
   if (arcadeSnow || arcadeDissolve) cancelArcadePixelDissolve();
+  finishArcadeRead(false);
   state.activePostId = String(post.contentId || "");
   const seq = ++workbenchSeq;
   const id = String(post.contentId || "");
-  const recent = id && id === arcadeReadPostId && Date.now() - arcadeReadAt < ARCADE_READ_RECENT_MS;
   arcadeReadPostId = id;
   arcadeReadAt = Date.now();
-  const canArcadeShared = Boolean(
+  if (state.view === "results") arcadeResultsScroll = captureArcadeResultsScroll();
+  const canExpand = Boolean(
     sourceEl
     && state.view === "results"
-    && isArcadeAppTheme()
-    && !prefersUiMotionReduce()
-    && document.documentElement.dataset.surface === "app"
+    && canPlayExpandMotion()
   );
-  if (!wantsArcadeReadFx() || state.view !== "results" || recent) {
-    finishArcadeRead(false);
-    if (
-      sourceEl
-      && state.view === "results"
-      && isSoftMotionTheme()
-      && !prefersUiMotionReduce()
-      && document.documentElement.dataset.surface === "app"
-    ) {
-      playExpandToWorkbench(sourceEl, post, seq);
-      return;
-    }
-    if (canArcadeShared) {
-      playArcadeSharedToWorkbench(sourceEl, post, seq);
-      return;
-    }
-    fillWorkbench(post);
-    grantArcadeRead(post);
-    resetDebateSlot();
-    void hydrateWorkbench(post, seq);
-    showView("workbench");
-    return;
-  }
-  if (canArcadeShared) {
-    playArcadeSharedToWorkbench(sourceEl, post, seq);
+  if (canExpand) {
+    playExpandToWorkbench(sourceEl, post, seq);
     return;
   }
   fillWorkbench(post);
   grantArcadeRead(post);
   resetDebateSlot();
   void hydrateWorkbench(post, seq);
-  arcadeReadPending = true;
-  playArcadeRead();
+  showView("workbench");
+  resetArcadeWorkbenchScroll();
 }
 
 function openConnectDialog() {
@@ -9134,7 +9587,7 @@ function bindChrome() {
   const arcadeRead = $("arcade-read");
   if (arcadeRead) arcadeRead.addEventListener("click", skipArcadeRead);
   document.querySelectorAll(".mode-pick").forEach((btn) => {
-    btn.addEventListener("click", () => applyTheme(btn.dataset.mode, true));
+    btn.addEventListener("click", (event) => requestThemeChange(btn.dataset.mode, true, event));
   });
   bindArcadeSparks();
   bindArcadeBayerHovers();

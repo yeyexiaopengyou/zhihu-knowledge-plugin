@@ -3270,7 +3270,7 @@ html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-
   will-change: transform, opacity;
 }
 
-html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .post-preview.is-expand-source {
+html[data-surface="app"] .post-preview.is-expand-source {
   opacity: 0;
 }
 
@@ -5199,3 +5199,69 @@ html[data-theme="arcade"][data-surface="app"] #zhtan-arcade-dots {
     display: none !important;
   }
 }
+
+/* t545-theme-fx-css-start */
+html[data-surface="app"] .post-preview.is-expand-source {
+  opacity: 0;
+}
+
+#zhtan-theme-reveal,
+#zhtan-theme-arc {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+#zhtan-theme-reveal {
+  background: var(--bg);
+}
+
+#zhtan-theme-arc .zhtan-theme-arc-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+html.is-theme-circle-reveal::view-transition-group(root) {
+  animation: none;
+}
+
+html.is-theme-circle-reveal::view-transition-old(root) {
+  animation: none;
+  z-index: 1;
+  mix-blend-mode: normal;
+}
+
+html.is-theme-circle-reveal::view-transition-new(root) {
+  animation: zhtan-theme-circle-reveal 700ms ease-out both;
+  z-index: 2;
+  mix-blend-mode: normal;
+}
+
+@keyframes zhtan-theme-circle-reveal {
+  from {
+    clip-path: circle(0px at var(--theme-reveal-x) var(--theme-reveal-y));
+  }
+  to {
+    clip-path: circle(var(--theme-reveal-r) at var(--theme-reveal-x) var(--theme-reveal-y));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.is-theme-circle-reveal::view-transition-new(root),
+  html.is-theme-circle-reveal::view-transition-old(root),
+  html.is-theme-circle-reveal::view-transition-group(root) {
+    animation: none !important;
+  }
+
+  #zhtan-theme-reveal,
+  #zhtan-theme-arc {
+    display: none !important;
+  }
+}
+/* t545-theme-fx-css-end */
