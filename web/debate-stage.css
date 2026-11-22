@@ -590,3 +590,95 @@
   color: var(--accent, #98E63C);
 }
 .ds-msg { position: relative; cursor: pointer; }
+
+/* ==========================================================================
+   像素小人对战（只在街机主题生成这些节点，DOM 由 JS 挂在 .ds-bar / 舞台根节点）
+   待机呼吸 → 飞身出招（steps 顿挫）→ 命中碎裂 → 挨打一顿再还手
+   ========================================================================== */
+.ds-fighter {
+  flex: none;
+  width: 36px;
+  height: 48px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  transform: translateY(2px);
+}
+/* 待机：各自原地 1 帧呼吸，不然像贴纸 */
+.ds-stage .ds-fighter {
+  animation: ds-bob 1200ms steps(2, end) infinite;
+}
+@keyframes ds-bob {
+  0%, 100% { transform: translate(0, 2px); }
+  50% { transform: translate(0, -1px); }
+}
+/* 出招：原地往前冲一格（写在待机之后，压过它） */
+.ds-fighter.is-lunge,
+.ds-stage .ds-fighter.is-lunge {
+  animation: ds-lunge 240ms steps(3, end) 1;
+}
+@keyframes ds-lunge {
+  0% { transform: translate(0, 2px); }
+  40% { transform: translate(0, -6px); }
+  100% { transform: translate(0, 2px); }
+}
+/* 飞身的小人：起点/终点由 JS 分两帧给 transform，steps 让它一格一格跳过去 */
+.ds-punch {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 16;
+  pointer-events: none;
+  will-change: transform;
+}
+.ds-punch .ds-fighter {
+  width: 30px;
+  height: 40px;
+  animation: none;
+}
+.ds-punch[data-dir="l"] .ds-fighter {
+  transform: translateY(2px) scaleX(-1);
+}
+/* 命中：中间一块白闪 + 6 片像素碎屑向四周炸开 */
+.ds-clash {
+  position: absolute;
+  z-index: 17;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.ds-clash::before {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  background: var(--ds-text);
+  animation: ds-clash-core 180ms steps(2, end) 1 forwards;
+}
+.ds-clash i {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  background: var(--ds-c);
+  animation: ds-shard 300ms steps(3, end) 1 forwards;
+}
+@keyframes ds-shard {
+  from { transform: translate(0, 0); opacity: 1; }
+  to { transform: translate(var(--dx), var(--dy)); opacity: 0; }
+}
+@keyframes ds-clash-core {
+  0% { transform: scale(0.4); }
+  60% { transform: scale(1.3); }
+  100% { transform: scale(0.2); opacity: 0; }
+}
+/* 挨打：被打的小人往后一顿、压扁一格，随后回身还手（两轮一个来复的下半句） */
+.ds-fighter.is-guard,
+.ds-stage .ds-fighter.is-guard {
+  animation: ds-guard 220ms steps(2, end) 1;
+}
+@keyframes ds-guard {
+  0% { transform: translate(0, 2px); }
+  50% { transform: translate(0, 8px) scaleY(0.86); }
+  100% { transform: translate(0, 2px); }
+}

@@ -467,3 +467,112 @@
 [data-theme="dark"] .ds-stage .ds-win[data-ch="丁"] {
   --ds-id: color-mix(in srgb, var(--accent) 60%, var(--text));
 }
+
+/* ==========================================================================
+   辩驳弹窗操作条 / 状态文字：按主题取色
+   原来这一排是写死的 #9C31FF 底 + #040014 字（近黑），在深色/像素主题下
+   几乎压不出对比度；「收藏卡带」按钮正好在这一排里。
+   ========================================================================== */
+:root,
+[data-theme="warm"] {
+  --dmx-cta-bg: var(--accent);
+  --dmx-cta-ink: var(--bubble-on-text);
+  --dmx-cta-shadow: 0 4px 14px rgba(28, 55, 58, 0.16);
+  --dmx-cta-radius: 9px;
+  --dmx-off-bg: var(--chip);
+  --dmx-off-ink: var(--muted);
+  --dmx-mark-bg: var(--accent-soft);
+  --dmx-mark-ink: var(--text);
+  --dmx-mark-line: var(--line);
+  --dmx-quiet-ink: var(--muted);
+}
+
+[data-theme="dark"] {
+  --dmx-cta-bg: var(--accent);
+  --dmx-cta-ink: var(--bubble-on-text);
+  --dmx-cta-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  --dmx-cta-radius: 9px;
+  --dmx-off-bg: #232a2d;
+  --dmx-off-ink: #9aa8ab;
+  --dmx-mark-bg: rgba(226, 130, 92, 0.16);
+  --dmx-mark-ink: var(--text);
+  --dmx-mark-line: var(--line);
+  --dmx-quiet-ink: var(--muted);
+}
+
+[data-theme="arcade"] {
+  --dmx-cta-bg: var(--cyan);
+  --dmx-cta-ink: var(--ink);
+  --dmx-cta-shadow: 4px 4px 0 var(--magenta);
+  --dmx-cta-radius: 0;
+  --dmx-off-bg: var(--panel);
+  --dmx-off-ink: var(--muted);
+  --dmx-mark-bg: rgba(0, 240, 255, 0.10);
+  --dmx-mark-ink: var(--white);
+  --dmx-mark-line: rgba(0, 240, 255, 0.42);
+  --dmx-quiet-ink: var(--text);
+}
+
+.debate-start,
+.dm-next,
+.dm-auto,
+.dm-digest,
+.dm-tape-account {
+  border: 0;
+  border-radius: var(--dmx-cta-radius);
+  background: var(--dmx-cta-bg);
+  color: var(--dmx-cta-ink);
+  box-shadow: var(--dmx-cta-shadow);
+}
+
+.debate-retry,
+.dm-retry {
+  border: 1px solid var(--dmx-mark-line);
+  border-radius: var(--dmx-cta-radius);
+  background: transparent;
+  color: var(--accent);
+  box-shadow: none;
+}
+
+.debate-start:disabled,
+.dm-next:disabled,
+.dm-auto:disabled,
+.dm-digest:disabled {
+  background: var(--dmx-off-bg);
+  color: var(--dmx-off-ink);
+  box-shadow: none;
+}
+
+/* 「收藏卡带」保存后的提示行：原来是 #ebe9f4 亮字，米色底上会飘 */
+.dm-tape-status {
+  color: var(--dmx-quiet-ink);
+}
+
+.dm-hint,
+.debate-status,
+.debate-note p,
+.debate-error p,
+.debate-guess,
+.dm-offline p {
+  color: var(--dmx-quiet-ink);
+}
+
+/* 判据引用块（原来紫底黑字，换成主题色底 + 正文色字） */
+.debate-evidence {
+  border: 1px solid var(--dmx-mark-line);
+  border-radius: 4px;
+  background: var(--dmx-mark-bg);
+  color: var(--dmx-mark-ink);
+}
+
+.debate-guess-quote {
+  color: var(--accent);
+}
+
+.debate-stamp {
+  border-color: var(--dmx-mark-line);
+}
+
+.debate-stamp.is-history {
+  border-color: var(--dmx-mark-line);
+}

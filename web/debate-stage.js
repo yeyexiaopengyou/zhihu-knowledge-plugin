@@ -18,6 +18,8 @@
     betweenMsgs: 1300,
     hitRing: 500,
     stampDelay: 1000,
+    punchFly: 280,   // 小人飞身出招（steps 6 帧）
+    counter: 220,    // 挨打后回敬的间隔
   };
 
   function el(tag, cls) {
@@ -82,6 +84,49 @@
     }
     chip.appendChild(el("i", "ds-core"));
     return chip;
+  }
+
+  // 像素小人（街机模式专属）：12×18 的字符画，靠身份色区分是谁
+  var FIGHTER = [
+    "....####....",
+    "...######...",
+    "...######...",
+    "....####....",
+    "...######...",
+    "..########..",
+    ".##########.",
+    ".##########.",
+    "..########..",
+    "..########..",
+    "...######...",
+    "...#....#...",
+    "...#....#...",
+    "..##....##..",
+    ".###....###.",
+    "..#......#.."
+  ];
+
+  function fighterCanvas(color, extra) {
+    var canvas = document.createElement("canvas");
+    canvas.className = "ds-fighter" + (extra ? " " + extra : "");
+    var cell = 3;
+    canvas.width = 12 * cell;
+    canvas.height = FIGHTER.length * cell;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return canvas;
+    ctx.imageSmoothingEnabled = false;
+    for (var y = 0; y < FIGHTER.length; y += 1) {
+      for (var x = 0; x < 12; x += 1) {
+        if (FIGHTER[y][x] !== "#") continue;
+        ctx.fillStyle = color;
+        ctx.fillRect(x * cell, y * cell, cell, cell);
+      }
+    }
+    return canvas;
+  }
+
+  function isArcade() {
+    return document.documentElement.getAttribute("data-theme") === "arcade";
   }
 
   function DebateStage(root) {
@@ -149,38 +194,41 @@
     var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("class", "ds-pet-grid");
     svg.setAttribute("viewBox", "0 0 20 20");
-    // 20×20 逐格像素：一只戴帽子的方块狐（甲/乙/丙/丁 之外的"裁判"）
+    // 20×20 逐格像素：刘看山（白毛 + 知乎蓝围巾），站在 LED 底座上当裁判
+    // W 白毛 / K 深色（眼、鼻）/ B 围巾主色（知乎蓝）/ S 围巾第二排高光
     var grid = [
-      "....##########......",
-      "...############.....",
-      "..##############....",
-      "..#..########..##...",
-      "..##############....",
-      "..#.#..######..#.#...",
-      "..##############....",
-      "...############.....",
-      "....##########......",
-      ".....########.......",
-      "....##.####.##......",
-      "...##..####..##.....",
-      "..##...####...##....",
-      ".##################.",
-      ".#.###........###.#.",
-      ".#.###..####..###.#.",
-      ".#######.####.####..",
-      "..##############....",
-      "....##.....##.......",
-      ".....#.......#......"
+      "..WW..........WW....",
+      "..WWW........WWW....",
+      ".WWWWW......WWWWW...",
+      ".WWWWWWWWWWWWWWWW...",
+      ".WWKWWWWWWWWWWWKWW..",
+      ".WWKWWWWWWWWWWWKWW..",
+      ".WWWWWWWWWWWWWWWW...",
+      "..WWWWWWWWWWWWWW....",
+      "...WWWWWWWWWWWW.....",
+      "....WWWWWWWWWW......",
+      ".....WWWKKWWW.......",
+      ".....WWWWWWWW.......",
+      "....BBBBBBBBBBBB....",
+      "...SSSSSSSSSSSSSS...",
+      "......WWWWWW........",
+      ".....WWWWWWWW.......",
+      "....WWWWWWWWWW......",
+      "...WW.WWWWWW.WW.....",
+      "..WW..WWWWWW..WW....",
+      "......WW..WW........"
     ];
+    var palette = { W: "#EBE9F4", K: "#09002C", B: "#1772F6", S: "#2F6BFF" };
     grid.forEach(function (row, y) {
       for (var x = 0; x < row.length; x += 1) {
-        if (row[x] !== "#") continue;
+        var ink = palette[row[x]];
+        if (!ink) continue;
         var rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
         rect.setAttribute("x", x);
         rect.setAttribute("y", y);
         rect.setAttribute("width", 1);
         rect.setAttribute("height", 1);
-        rect.setAttribute("fill", y < 9 ? "#9C31FF" : "#EBE9F4");
+        rect.setAttribute("fill", ink);
         svg.appendChild(rect);
       }
     });
@@ -218,6 +266,11 @@
     var msgs = el("div", "ds-msgs");
     var slot = el("div", "ds-stamp-slot");
 
+    if (isArcade()) {
+      var fighter = fighterCanvas(ID[i]);
+      fighter.dataset.role = "fighter";
+      bar.appendChild(fighter);
+    }
     win.appendChild(bar);
     win.appendChild(stance);
     win.appendChild(msgs);
@@ -317,11 +370,80 @@
   };
 
   DebateStage.prototype.hit = function (target, speaker) {
+    // 街机模式：出招的小人飞到目标窗口上，命中处炸像素碎屑，被打的一方一顿再还手
+    if (isArcade()) this.fight(speaker, target);
     target.el.classList.add("is-hit");
     this.line(speaker.el, target.el, speaker.color);
     var self = this;
     this.later(T.hitRing, function () { target.el.classList.remove("is-hit"); });
     void self;
+  };
+
+  // 像素小人互相战斗：出招 → 飞行（steps 顿挫）→ 命中碎裂 → 挨打还手
+  DebateStage.prototype.fight = function (attacker, target) {
+    if (!attacker || !target || !attacker.el || !target.el) return;
+    var self = this;
+    var stageBox = this.root.getBoundingClientRect();
+    if (!stageBox.width) return;
+
+    var from = attacker.el.querySelector('[data-role="fighter"]');
+    var a = (from || attacker.el).getBoundingClientRect();
+    var b = target.el.getBoundingClientRect();
+
+    // 起点：出招小人自己的位置；终点：对方窗口标题栏下方一点
+    var x1 = a.left - stageBox.left + a.width / 2;
+    var y1 = a.top - stageBox.top + a.height / 2;
+    var x2 = b.left - stageBox.left + b.width / 2;
+    var y2 = b.top - stageBox.top + Math.min(46, b.height * 0.22);
+    var dir = x2 >= x1 ? "r" : "l";
+
+    var punch = el("div", "ds-punch");
+    punch.dataset.dir = dir;
+    punch.appendChild(fighterCanvas(attacker.color));
+    punch.style.transform = "translate(" + x1.toFixed(1) + "px," + y1.toFixed(1) + "px) translate(-50%,-50%)";
+    this.root.appendChild(punch);
+
+    // 第二帧再给终点，让 transition 一格一格跳过去
+    void punch.offsetWidth;
+    punch.style.transition = "transform " + T.punchFly + "ms steps(6, end)";
+    punch.style.transform = "translate(" + x2.toFixed(1) + "px," + y2.toFixed(1) + "px) translate(-50%,-50%)";
+
+    this.later(T.punchFly, function () {
+      if (punch.parentNode) punch.parentNode.removeChild(punch);
+      self.clash(x2, y2);
+      var guard = target.el.querySelector('[data-role="fighter"]');
+      if (guard) {
+        guard.classList.remove("is-guard");
+        void guard.offsetWidth;
+        guard.classList.add("is-guard");
+      }
+      // 还手：挨打的一方立刻回敬一下（两轮一个来复）
+      self.later(T.counter, function () {
+        var back = target.el.querySelector('[data-role="fighter"]');
+        if (!back) return;
+        back.classList.remove("is-lunge");
+        void back.offsetWidth;
+        back.classList.add("is-lunge");
+      });
+    });
+  };
+
+  // 命中点的白闪 + 6 片像素碎屑（方向在行内给，动画在 CSS 里）
+  DebateStage.prototype.clash = function (x, y) {
+    var clash = el("div", "ds-clash");
+    clash.style.left = x.toFixed(1) + "px";
+    clash.style.top = y.toFixed(1) + "px";
+    var angles = [-90, -30, 30, 90, 150, 210];
+    for (var i = 0; i < angles.length; i += 1) {
+      var shard = el("i");
+      var rad = (angles[i] * Math.PI) / 180;
+      var r = 22 + (i % 3) * 7;
+      shard.style.setProperty("--dx", (Math.cos(rad) * r).toFixed(1) + "px");
+      shard.style.setProperty("--dy", (Math.sin(rad) * r).toFixed(1) + "px");
+      clash.appendChild(shard);
+    }
+    this.root.appendChild(clash);
+    this.later(360, function () { if (clash.parentNode) clash.parentNode.removeChild(clash); });
   };
 
   // 从发言者右侧中部拉一条 1px 身份色直线命中目标
@@ -436,5 +558,7 @@
       stage.build(debate);
       return stage;
     },
+    // 时间轴常量：给对照页 / 调试留的把手（改它就能放慢看动画）
+    timing: T,
   };
 })();
