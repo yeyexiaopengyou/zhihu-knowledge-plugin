@@ -3161,18 +3161,32 @@ html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .search-su
 
 html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview,
 html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .web-fact {
-  transition: transform 0.3s ease-out, box-shadow 0.3s ease-out, border-color 0.3s ease-out, opacity 0.3s ease-out;
+  transition: transform 0.35s ease-out, box-shadow 0.35s ease-out, border-color 0.35s ease-out, opacity 0.35s ease-out;
 }
 
 html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview:hover,
 html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .web-fact:hover {
-  transform: translateY(-8px) scale(1.02);
-  box-shadow: var(--shadow), 0 18px 32px color-mix(in srgb, var(--text) 16%, transparent);
+  transform: translateY(-12px) scale(1.035);
+  box-shadow: var(--shadow), 0 22px 40px color-mix(in srgb, var(--text) 20%, transparent);
 }
 
 html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .web-fact:hover {
   z-index: 9;
 }
+
+/* t540: hold off-screen results cards until they scroll into view */
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] #web-facts-list .web-fact {
+  animation: none;
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview.is-enter-pending,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] #web-facts-list .web-fact.is-enter-pending {
+  opacity: 0;
+  transform: translateY(44px);
+  pointer-events: none;
+  box-shadow: none;
+}
+
 
 html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview.is-reordering {
   transition: none;
@@ -3536,6 +3550,14 @@ html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) .search-su
   [data-theme="arcade"][data-surface="app"] .brand::after,
   [data-theme="arcade"][data-surface="app"] .arcade-ticker-track {
     animation: none;
+  }
+
+
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview.is-enter-pending,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] #web-facts-list .web-fact.is-enter-pending {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
   }
 
   .post-preview:hover,
@@ -4687,10 +4709,10 @@ html[data-theme="arcade"][data-surface="app"] #view-workbench.is-active,
 html[data-theme="arcade"][data-surface="app"] body[data-view="workbench"] .stage {
   background: #0B0B0F;
 }
-/* t523 bitmap base */
+/* t523 bitmap base; t538 faint fallback when JS canvas is off */
 html[data-theme="arcade"][data-surface="app"] {
   background-color: #0B0B0F;
-  background-image: radial-gradient(circle at 12px 12px, #1B2334 0 1px, transparent 1px);
+  background-image: radial-gradient(circle at 12px 12px, rgba(80, 110, 160, 0.22) 0 1px, transparent 1px);
   background-size: 24px 24px;
   background-repeat: repeat;
   background-attachment: fixed;
@@ -4945,6 +4967,22 @@ html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-lay
   background-image: none;
 }
 
+/* t541: when Bayer dissolve is off, shift slices use light ink so they show on the dark card */
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear.is-on-dark .zhtan-text-tear-layer.is-shift,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear.is-on-dark .zhtan-text-tear-layer.is-shift h3,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear.is-on-dark .zhtan-text-tear-layer.is-shift .summary,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear.is-on-dark .zhtan-text-tear-layer.is-shift .summary-points,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear.is-on-dark .zhtan-text-tear-layer.is-shift .post-meta,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear.is-on-dark .zhtan-text-tear-layer.is-shift .search-match,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear.is-on-dark .zhtan-text-tear-layer.is-shift mark.kw,
+html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear.is-on-dark .zhtan-text-tear-layer.is-shift .zhtan-title-kw {
+  color: #E8F0FF;
+  -webkit-text-fill-color: #E8F0FF;
+  background: none;
+  background-image: none;
+}
+
+
 html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-red,
 html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-red h3,
 html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-red .summary,
@@ -5064,4 +5102,100 @@ html[data-theme="arcade"][data-surface="app"].is-arcade-tear #view-account.is-ar
 
 #zhtan-arcade-snow {
   z-index: 200;
+}
+
+/* t538 arcade cursors + pointer-responsive dots; t539 shared-element */
+html[data-theme="arcade"][data-surface="app"].has-arcade-dots {
+  background-image: none;
+}
+
+html[data-theme="arcade"][data-surface="app"] #zhtan-arcade-dots {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  display: block;
+}
+
+html[data-theme="arcade"][data-surface="app"] .stage {
+  z-index: 1;
+}
+
+html[data-theme="arcade"][data-surface="app"],
+html[data-theme="arcade"][data-surface="app"] * {
+  cursor: url("./cursors/pointer.png") 2 2, auto;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview,
+html[data-theme="arcade"][data-surface="app"] .post-preview * {
+  cursor: url("./cursors/zoom.png") 11 11, zoom-in;
+}
+
+html[data-theme="arcade"][data-surface="app"] body.is-pet-drag,
+html[data-theme="arcade"][data-surface="app"] body.is-pet-drag *,
+html[data-theme="arcade"][data-surface="app"] .pet.is-held,
+html[data-theme="arcade"][data-surface="app"] .pet.is-held .pet-body,
+html[data-theme="arcade"][data-surface="app"] .kw-pill.is-dragging {
+  cursor: grabbing;
+}
+
+html[data-theme="arcade"][data-surface="app"] .kw-pill {
+  cursor: grab;
+}
+
+html[data-theme="arcade"][data-surface="app"] input,
+html[data-theme="arcade"][data-surface="app"] textarea,
+html[data-theme="arcade"][data-surface="app"] input[type="text"],
+html[data-theme="arcade"][data-surface="app"] input[type="search"],
+html[data-theme="arcade"][data-surface="app"] [contenteditable],
+html[data-theme="arcade"][data-surface="app"] [contenteditable="true"] {
+  cursor: text;
+}
+
+html[data-theme="arcade"][data-surface="app"] .post-preview.is-shared-source,
+html[data-theme="arcade"][data-surface="app"] #post-card.is-shared-pending {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.zhtan-shared-ghost {
+  position: fixed;
+  z-index: 34;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout style paint;
+  will-change: transform;
+  transform-origin: 0 0;
+}
+
+.zhtan-shared-ghost .zhtan-shared-from,
+.zhtan-shared-ghost .zhtan-shared-to {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  margin: 0;
+}
+
+html[data-theme="arcade"][data-surface="app"] .zhtan-shared-to,
+html[data-theme="arcade"][data-surface="app"] .zhtan-shared-to.pane {
+  background-color: #0D1018;
+  background-image: none;
+  color: #E8F0FF;
+  border-color: #1B2334;
+}
+
+html[data-theme="arcade"][data-surface="app"] #zhtan-arcade-dots {
+  image-rendering: pixelated;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="arcade"][data-surface="app"] #zhtan-arcade-dots,
+  .zhtan-shared-ghost {
+    display: none !important;
+  }
 }
