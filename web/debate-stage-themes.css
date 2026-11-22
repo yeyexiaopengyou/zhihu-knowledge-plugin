@@ -339,3 +339,96 @@
 [data-theme="dark"] .ds-stage .ds-chip,
 [data-theme="warm"] .owner-root .owner-chip,
 [data-theme="dark"] .owner-root .owner-chip { display: none; }
+
+/* ==========================================================================
+   简约暖房（warm）降噪：橙色面积太大，整块发跳
+   做法：橙色只留 3 处——甲方的身份线/点、主按钮、谬误下划线；
+         其余全部退回中性灰阶（line / muted / text）。深色主题不跟着变。
+   ========================================================================== */
+[data-theme="warm"] .ds-stage .ds-sig { color: var(--muted); }
+[data-theme="warm"] .ds-stage .ds-stance-body b { color: var(--muted); }
+[data-theme="warm"] .ds-stage .ds-ch { color: var(--muted); }
+
+/* 目标标签：从"浅橙 chip"退回中性描边 */
+[data-theme="warm"] .ds-stage .ds-tag {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+[data-theme="warm"] .ds-stage .ds-tag[data-open="1"] {
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+/* 印章：不用橙色实底，改成中性描边 + 深字，只有越界类才加重 */
+[data-theme="warm"] .ds-stage .ds-stamp {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+[data-theme="warm"] .ds-stage .ds-stamp[data-kind="hard"] {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+/* 「你的回合」小标题也退成中性 */
+[data-theme="warm"] .ds-stage .ds-you-label { color: var(--muted); }
+
+/* 立场条左线细一点，减少橙色块面 */
+[data-theme="warm"] .ds-stage .ds-stance { border-left-width: 2px; }
+
+/* 身份色：甲方用橙，其余三方用中性，避免四个窗都在抢 */
+[data-theme="warm"] .ds-stage .ds-win[data-ch="乙"] { --ds-id: var(--text); }
+[data-theme="warm"] .ds-stage .ds-win[data-ch="丙"] { --ds-id: var(--muted); }
+[data-theme="warm"] .ds-stage .ds-win[data-ch="丁"] { --ds-id: var(--line); }
+
+/* ==========================================================================
+   非街机主题的排版修正（1:1 检查时发现的两个明显问题）
+   ① 窗口固定 208px，消息少时下面挤一条、上面一大片空白 → 改成随内容高度
+   ② 印章槽是绝对定位压右下角，正好盖住最后一行字 → 改成随内容排在消息下面
+   ========================================================================== */
+[data-theme="warm"] .ds-stage .ds-win,
+[data-theme="dark"] .ds-stage .ds-win {
+  height: auto;
+  min-height: 128px;
+  max-height: 268px;
+}
+[data-theme="warm"] .ds-stage .ds-msgs,
+[data-theme="dark"] .ds-stage .ds-msgs {
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  max-height: 176px;
+}
+[data-theme="warm"] .ds-stage .ds-stamp-slot,
+[data-theme="dark"] .ds-stage .ds-stamp-slot {
+  position: relative;
+  inset: auto;
+  right: auto;
+  bottom: auto;
+  align-self: flex-end;
+  width: auto;
+  min-width: 86px;
+  height: 22px;
+  margin: 0 10px 10px;
+  padding: 0 6px;
+}
+
+/* 非街机：窗口与消息区彻底按内容撑开（基础样式里给了固定 208px，这里强制覆盖） */
+[data-theme="warm"] .ds-stage .ds-win,
+[data-theme="dark"] .ds-stage .ds-win {
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+}
+[data-theme="warm"] .ds-stage .ds-msgs,
+[data-theme="dark"] .ds-stage .ds-msgs {
+  flex: 0 0 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: 168px !important;
+}
+
+/* 「你」的窗口在非街机主题下用中性色 */
+[data-theme="warm"] .ds-stage .ds-win[data-ch="你"],
+[data-theme="dark"] .ds-stage .ds-win[data-ch="你"] { --ds-id: var(--muted); }

@@ -194,7 +194,7 @@
   DebateStage.prototype.winEl = function (persona, i) {
     var win = el("section", "ds-win");
     win.dataset.ch = CH[i];
-    win.style.setProperty("--ds-id", ID[i]);
+    // 身份色交给 CSS 的 [data-ch] 规则：行内样式会压过主题，主题就切不动了
 
     var bar = el("header", "ds-bar");
     var dot = el("i", "ds-dot");

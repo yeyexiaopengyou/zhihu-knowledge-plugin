@@ -88,6 +88,7 @@
 .ds-win[data-ch="乙"] { --ds-id: var(--ds-b); }
 .ds-win[data-ch="丙"] { --ds-id: var(--ds-c); }
 .ds-win[data-ch="丁"] { --ds-id: var(--ds-d); }
+.ds-win[data-ch="你"] { --ds-id: #EBE9F4; }
 
 /* 位置（舞台坐标，900×860） */
 .ds-win[data-ch="甲"] { top: 3%; left: 2%; width: 332px; --ds-z: 3; }
