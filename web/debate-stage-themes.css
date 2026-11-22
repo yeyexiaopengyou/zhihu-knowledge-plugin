@@ -331,3 +331,11 @@
    街机主题（data-theme="arcade"）先保留，等美术把像素版做好再替换。 */
 [data-theme="warm"] .ds-stage .ds-pet,
 [data-theme="dark"] .ds-stage .ds-pet { display: none; }
+
+/* ---------- 芯片元素只属于像素街机，非街机主题一律删掉 ----------
+   芯片（.ds-chip / .owner-chip）是"硬件手感"的一部分，浅色/深色下那枚小方块
+   只是个多余的色块，读起来像占位符。所以 warm / dark 直接不显示。 */
+[data-theme="warm"] .ds-stage .ds-chip,
+[data-theme="dark"] .ds-stage .ds-chip,
+[data-theme="warm"] .owner-root .owner-chip,
+[data-theme="dark"] .owner-root .owner-chip { display: none; }
