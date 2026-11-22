@@ -432,3 +432,38 @@
 /* 「你」的窗口在非街机主题下用中性色 */
 [data-theme="warm"] .ds-stage .ds-win[data-ch="你"],
 [data-theme="dark"] .ds-stage .ds-win[data-ch="你"] { --ds-id: var(--muted); }
+
+/* ==========================================================================
+   ★ 最终版：非街机（warm / dark）用紧凑两列布局
+   原来的坐标是街机那套"错落叠压"，浅色下四个小窗散在大画布里，留白太空。
+   这里改成 2×2 大卡：每张 426px 宽，两行两列，底部留给「你的回合」。
+   街机主题保持原坐标，不受影响。
+   ========================================================================== */
+[data-theme="warm"] .ds-stage,
+[data-theme="dark"] .ds-stage {
+  height: 700px;
+}
+[data-theme="warm"] .ds-stage .ds-win,
+[data-theme="dark"] .ds-stage .ds-win {
+  width: 426px;
+  max-height: 250px;
+}
+[data-theme="warm"] .ds-stage .ds-win[data-ch="甲"],
+[data-theme="dark"] .ds-stage .ds-win[data-ch="甲"] { top: 14px; left: 14px; right: auto; }
+[data-theme="warm"] .ds-stage .ds-win[data-ch="乙"],
+[data-theme="dark"] .ds-stage .ds-win[data-ch="乙"] { top: 14px; right: 14px; left: auto; }
+[data-theme="warm"] .ds-stage .ds-win[data-ch="丙"],
+[data-theme="dark"] .ds-stage .ds-win[data-ch="丙"] { top: 336px; left: 14px; right: auto; }
+[data-theme="warm"] .ds-stage .ds-win[data-ch="丁"],
+[data-theme="dark"] .ds-stage .ds-win[data-ch="丁"] { top: 336px; right: 14px; left: auto; }
+/* 「你」的窗口：贴在底部输入栏上方居中 */
+[data-theme="warm"] .ds-stage .ds-win[data-ch="你"],
+[data-theme="dark"] .ds-stage .ds-win[data-ch="你"] { top: 600px; left: 50%; margin-left: -213px; right: auto; }
+[data-theme="warm"] .ds-stage .ds-you,
+[data-theme="dark"] .ds-stage .ds-you { bottom: 8px; }
+
+/* 丁方身份色：原来用 --line 在米色上几乎看不见，改成 accent 与 text 的混色（可见且不抢） */
+[data-theme="warm"] .ds-stage .ds-win[data-ch="丁"],
+[data-theme="dark"] .ds-stage .ds-win[data-ch="丁"] {
+  --ds-id: color-mix(in srgb, var(--accent) 60%, var(--text));
+}
