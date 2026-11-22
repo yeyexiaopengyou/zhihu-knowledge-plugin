@@ -320,6 +320,7 @@
   // ===== 作者人格卡 + 可对话角色（按新规格：全文 + 同作者其他回答摘要）=====
   var authorSeq = 0;
   var currentAuthor = null;
+  var conversation = [];   // 只用于「收藏这段对话」，不进其它逻辑
 
   function listPosts() {
     try { return Array.isArray(state.posts) ? state.posts : []; } catch (e) { return []; }
@@ -435,6 +436,42 @@
       if (slot) slot.scrollIntoView({ behavior: "smooth", block: "center" });
     });
     actions.appendChild(toDebate);
+
+    var collect = text(el("button", "owner-btn is-ghost"), "收藏这段对话");
+    collect.type = "button";
+    collect.title = "只收藏有价值的：帖主原话 + 对话里能对上原文的回答";
+    collect.addEventListener("click", function () {
+      var api = window.DebateCollect;
+      if (!api || typeof api.saveEntries !== "function") {
+        collect.textContent = "卡带未就绪";
+        setTimeout(function () { collect.textContent = "收藏这段对话"; }, 1600);
+        return;
+      }
+      var entries = [];
+      (persona.knowledge.quotes || []).slice(0, 4).forEach(function (quote) {
+        entries.push({ text: quote.text, label: "原话 · " + (persona.identity.name || "答主"), url: persona.source.url || "" });
+      });
+      (conversation || []).forEach(function (turn) {
+        if (turn.role !== "author" || !turn.text || turn.grounded === false) return;
+        entries.push({ text: turn.text, label: "对话 · 按原文回答", url: "" });
+      });
+      if (!entries.length) {
+        collect.textContent = "还没有可收藏的内容";
+        setTimeout(function () { collect.textContent = "收藏这段对话"; }, 1600);
+        return;
+      }
+      api.saveEntries({
+        title: persona.source.title || persona.identity.name,
+        tape: "owner",
+        clash: (persona.stance.stable || []).slice(0, 2).join(" / ") || persona.identity.name,
+        note: "作者 " + (persona.identity.name || "") + " · 正文 " + persona.knowledge.textLength + " 字",
+        summary: entries.slice(0, 3).map(function (entry) { return entry.text; }),
+        entries: entries,
+      });
+      collect.textContent = "已收藏";
+      setTimeout(function () { collect.textContent = "收藏这段对话"; }, 1600);
+    });
+    actions.appendChild(collect);
     root.appendChild(actions);
 
     root.appendChild(text(el("h3", "owner-answer-title"), "和这个答主对话"));
@@ -462,6 +499,7 @@
       log.scrollTop = log.scrollHeight;
     }
 
+    conversation = [];
     function ask() {
       var question = String(input.value || "").trim();
       if (!question) return;
@@ -485,6 +523,7 @@
         var data = res.data || {};
         pushBubble("author", data.reply || "", data.grounded === false);
         history.push({ role: "author", text: data.reply || "" });
+        if (data.reply) conversation.push({ role: "author", text: data.reply, grounded: data.grounded !== false });
         if (window.ZhitanTapes) window.ZhitanTapes.author(history);
       });
     }

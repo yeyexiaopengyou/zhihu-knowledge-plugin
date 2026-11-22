@@ -562,3 +562,30 @@
 @media (max-width: 760px) {
   .ds-you { position: relative; left: auto; bottom: auto; width: 100%; margin: 10px 0 0; }
 }
+
+/* 收藏入口按钮（辩驳弹层底部） */
+.dc-save-btn {
+  appearance: none;
+  border-radius: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--accent, #98E63C);
+  background: transparent;
+  color: var(--accent, #98E63C);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+[data-theme="warm"] .dc-save-btn,
+[data-theme="dark"] .dc-save-btn { border-radius: 6px; }
+/* 勾选态：简约/深色下用强调色描边，街机下用酸绿 */
+.ds-msg.is-picked { outline: 1px solid var(--accent, #98E63C); outline-offset: 2px; }
+.ds-msg.is-picked::after {
+  content: "✓";
+  position: absolute;
+  right: 2px;
+  top: 0;
+  font-family: var(--ds-mono, ui-monospace), monospace;
+  font-size: 9px;
+  color: var(--accent, #98E63C);
+}
+.ds-msg { position: relative; cursor: pointer; }
