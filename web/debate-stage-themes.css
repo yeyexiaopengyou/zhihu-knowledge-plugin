@@ -1,0 +1,333 @@
+﻿/* ==========================================================================
+   辩驳舞台 · 非街机主题皮肤（warm 简约 / dark 深色）
+   目标：辩驳看起来就是主界面的一部分，而不是"贴上去的一个游戏面板"。
+   三条原则：
+     1) 只取主界面 token（--bg/--cream/--card/--line/--text/--muted/--accent…）；
+        本文件除渐变禁用外不写死任何品牌色。
+     2) 字体、字号、行高、圆角、阴影**对齐主界面**：正文用 --font-ui，
+        不再用像素字/等宽字排中文；外层圆角 --radius，内部 8px。
+     3) 保留辩驳的"信息骨架"（谁打谁、残缺点、印章），只换皮不换结构。
+   ========================================================================== */
+
+/* ---------- 舞台与窗口 ---------- */
+[data-theme="warm"] .ds-stage,
+[data-theme="dark"] .ds-stage {
+  --ds-bg: var(--bg);
+  --ds-panel: var(--card);
+  --ds-buff: var(--line);
+  --ds-line: var(--line);
+  --ds-metal: var(--muted);
+  --ds-text: var(--text);
+  --ds-muted: var(--muted);
+  --ds-a: var(--accent);
+  --ds-b: var(--text);
+  --ds-c: var(--muted);
+  /* 第四个身份色：主界面没有第四种强调色，用 accent 与 text 的中间值，保证可见又不引入新色相 */
+  --ds-d: color-mix(in srgb, var(--accent) 55%, var(--text));
+  --ds-ink: var(--text);
+
+  background: var(--bg);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  font-family: var(--font-ui);
+}
+
+[data-theme="warm"] .ds-stage .ds-win,
+[data-theme="dark"] .ds-stage .ds-win {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+[data-theme="dark"] .ds-stage .ds-win { box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35); }
+[data-theme="warm"] .ds-stage .ds-win::before,
+[data-theme="warm"] .ds-stage .ds-win::after,
+[data-theme="dark"] .ds-stage .ds-win::before,
+[data-theme="dark"] .ds-stage .ds-win::after { display: none; }
+
+/* 被点名：强调色 1px 描边 + 极浅光晕（不用像素白环） */
+[data-theme="warm"] .ds-stage .ds-win.is-hit,
+[data-theme="dark"] .ds-stage .ds-win.is-hit {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--bubble-glow);
+}
+
+/* ---------- 标题栏：像主界面的小标题，不再用像素字 ---------- */
+[data-theme="warm"] .ds-stage .ds-bar,
+[data-theme="dark"] .ds-stage .ds-bar {
+  height: 32px;
+  padding: 0 12px;
+  background: var(--cream);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-ui);
+}
+[data-theme="warm"] .ds-stage .ds-ch,
+[data-theme="dark"] .ds-stage .ds-ch {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+[data-theme="warm"] .ds-stage .ds-name,
+[data-theme="dark"] .ds-stage .ds-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+[data-theme="warm"] .ds-stage .ds-stance-mini,
+[data-theme="dark"] .ds-stage .ds-stance-mini { font-size: 11px; color: var(--muted); }
+[data-theme="warm"] .ds-stage .ds-sig,
+[data-theme="dark"] .ds-stage .ds-sig {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  color: var(--accent);
+}
+[data-theme="warm"] .ds-stage .ds-dot,
+[data-theme="dark"] .ds-stage .ds-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ds-id);
+  box-shadow: none;
+}
+
+/* ---------- 立场条：主界面的引注样式 ---------- */
+[data-theme="warm"] .ds-stage .ds-stance,
+[data-theme="dark"] .ds-stage .ds-stance {
+  padding: 8px 12px;
+  background: var(--card);
+  border-left: 3px solid var(--ds-id);
+}
+[data-theme="warm"] .ds-stage .ds-stance-body,
+[data-theme="dark"] .ds-stage .ds-stance-body { gap: 8px; font-size: 12.5px; line-height: 1.55; }
+[data-theme="warm"] .ds-stage .ds-stance-body b,
+[data-theme="dark"] .ds-stage .ds-stance-body b {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+}
+[data-theme="warm"] .ds-stage .ds-stance-body span,
+[data-theme="dark"] .ds-stage .ds-stance-body span { color: var(--text); }
+
+/* ---------- 消息区：像主界面的卡片内容 ---------- */
+[data-theme="warm"] .ds-stage .ds-msgs,
+[data-theme="dark"] .ds-stage .ds-msgs {
+  margin: 0 10px 10px;
+  padding: 10px 12px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+[data-theme="warm"] .ds-stage .ds-msg,
+[data-theme="dark"] .ds-stage .ds-msg { border-left: 2px solid var(--ds-id); padding-left: 9px; }
+[data-theme="warm"] .ds-stage .ds-idx,
+[data-theme="dark"] .ds-stage .ds-idx { font-family: var(--font-ui); font-size: 10px; color: var(--muted); }
+[data-theme="warm"] .ds-stage .ds-text,
+[data-theme="dark"] .ds-stage .ds-text { font-size: 13.5px; line-height: 1.62; color: var(--text); }
+
+/* 目标标签：浅底 chip，不再实色反白 */
+[data-theme="warm"] .ds-stage .ds-tag,
+[data-theme="dark"] .ds-stage .ds-tag {
+  padding: 1px 7px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-family: var(--font-ui);
+  font-size: 10px;
+  letter-spacing: 0;
+}
+[data-theme="warm"] .ds-stage .ds-tag[data-open="1"],
+[data-theme="dark"] .ds-stage .ds-tag[data-open="1"] { background: transparent; color: var(--muted); border-color: var(--line); }
+
+/* 谬误高亮：主界面里那种"下划线标注" */
+[data-theme="warm"] .ds-stage .ds-mark,
+[data-theme="dark"] .ds-stage .ds-mark {
+  background: transparent;
+  color: var(--text);
+  padding: 0;
+  border-bottom: 2px solid var(--accent);
+}
+
+/* 印章：小圆角描边，轻落一拍 */
+[data-theme="warm"] .ds-stage .ds-stamp,
+[data-theme="dark"] .ds-stage .ds-stamp {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  transform: rotate(-4deg);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  letter-spacing: 0;
+}
+[data-theme="warm"] .ds-stage .ds-stamp[data-kind="hard"],
+[data-theme="dark"] .ds-stage .ds-stamp[data-kind="hard"] {
+  color: var(--text);
+  border-color: var(--text);
+  background: transparent;
+}
+[data-theme="warm"] .ds-stage .ds-stamp.is-drop,
+[data-theme="dark"] .ds-stage .ds-stamp.is-drop { animation: ds-theme-stamp 160ms steps(3, end) both; }
+
+/* ---------- 芯片：缩成身份色小圆角块 ---------- */
+[data-theme="warm"] .ds-stage .ds-chip,
+[data-theme="dark"] .ds-stage .ds-chip {
+  width: 22px;
+  height: 16px;
+  background: transparent;
+  border: 1px solid var(--ds-id);
+  border-radius: 4px;
+}
+[data-theme="warm"] .ds-stage .ds-pin,
+[data-theme="dark"] .ds-stage .ds-pin { display: none; }
+[data-theme="warm"] .ds-stage .ds-core,
+[data-theme="dark"] .ds-stage .ds-core {
+  width: 12px;
+  height: 8px;
+  margin: -4px 0 0 -6px;
+  border-radius: 2px;
+  background: var(--ds-id);
+  box-shadow: none;
+}
+
+/* ---------- 波形：浅灰细线 ---------- */
+[data-theme="warm"] .ds-stage .ds-wave polyline,
+[data-theme="dark"] .ds-stage .ds-wave polyline { stroke: var(--muted); }
+[data-theme="warm"] .ds-stage .ds-wave line,
+[data-theme="dark"] .ds-stage .ds-wave line { stroke: var(--line); }
+
+/* ---------- 桌宠底座 ---------- */
+[data-theme="warm"] .ds-stage .ds-pet-base,
+[data-theme="dark"] .ds-stage .ds-pet-base {
+  background: var(--cream);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+[data-theme="warm"] .ds-stage .ds-pet-led,
+[data-theme="dark"] .ds-stage .ds-pet-led { background: var(--accent); }
+
+/* ---------- 你的回合 ---------- */
+[data-theme="warm"] .ds-stage .ds-you,
+[data-theme="dark"] .ds-stage .ds-you {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  padding: 10px 12px;
+}
+[data-theme="warm"] .ds-stage .ds-you-label,
+[data-theme="dark"] .ds-stage .ds-you-label {
+  font-family: var(--font-ui);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+}
+[data-theme="warm"] .ds-stage .ds-you-line,
+[data-theme="dark"] .ds-stage .ds-you-line {
+  font-size: 12px;
+  color: var(--muted);
+  border-left: 2px solid var(--line);
+}
+[data-theme="warm"] .ds-stage .ds-you-line b,
+[data-theme="dark"] .ds-stage .ds-you-line b { font-family: var(--font-ui); font-size: 10px; color: var(--text); }
+[data-theme="warm"] .ds-stage .ds-you-pick,
+[data-theme="dark"] .ds-stage .ds-you-pick,
+[data-theme="warm"] .ds-stage .ds-you-input,
+[data-theme="dark"] .ds-stage .ds-you-input {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  padding: 7px 9px;
+}
+[data-theme="warm"] .ds-stage .ds-you-input:focus,
+[data-theme="dark"] .ds-stage .ds-you-input:focus,
+[data-theme="warm"] .ds-stage .ds-you-pick:focus,
+[data-theme="dark"] .ds-stage .ds-you-pick:focus { outline: none; border-color: var(--accent); }
+
+/* 按钮：主界面主按钮样式 */
+[data-theme="warm"] .ds-stage .ds-btn,
+[data-theme="dark"] .ds-stage .ds-btn,
+[data-theme="warm"] .ds-stage .ds-you-send,
+[data-theme="dark"] .ds-stage .ds-you-send {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  color: var(--bubble-on-text, var(--bg));
+  box-shadow: none;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 14px;
+}
+[data-theme="warm"] .ds-stage .ds-btn:disabled,
+[data-theme="dark"] .ds-stage .ds-btn:disabled,
+[data-theme="warm"] .ds-stage .ds-you-send:disabled,
+[data-theme="dark"] .ds-stage .ds-you-send:disabled {
+  background: var(--line);
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+/* ---------- 弹层外壳 ---------- */
+[data-theme="warm"] .dm-mask { background: rgba(28, 55, 58, 0.22); }
+[data-theme="dark"] .dm-mask { background: rgba(0, 0, 0, 0.55); }
+[data-theme="warm"] .dm-panel,
+[data-theme="dark"] .dm-panel {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+[data-theme="warm"] .dm-close,
+[data-theme="dark"] .dm-close {
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  width: 26px;
+  height: 26px;
+}
+[data-theme="warm"] .dm-bar,
+[data-theme="dark"] .dm-bar { background: transparent; font-family: var(--font-ui); }
+[data-theme="warm"] .dm-counter,
+[data-theme="dark"] .dm-counter {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+[data-theme="warm"] .dm.is-stage .dm-bar,
+[data-theme="dark"] .dm.is-stage .dm-bar { background: var(--bg); }
+[data-theme="warm"] .dm.is-stage .dm-ctl,
+[data-theme="dark"] .dm.is-stage .dm-ctl {
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  padding: 8px;
+  gap: 8px;
+}
+[data-theme="warm"] .dm.is-stage .dm-ctl button,
+[data-theme="dark"] .dm.is-stage .dm-ctl button {
+  border-radius: 8px;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  box-shadow: none;
+}
+
+@keyframes ds-theme-stamp {
+  0% { transform: translateY(-6px) rotate(-4deg); }
+  100% { transform: translateY(0) rotate(-4deg); }
+}
+
+/* ---------- 裁判位：简约/深色下不再自绘，直接用主界面右下角的刘看山 ----------
+   主界面的吉祥物是 web/app.js 里 drawFox() 用 FOX_POSES 画的 #pet（右下角常驻），
+   辩驳弹层里那只自绘的"裁判机"和它不是同一套素材，浅色/深色下尤其显得突兀，
+   所以非街机主题直接隐藏舞台自绘的这只，让右下角那只真吉祥物承担"在场感"。
+   街机主题（data-theme="arcade"）先保留，等美术把像素版做好再替换。 */
+[data-theme="warm"] .ds-stage .ds-pet,
+[data-theme="dark"] .ds-stage .ds-pet { display: none; }

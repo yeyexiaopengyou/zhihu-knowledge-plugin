@@ -5,6 +5,33 @@
    ========================================================================== */
 
 .owner-root {
+  /* 默认跟随主界面主题（简约 / 深色），不再是永远一块紫 */
+  --ow-bg: var(--bg);
+  --ow-panel: var(--card);
+  --ow-buff: var(--line);
+  --ow-line: var(--line);
+  --ow-metal: var(--muted);
+  --ow-text: var(--text);
+  --ow-muted: var(--muted);
+  --ow-id: var(--accent);
+  --ow-acid: var(--accent);
+  --ow-ink: var(--text);
+  --ow-mono: ui-monospace, "Consolas", "Courier New", monospace;
+
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 12px;
+  background: var(--ow-bg);
+  border: 1px solid var(--ow-line);
+  border-radius: var(--radius, 0);
+  color: var(--ow-text);
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  box-sizing: border-box;
+}
+
+/* 街机主题：保留原来的像素硬件色盘与直角 */
+[data-theme="arcade"] .owner-root {
   --ow-bg: #09002C;
   --ow-panel: #15083B;
   --ow-buff: #262044;
@@ -15,17 +42,7 @@
   --ow-id: #9C31FF;
   --ow-acid: #98E63C;
   --ow-ink: #040014;
-  --ow-mono: ui-monospace, "Consolas", "Courier New", monospace;
-
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 10px 12px;
-  background: var(--ow-bg);
-  border: 1px solid var(--ow-line);
-  color: var(--ow-text);
-  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-  box-sizing: border-box;
+  border-radius: 0;
 }
 .owner-root *,
 .owner-root *::before,

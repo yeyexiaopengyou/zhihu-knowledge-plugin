@@ -3565,8 +3565,9 @@ html.is-debate-open .pet {
   z-index: 50;
 }
 
-.debate-root,
-.dm {
+/* 像素色盘只服务街机主题；warm / dark 下让辩驳继承主界面 token */
+[data-theme="arcade"] .debate-root,
+[data-theme="arcade"] .dm {
   --bg: #09002C;
   --panel: #15083B;
   --card: #15083B;
@@ -3597,7 +3598,7 @@ html.is-debate-open .pet {
   gap: 8px;
   width: 100%;
   min-width: 0;
-  background: #09002C;
+  background: var(--bg);
   padding: 12px 12px 14px;
   border: 1px solid var(--line);
 }
@@ -3938,6 +3939,8 @@ html.is-debate-open .pet {
   left: 0;
   background: rgba(9, 0, 44, 0.92);
 }
+[data-theme="warm"] .dm-mask { background: rgba(28, 55, 58, 0.28); }
+[data-theme="dark"] .dm-mask { background: rgba(0, 0, 0, 0.52); }
 
 .dm-panel {
   position: relative;
@@ -3949,8 +3952,8 @@ html.is-debate-open .pet {
   max-height: 90vh;
   min-width: 0;
   padding: 12px;
-  background: #09002C;
-  border: 1px solid #3A3366;
+  background: var(--bg);
+  border: 1px solid var(--line);
 }
 
 .dm-panel.is-shake {
@@ -3974,9 +3977,9 @@ html.is-debate-open .pet {
   padding: 0;
   width: 24px;
   height: 24px;
-  border: 1px solid #3A3366;
-  background: #15083B;
-  color: #EBE9F4;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
   font-size: 16px;
   line-height: 1;
   cursor: pointer;

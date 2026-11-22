@@ -5809,7 +5809,19 @@ function debateNowClock() {
   return `${hh}:${mm} · CH-02`;
 }
 
+function debateIsArcadeTheme() {
+  return document.documentElement.getAttribute("data-theme") === "arcade";
+}
+
+// 四个分身的身份色：街机主题用霓虹四色；简约/深色主题只用主界面已有的 4 个 token，
+// 否则整块辩驳会像"另一个产品"贴在页面上。
+const DEBATE_THEME_COLORS = ["var(--accent)", "var(--text)", "var(--muted)", "var(--line)"];
+
 function debatePersonaColor(persona, index) {
+  if (!debateIsArcadeTheme()) {
+    const idx = Number.isFinite(index) ? index : 0;
+    return DEBATE_THEME_COLORS[((idx % 4) + 4) % 4];
+  }
   const id = String((persona && persona.personaId) || "").toLowerCase();
   if (DEBATE_PERSONA_COLORS[id]) return DEBATE_PERSONA_COLORS[id];
   const name = String((persona && (persona.name || persona.stanceLabel)) || "");
@@ -5823,6 +5835,10 @@ function debatePersonaColor(persona, index) {
 
 function debateStampColor(fallacy) {
   const text = String(fallacy || "");
+  if (!debateIsArcadeTheme()) {
+    // 非街机：越界类用正文色（最重的那个），其余用强调色
+    return (text.includes("人身攻击") || text.includes("诉诸情感")) ? "var(--text)" : "var(--accent)";
+  }
   if (text.includes("人身攻击") || text.includes("诉诸情感")) return "#FF25F5";
   return "#9C31FF";
 }
