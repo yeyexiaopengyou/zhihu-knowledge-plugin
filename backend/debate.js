@@ -20,6 +20,13 @@ const CUT_QUALIFIER = /在.{1,20}?(情况下|前提|时候|下)/; // 限定词�
 const CUT_CONDITION = /如果(.{1,30}?)[，,](.+)/; // 条件截断：只留「，」之后
 
 // polishUtterance 软化词表（命中即删，连同其后一个「，」）；每个词必须是完整短语，长词在前避免误伤
+// 模板开场白：模型最爱照抄的几句，进了后处理一律削掉（只删字符，不改成别的话）
+const TEMPLATE_OPENERS = Object.freeze([
+  "照你这么说，", "照你这么说", "按你这么说，", "按你这么说",
+  "照你的逻辑，", "照你的逻辑", "按你的逻辑，", "按你的逻辑",
+  "你无非是想表达，", "你无非是想表达",
+]);
+
 const SOFTENERS = Object.freeze([
   "在某种程度上", "大家都不容易", "说句公道话", "你说的也有道理", "部分同意",
   "也有道理", "我觉得", "其实", "可能", "也许", "或许", "当然", "理解", "尊重", "我们都",
@@ -395,6 +402,14 @@ export function polishUtterance(text) {
   if (!source) return { text: "", removed: [], ok: false };
   let result = source;
   const removed = [];
+  // 先削掉模板开场白（照你这么说 / 按你的逻辑 …），避免八轮里全是同一句
+  for (const opener of TEMPLATE_OPENERS) {
+    if (result.startsWith(opener)) {
+      result = result.slice(opener.length).trim();
+      removed.push(opener);
+      break;
+    }
+  }
   for (const word of SOFTENERS) {
     const pattern = new RegExp(`${escapeRegExp(word)}[，,]?`, "g"); // 连同其后一个「，」一起删
     if (pattern.test(result)) {

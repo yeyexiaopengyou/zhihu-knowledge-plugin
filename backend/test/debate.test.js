@@ -9,7 +9,7 @@ import {
   detectFallacies, createDebateEngine, handleDebate, stanceClause, parseDebaterAnswer,
   buildOwnerAnswer,
 } from "../debate.js";
-import { FALLACY_NAMES } from "../fallacies.js";
+import { FALLACY_NAMES, TACTIC_MODULES, buildDebaterSystem } from "../fallacies.js";
 import { buildAuthorPersona, chatWithAuthor } from "../author.js";
 
 // 读取真实样本帖，确保测试用的是契约里的真实字段而非编造数据
@@ -537,6 +537,30 @@ test("用户参战：空发言要报错；用户发言不做判罚（不给自�
   await assert.rejects(() => engine.runUserTurn(debate, { text: "   ", replyTo: "p1", index: 1 }), /不能为空/);
   const turn = await engine.runUserTurn(debate, { text: "我不同意", replyTo: "p1", index: 1 });
   assert.deepEqual(turn.userRound.stamps, [], "用户不是被审判对象");
+});
+
+// ---------- 高频套话：从战术矩阵里拿掉 + 后处理兜底 ----------
+test("战术矩阵不再给固定开场白，并显式禁用它", () => {
+  const system = buildDebaterSystem(TACTIC_MODULES[0]);
+  const lines = system.split("\n");
+  const phraseLine = lines.find((line) => line.startsWith("【可用句式】")) || "";
+  assert.ok(!phraseLine.includes("照你这么说"), "「建议句式」里不能再出现这句模板");
+  assert.ok(!phraseLine.includes("按你的逻辑"), "「建议句式」里不能再出现这句模板");
+  // 禁令里必须提到它（禁止就是要点名），但整段只该出现这一次
+  assert.ok(lines.some((line) => line.startsWith("【本轮禁用】") && line.includes("禁止以")), "要有显式禁令");
+  assert.equal(system.split("照你这么说").length - 1, 1, "整段 prompt 只该在禁令里出现一次");
+});
+
+test("polishUtterance 会把「照你这么说」这类开场白削掉，且仍是原文子序列", () => {
+  const source = "照你这么说，饭碗都不用管了？";
+  const out = polishUtterance(source);
+  assert.equal(out.text, "饭碗都不用管了？");
+  assert.ok(out.removed.length >= 1);
+  assert.ok(isSubsequence(out.text, source), "削完仍必须是原文子序列");
+
+  // 句中出现的同词不能误删
+  const mid = "我不同意你说的照你这么说这种做法";
+  assert.ok(polishUtterance(mid).text.includes("照你这么说"), "句中出现的不能删");
 });
 
 // ---------- 测试辅助 ----------
