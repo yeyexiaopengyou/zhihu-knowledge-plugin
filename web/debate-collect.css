@@ -1,0 +1,248 @@
+/* ==========================================================================
+   收藏这场辩驳：自选面板（debate-collect.js）
+   三主题都只用主界面 token：--bg / --card / --cream / --line / --text /
+   --muted / --accent / --accent-soft / --radius / --shadow / --bubble-on…
+   街机主题另外补零圆角 + 硬投影 + 像素标签。
+   ========================================================================== */
+
+.dcp-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(28, 55, 58, 0.28);
+  font-family: var(--font-ui);
+  color: var(--text);
+}
+.dcp-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  max-height: min(84vh, 760px);
+  min-width: 0;
+  padding: 16px 18px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+/* ---------- 头 ---------- */
+.dcp-head { flex: none; }
+.dcp-title {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+}
+.dcp-count { margin: 0; font-size: 12px; color: var(--muted); }
+
+/* ---------- 工具栏 ---------- */
+.dcp-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.dcp-chip {
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--cream);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  cursor: pointer;
+}
+.dcp-chip:hover { border-color: var(--accent); color: var(--accent); }
+.dcp-tip { font-size: 12px; color: var(--muted); }
+
+/* ---------- 列表 ---------- */
+.dcp-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 2px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dcp-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.dcp-legend {
+  padding: 0 0 6px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  color: var(--text);
+}
+.dcp-legend b { font-weight: 700; }
+.dcp-legend small { color: var(--muted); font-size: 11px; }
+
+.dcp-row {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  grid-template-areas: "box tag" "box text";
+  gap: 2px 9px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.dcp-row:hover { background: var(--cream); border-color: var(--line); }
+.dcp-box {
+  grid-area: box;
+  align-self: start;
+  margin: 3px 0 0;
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.dcp-tag {
+  grid-area: tag;
+  font-size: 11px;
+  color: var(--accent);
+  letter-spacing: 0.01em;
+}
+.dcp-text {
+  grid-area: text;
+  font-size: 13px;
+  line-height: 1.62;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 底 ---------- */
+.dcp-foot {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.dcp-titlefield { display: grid; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.dcp-titlefield > span { font-size: 11px; color: var(--muted); }
+.dcp-input {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  min-width: 0;
+}
+.dcp-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.dcp-actions { display: flex; gap: 8px; flex: none; }
+.dcp-btn {
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dcp-btn.is-ghost { background: transparent; color: var(--muted); }
+.dcp-btn.is-primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--bubble-on-text);
+}
+.dcp-btn.is-primary:disabled { opacity: 0.45; cursor: default; }
+
+/* 窄屏：面板贴底，按钮不折行 */
+@media (max-width: 620px) {
+  .dcp-mask { padding: 0; align-items: flex-end; }
+  .dcp-panel { width: 100%; max-height: 92vh; border-radius: var(--radius) var(--radius) 0 0; }
+  .dcp-foot { flex-direction: column; align-items: stretch; }
+  .dcp-actions { justify-content: flex-end; }
+}
+
+/* ==========================================================================
+   街机：零圆角 + 像素描边 + 硬投影 + 像素字小标签
+   ========================================================================== */
+[data-theme="arcade"] .dcp-mask { background: rgba(9, 0, 44, 0.9); }
+[data-theme="arcade"] .dcp-panel {
+  border: 2px solid var(--cyan);
+  border-radius: 0;
+  box-shadow: 6px 6px 0 var(--magenta);
+  background: var(--panel);
+}
+[data-theme="arcade"] .dcp-title {
+  font-family: var(--font-pixel);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--cyan);
+}
+[data-theme="arcade"] .dcp-count,
+[data-theme="arcade"] .dcp-tip { color: var(--text); }
+[data-theme="arcade"] .dcp-tools { border-bottom: 1px solid var(--line); }
+[data-theme="arcade"] .dcp-chip {
+  height: 24px;
+  border-radius: 0;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--cyan);
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+[data-theme="arcade"] .dcp-chip:hover {
+  border-color: var(--cyan);
+  color: var(--ink);
+  background: var(--cyan);
+  box-shadow: 3px 3px 0 var(--magenta);
+}
+[data-theme="arcade"] .dcp-legend { font-family: var(--font-pixel); font-size: 9px; letter-spacing: 0.04em; color: var(--text); }
+[data-theme="arcade"] .dcp-legend b { color: var(--yellow); }
+[data-theme="arcade"] .dcp-row { border-radius: 0; }
+[data-theme="arcade"] .dcp-row:hover { background: rgba(0, 240, 255, 0.08); border-color: var(--line); }
+[data-theme="arcade"] .dcp-box { accent-color: var(--cyan); }
+[data-theme="arcade"] .dcp-tag { font-family: var(--font-pixel); font-size: 8.5px; color: var(--cyan); letter-spacing: 0.04em; }
+[data-theme="arcade"] .dcp-text { color: var(--text); }
+[data-theme="arcade"] .dcp-foot { border-top: 1px solid var(--line); }
+[data-theme="arcade"] .dcp-input {
+  border-radius: 0;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--white);
+  font-size: 12.5px;
+}
+[data-theme="arcade"] .dcp-input:focus { border-color: var(--cyan); box-shadow: 0 0 0 1px var(--cyan); }
+[data-theme="arcade"] .dcp-btn {
+  border-radius: 0;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+[data-theme="arcade"] .dcp-btn.is-ghost { color: var(--muted); }
+[data-theme="arcade"] .dcp-btn.is-primary {
+  border-color: transparent;
+  background: var(--cyan);
+  color: var(--ink);
+  box-shadow: 4px 4px 0 var(--magenta);
+}
+[data-theme="arcade"] .dcp-btn.is-primary:disabled { box-shadow: none; }

@@ -1,4 +1,4 @@
-﻿/* ==========================================================================
+/* ==========================================================================
    辩驳舞台 · 非街机主题皮肤（warm 简约 / dark 深色）
    目标：辩驳看起来就是主界面的一部分，而不是"贴上去的一个游戏面板"。
    三条原则：
@@ -172,26 +172,7 @@
 [data-theme="warm"] .ds-stage .ds-stamp.is-drop,
 [data-theme="dark"] .ds-stage .ds-stamp.is-drop { animation: ds-theme-stamp 160ms steps(3, end) both; }
 
-/* ---------- 芯片：缩成身份色小圆角块 ---------- */
-[data-theme="warm"] .ds-stage .ds-chip,
-[data-theme="dark"] .ds-stage .ds-chip {
-  width: 22px;
-  height: 16px;
-  background: transparent;
-  border: 1px solid var(--ds-id);
-  border-radius: 4px;
-}
-[data-theme="warm"] .ds-stage .ds-pin,
-[data-theme="dark"] .ds-stage .ds-pin { display: none; }
-[data-theme="warm"] .ds-stage .ds-core,
-[data-theme="dark"] .ds-stage .ds-core {
-  width: 12px;
-  height: 8px;
-  margin: -4px 0 0 -6px;
-  border-radius: 2px;
-  background: var(--ds-id);
-  box-shadow: none;
-}
+/* ---------- 芯片：非街机主题一律不显示（见文件末尾「芯片只在街机保留」） ---------- */
 
 /* ---------- 波形：浅灰细线 ---------- */
 [data-theme="warm"] .ds-stage .ds-wave polyline,
@@ -576,3 +557,236 @@
 .debate-stamp.is-history {
   border-color: var(--dmx-mark-line);
 }
+
+/* ==========================================================================
+   非街机：辩驳弹窗外壳（.dm-* / .debate-*）归到主界面
+   1) 芯片类元素只在街机保留：卡片上的 DIP 芯片、舞台窗口里的芯片块、
+      「N CHIPS」计数
+   2) 原写死的像素紫 #15083B / 荧光绿 #98E63C / 玫红 #FF25F5 / 近黑 #040014
+      换成纸色（warm）/ 深灰（dark）底 + 橙色系强调
+   ========================================================================== */
+
+/* ---------- ① 芯片：warm / dark 下不显示 ---------- */
+[data-theme="warm"] .debate-chip,
+[data-theme="dark"] .debate-chip,
+[data-theme="warm"] .ds-stage .ds-chip,
+[data-theme="dark"] .ds-stage .ds-chip,
+[data-theme="warm"] [data-role="debate-chips"],
+[data-theme="dark"] [data-role="debate-chips"] {
+  display: none;
+}
+
+/* ---------- ② 身份色：app.js 行内写的是荧光四色，按顺序换成本主题四色 ---------- */
+[data-theme="warm"] .dm-cards > .dm-card:nth-child(1),
+[data-theme="dark"] .dm-cards > .dm-card:nth-child(1) { --persona: var(--accent) !important; }
+[data-theme="warm"] .dm-cards > .dm-card:nth-child(2),
+[data-theme="dark"] .dm-cards > .dm-card:nth-child(2) { --persona: color-mix(in srgb, var(--accent) 55%, var(--text)) !important; }
+[data-theme="warm"] .dm-cards > .dm-card:nth-child(3),
+[data-theme="dark"] .dm-cards > .dm-card:nth-child(3) { --persona: var(--text) !important; }
+[data-theme="warm"] .dm-cards > .dm-card:nth-child(4),
+[data-theme="dark"] .dm-cards > .dm-card:nth-child(4) { --persona: color-mix(in srgb, var(--accent) 30%, var(--text)) !important; }
+[data-theme="warm"] .debate-round,
+[data-theme="dark"] .debate-round { --persona: var(--accent); }
+
+/* ---------- ③ 标题栏 / 卡片 / 轮次块 ---------- */
+[data-theme="warm"] .dm-bar,
+[data-theme="dark"] .dm-bar {
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-family: var(--font-ui);
+}
+[data-theme="warm"] .dm-card,
+[data-theme="dark"] .dm-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+[data-theme="warm"] .dm-card.is-atk,
+[data-theme="dark"] .dm-card.is-atk { border: 1px solid var(--persona, var(--accent)); box-shadow: 0 0 0 3px var(--bubble-glow); }
+[data-theme="warm"] .dm-card.is-hit,
+[data-theme="dark"] .dm-card.is-hit { outline: 1px solid var(--accent); outline-offset: 1px; }
+[data-theme="warm"] .dm-tag,
+[data-theme="dark"] .dm-tag {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+}
+[data-theme="warm"] .dm-tag.is-atk,
+[data-theme="dark"] .dm-tag.is-atk,
+[data-theme="warm"] .dm-card.is-atk .dm-tag.is-atk,
+[data-theme="dark"] .dm-card.is-atk .dm-tag.is-atk { color: var(--accent); }
+[data-theme="warm"] .dm-tag.is-hit,
+[data-theme="dark"] .dm-tag.is-hit { color: var(--text); }
+
+[data-theme="warm"] .debate-round,
+[data-theme="dark"] .debate-round {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+[data-theme="warm"] .debate-utterance,
+[data-theme="dark"] .debate-utterance { border-left: 2px solid var(--line); }
+
+/* ---------- ④ 文字：一律用主界面的正文色 / 次级色，强调色用橙 ---------- */
+[data-theme="warm"] .debate-persona-name,
+[data-theme="dark"] .debate-persona-name,
+[data-theme="warm"] .debate-label,
+[data-theme="dark"] .debate-label,
+[data-theme="warm"] .debate-utterance,
+[data-theme="dark"] .debate-utterance,
+[data-theme="warm"] .dm-offline strong,
+[data-theme="dark"] .dm-offline strong,
+[data-theme="warm"] .dm-error p,
+[data-theme="dark"] .dm-error p { color: var(--text); }
+
+[data-theme="warm"] .debate-persona-stance,
+[data-theme="dark"] .debate-persona-stance,
+[data-theme="warm"] .debate-persona-source,
+[data-theme="dark"] .debate-persona-source,
+[data-theme="warm"] .debate-source-text,
+[data-theme="dark"] .debate-source-text,
+[data-theme="warm"] .debate-round-head,
+[data-theme="dark"] .debate-round-head,
+[data-theme="warm"] .debate-round-vs,
+[data-theme="dark"] .debate-round-vs,
+[data-theme="warm"] .debate-tactic,
+[data-theme="dark"] .debate-tactic,
+[data-theme="warm"] .debate-fragments,
+[data-theme="dark"] .debate-fragments,
+[data-theme="warm"] .debate-signal-label,
+[data-theme="dark"] .debate-signal-label,
+[data-theme="warm"] .debate-stamp-empty,
+[data-theme="dark"] .debate-stamp-empty,
+[data-theme="warm"] .debate-stamp-by,
+[data-theme="dark"] .debate-stamp-by,
+[data-theme="warm"] .dm-stage-hint,
+[data-theme="dark"] .dm-stage-hint,
+[data-theme="warm"] .dm-muted,
+[data-theme="dark"] .dm-muted {
+  color: var(--muted);
+  font-family: var(--font-ui);
+}
+
+[data-theme="warm"] .debate-persona-hex,
+[data-theme="dark"] .debate-persona-hex,
+[data-theme="warm"] .debate-source,
+[data-theme="dark"] .debate-source,
+[data-theme="warm"] .debate-round-index,
+[data-theme="dark"] .debate-round-index,
+[data-theme="warm"] .dm-counter,
+[data-theme="dark"] .dm-counter {
+  color: var(--accent);
+  font-family: var(--font-ui);
+}
+[data-theme="warm"] .dm-counter,
+[data-theme="dark"] .dm-counter { font-size: 11px; letter-spacing: 0.02em; }
+
+[data-theme="warm"] .debate-degraded,
+[data-theme="dark"] .debate-degraded { border-color: var(--line); color: var(--muted); }
+
+/* 漂移的字：原来近黑 #262044，深色底上彻底看不见 */
+[data-theme="warm"] .dm-drift-word,
+[data-theme="dark"] .dm-drift-word { color: var(--line); font-family: var(--font-ui); }
+
+[data-theme="warm"] .dm-error,
+[data-theme="dark"] .dm-error {
+  background: var(--card);
+  border: 1px solid var(--dmx-mark-line);
+  border-radius: 8px;
+}
+
+/* 印章：币面/描边都走主题色，不再用荧光币面 + 黑字 */
+[data-theme="warm"] .debate-stamp,
+[data-theme="dark"] .debate-stamp {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  border-radius: 6px;
+  font-family: var(--font-ui);
+  letter-spacing: 0;
+}
+[data-theme="warm"] .debate-stamp.is-history,
+[data-theme="dark"] .debate-stamp.is-history {
+  background: transparent;
+  border: 1px solid var(--line);
+  outline: none;
+  color: var(--accent);
+}
+[data-theme="warm"] .debate-stamp.is-history::after,
+[data-theme="dark"] .debate-stamp.is-history::after { border-color: var(--line); }
+
+[data-theme="warm"] .dm-ctl,
+[data-theme="dark"] .dm-ctl {
+  border-top: 1px solid var(--line);
+  background: var(--card);
+}
+
+/* ---------- ⑤ 收藏卡带弹窗 #tape-dialog：原来是浏览器原生白底黑字 ---------- */
+[data-theme="warm"] #tape-dialog,
+[data-theme="dark"] #tape-dialog,
+[data-theme="arcade"] #tape-dialog {
+  padding: 18px 20px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.6;
+}
+[data-theme="warm"] #tape-dialog h2,
+[data-theme="dark"] #tape-dialog h2,
+[data-theme="arcade"] #tape-dialog h2 {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+[data-theme="arcade"] #tape-dialog h2 { font-family: var(--font-ui); letter-spacing: 0.04em; }
+[data-theme="warm"] #tape-options label,
+[data-theme="dark"] #tape-options label,
+[data-theme="arcade"] #tape-options label {
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+[data-theme="warm"] #tape-dialog input[type="checkbox"],
+[data-theme="dark"] #tape-dialog input[type="checkbox"],
+[data-theme="arcade"] #tape-dialog input[type="checkbox"] { accent-color: var(--accent); }
+
+[data-theme="warm"] #tape-preview,
+[data-theme="dark"] #tape-preview,
+[data-theme="arcade"] #tape-preview { border-top: 1px solid var(--line); }
+[data-theme="warm"] #tape-preview h3,
+[data-theme="dark"] #tape-preview h3,
+[data-theme="arcade"] #tape-preview h3 {
+  margin: 10px 0 6px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+[data-theme="warm"] #tape-preview-points,
+[data-theme="dark"] #tape-preview-points,
+[data-theme="arcade"] #tape-preview-points { margin: 0; padding-left: 18px; color: var(--text); }
+[data-theme="warm"] #tape-preview-points li,
+[data-theme="dark"] #tape-preview-points li,
+[data-theme="arcade"] #tape-preview-points li { color: var(--text); font-size: 12.5px; line-height: 1.65; }
+
+[data-theme="warm"] #tape-dialog-status,
+[data-theme="dark"] #tape-dialog-status,
+[data-theme="arcade"] #tape-dialog-status {
+  margin: 10px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+[data-theme="warm"] #tape-dialog-status:empty,
+[data-theme="dark"] #tape-dialog-status:empty,
+[data-theme="arcade"] #tape-dialog-status:empty { margin: 6px 0; }
+[data-theme="warm"] #tape-dialog .btn-primary,
+[data-theme="dark"] #tape-dialog .btn-primary,
+[data-theme="arcade"] #tape-dialog .btn-primary { margin-right: 8px; }
