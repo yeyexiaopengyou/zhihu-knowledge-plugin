@@ -576,35 +576,36 @@
   display: none;
 }
 
-/* ---------- ② 身份色：app.js 行内写的是荧光四色，按顺序换成本主题四色 ---------- */
-[data-theme="warm"] .dm-cards > .dm-card:nth-child(1),
-[data-theme="dark"] .dm-cards > .dm-card:nth-child(1) { --persona: var(--accent) !important; }
-[data-theme="warm"] .dm-cards > .dm-card:nth-child(2),
-[data-theme="dark"] .dm-cards > .dm-card:nth-child(2) { --persona: color-mix(in srgb, var(--accent) 55%, var(--text)) !important; }
-[data-theme="warm"] .dm-cards > .dm-card:nth-child(3),
-[data-theme="dark"] .dm-cards > .dm-card:nth-child(3) { --persona: var(--text) !important; }
-[data-theme="warm"] .dm-cards > .dm-card:nth-child(4),
-[data-theme="dark"] .dm-cards > .dm-card:nth-child(4) { --persona: color-mix(in srgb, var(--accent) 30%, var(--text)) !important; }
+/* ---------- ② 身份色：非街机由 app.js 的 DEBATE_THEME_COLORS 给 token（原本是行内荧光四色） ---------- */
 [data-theme="warm"] .debate-round,
 [data-theme="dark"] .debate-round { --persona: var(--accent); }
 
 /* ---------- ③ 标题栏 / 卡片 / 轮次块 ---------- */
 [data-theme="warm"] .dm-bar,
-[data-theme="dark"] .dm-bar {
+[data-theme="dark"] .dm-bar,
+[data-theme="warm"] .debate-statusbar,
+[data-theme="dark"] .debate-statusbar {
   border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-family: var(--font-ui);
 }
+/* 分身卡：弹窗里叫 .dm-card，工作台内联叫 .debate-persona，两张卡片是同一套 */
 [data-theme="warm"] .dm-card,
-[data-theme="dark"] .dm-card {
+[data-theme="dark"] .dm-card,
+[data-theme="warm"] .debate-persona,
+[data-theme="dark"] .debate-persona {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 10px;
 }
 [data-theme="warm"] .dm-card.is-atk,
-[data-theme="dark"] .dm-card.is-atk { border: 1px solid var(--persona, var(--accent)); box-shadow: 0 0 0 3px var(--bubble-glow); }
+[data-theme="dark"] .dm-card.is-atk,
+[data-theme="warm"] .debate-persona.is-atk,
+[data-theme="dark"] .debate-persona.is-atk { border: 1px solid var(--persona, var(--accent)); box-shadow: 0 0 0 3px var(--bubble-glow); }
 [data-theme="warm"] .dm-card.is-hit,
-[data-theme="dark"] .dm-card.is-hit { outline: 1px solid var(--accent); outline-offset: 1px; }
+[data-theme="dark"] .dm-card.is-hit,
+[data-theme="warm"] .debate-persona.is-hit,
+[data-theme="dark"] .debate-persona.is-hit { outline: 1px solid var(--accent); outline-offset: 1px; }
 [data-theme="warm"] .dm-tag,
 [data-theme="dark"] .dm-tag {
   border: 1px solid var(--line);
@@ -680,6 +681,9 @@
   color: var(--accent);
   font-family: var(--font-ui);
 }
+/* 身份色签名在非街机下是 "var(--accent)" 这种 token 名，对用户没意义：不显示 */
+[data-theme="warm"] .debate-persona-hex,
+[data-theme="dark"] .debate-persona-hex { display: none; }
 [data-theme="warm"] .dm-counter,
 [data-theme="dark"] .dm-counter { font-size: 11px; letter-spacing: 0.02em; }
 
