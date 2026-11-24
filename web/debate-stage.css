@@ -682,3 +682,104 @@
   50% { transform: translate(0, 8px) scaleY(0.86); }
   100% { transform: translate(0, 2px); }
 }
+
+
+/* ==========================================================================
+   动效（参考 pixelfx 的 acting：前摇 → 命中定格 → 目标反应 → 收招）
+   - 只在街机主题生成/生效（fxOn() 判断），warm / dark 不受影响
+   - 全部 steps() 顿挫，不引依赖，颜色只用 --ds-* 现成色盘
+   - 关掉：window.DebateFx.enabled = false（或系统开了「减少动态效果」）
+   ========================================================================== */
+/* 前摇：出招窗口描边闪一帧 */
+.ds-win.is-windup { animation: ds-windup 120ms steps(2, end) 1; }
+@keyframes ds-windup {
+  0% { outline: 2px solid var(--ds-text); outline-offset: -2px; }
+  50% { outline: 2px solid var(--ds-id); outline-offset: -2px; }
+  100% { outline: 2px solid transparent; outline-offset: -2px; }
+}
+/* 前摇：小人蹲一下（写在待机/出招之后，压过它们） */
+.ds-fighter.is-squat,
+.ds-stage .ds-fighter.is-squat { animation: ds-squat 120ms steps(2, end) 1; }
+@keyframes ds-squat {
+  0% { transform: translate(0, 2px) scaleY(1); }
+  55% { transform: translate(0, 4px) scaleY(0.82); }
+  100% { transform: translate(0, 2px) scaleY(1); }
+}
+/* 命中定格：全舞台动画暂停（碎屑、小人、桌宠一起定住） */
+.ds-stage.is-freeze .ds-fighter,
+.ds-stage.is-freeze .ds-pet-grid,
+.ds-stage.is-freeze .ds-msg,
+.ds-stage.is-freeze .ds-stamp,
+.ds-stage.is-freeze .ds-num,
+.ds-stage.is-freeze .ds-clash i,
+.ds-stage.is-freeze .ds-clash::before,
+.ds-stage.is-freeze .ds-punch { animation-play-state: paused !important; }
+/* 震屏 */
+.ds-stage.is-shake { animation: ds-stage-shake 120ms steps(3, end) 1; }
+@keyframes ds-stage-shake {
+  0% { transform: translate(0, 0); }
+  33% { transform: translate(var(--shake-x, 2px), 1px); }
+  66% { transform: translate(calc(var(--shake-x, 2px) * -1), -1px); }
+  100% { transform: translate(0, 0); }
+}
+/* 目标后推 */
+.ds-win.is-push { animation: ds-win-push 200ms steps(4, end) 1; }
+@keyframes ds-win-push {
+  0% { transform: translateX(0); }
+  35% { transform: translateX(var(--push-x, 3px)); }
+  100% { transform: translateX(0); }
+}
+/* 攻方窗口白闪一帧（判据落地时用） */
+.ds-win.is-flash { animation: ds-win-flash 180ms steps(2, end) 1; }
+@keyframes ds-win-flash {
+  0% { box-shadow: inset 0 0 0 999px var(--ds-text); }
+  100% { box-shadow: inset 0 0 0 0 var(--ds-text); }
+}
+/* 命中数字 / 判据名：1 帧放白 → 放大 → 上抛淡出 */
+.ds-num {
+  position: absolute;
+  z-index: 18;
+  pointer-events: none;
+  white-space: nowrap;
+  font-family: var(--ds-mono);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--ds-text);
+  text-shadow: 2px 2px 0 var(--ds-ink);
+  transform: translate(-50%, -50%);
+  animation: ds-num-pop 760ms steps(8, end) 1 forwards;
+}
+.ds-num[data-tone="crit"] { font-size: 15px; color: var(--ds-c); }
+@keyframes ds-num-pop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  14% { opacity: 1; transform: translate(-50%, -50%) scale(1.5); }
+  26% { transform: translate(-50%, -50%) scale(1); }
+  60% { opacity: 1; transform: translate(-50%, -160%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -220%) scale(0.9); }
+}
+/* CRT 开机 / 关机（进入、重建辩驳时用） */
+.ds-crt {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  background: var(--ds-bg);
+}
+.ds-crt.is-on { animation: ds-crt-on 420ms steps(6, end) 1 forwards; }
+@keyframes ds-crt-on {
+  0% { clip-path: inset(50% 0 50% 0); background: var(--ds-text); }
+  16% { clip-path: inset(48.5% 0 48.5% 0); background: var(--ds-text); }
+  40% { clip-path: inset(0 0 0 0); background: var(--ds-bg); opacity: 0.9; }
+  56% { opacity: 0.4; }
+  72% { opacity: 1; }
+  88% { opacity: 0.6; }
+  100% { clip-path: inset(0 0 0 0); background: var(--ds-bg); opacity: 0; }
+}
+.ds-crt.is-off { animation: ds-crt-off 340ms steps(5, end) 1 forwards; }
+@keyframes ds-crt-off {
+  0% { clip-path: inset(0 0 0 0); background: var(--ds-bg); opacity: 0.95; }
+  55% { clip-path: inset(49% 0 49% 0); background: var(--ds-text); opacity: 1; }
+  80% { clip-path: inset(49.6% 0 49.6% 0); background: var(--ds-text); opacity: 1; }
+  100% { clip-path: inset(50% 0 50% 0); background: var(--ds-text); opacity: 0; }
+}

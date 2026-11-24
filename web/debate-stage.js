@@ -20,6 +20,14 @@
     stampDelay: 1000,
     punchFly: 280,   // 小人飞身出招（steps 6 帧）
     counter: 220,    // 挨打后回敬的间隔
+    windup: 120,     // 前摇：先蹲一下、窗口闪一帧，再飞出去
+    hitStop: 80,     // 命中定格：整场 animation 暂停 80ms
+    shakeMs: 120,    // 震屏时长
+    shakeAmp: 2,     // 震屏幅度（px）
+    push: 3,         // 被打窗口往反方向推几 px
+    numberMs: 760,   // 命中数字停留
+    crtOn: 420,      // CRT 开机时长（CSS 里同值，改两边一起改）
+    crtOff: 340,     // CRT 关机时长
   };
 
   function el(tag, cls) {
@@ -127,6 +135,24 @@
 
   function isArcade() {
     return document.documentElement.getAttribute("data-theme") === "arcade";
+  }
+
+  function reducedMotion() {
+    try {
+      return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // 动效总开关：只在这个函数返回 true 时才加定格/震屏/数字/CRT。
+  // 手动关：window.DebateFx.enabled = false（美术截图、录屏时会用）
+  function fxOn() {
+    if (!isArcade()) return false;
+    if (reducedMotion()) return false;
+    var api = window.DebateFx;
+    if (api && api.enabled === false) return false;
+    return true;
   }
 
   function DebateStage(root) {
@@ -291,6 +317,8 @@
     });
     this.enteredAt = (wins.length - 1) * T.winIn + 120;
     this.enterAt = Date.now();
+    // 街机：先 CRT 开机（一条白线拉开），四框在它后面依次上屏
+    this.crtOn();
     return this;
   };
 
@@ -379,7 +407,8 @@
     void self;
   };
 
-  // 像素小人互相战斗：出招 → 飞行（steps 顿挫）→ 命中碎裂 → 挨打还手
+  // 像素小人互相战斗（pixelfx 的 acting 结构）：
+  // 前摇 → 飞身（steps 顿挫）→ 命中：定格 + 震屏 + 目标后推 + 伤害字 → 挨打还手
   DebateStage.prototype.fight = function (attacker, target) {
     if (!attacker || !target || !attacker.el || !target.el) return;
     var self = this;
@@ -396,35 +425,126 @@
     var x2 = b.left - stageBox.left + b.width / 2;
     var y2 = b.top - stageBox.top + Math.min(46, b.height * 0.22);
     var dir = x2 >= x1 ? "r" : "l";
+    var windup = fxOn() ? T.windup : 0;
 
-    var punch = el("div", "ds-punch");
-    punch.dataset.dir = dir;
-    punch.appendChild(fighterCanvas(attacker.color));
-    punch.style.transform = "translate(" + x1.toFixed(1) + "px," + y1.toFixed(1) + "px) translate(-50%,-50%)";
-    this.root.appendChild(punch);
-
-    // 第二帧再给终点，让 transition 一格一格跳过去
-    void punch.offsetWidth;
-    punch.style.transition = "transform " + T.punchFly + "ms steps(6, end)";
-    punch.style.transform = "translate(" + x2.toFixed(1) + "px," + y2.toFixed(1) + "px) translate(-50%,-50%)";
-
-    this.later(T.punchFly, function () {
-      if (punch.parentNode) punch.parentNode.removeChild(punch);
-      self.clash(x2, y2);
-      var guard = target.el.querySelector('[data-role="fighter"]');
-      if (guard) {
-        guard.classList.remove("is-guard");
-        void guard.offsetWidth;
-        guard.classList.add("is-guard");
+    // 前摇：出招窗口描边闪一帧，小人蹲一下——先让观众知道"要来了"
+    if (windup) {
+      attacker.el.classList.remove("is-windup");
+      void attacker.el.offsetWidth;
+      attacker.el.classList.add("is-windup");
+      if (from) {
+        from.classList.remove("is-squat");
+        void from.offsetWidth;
+        from.classList.add("is-squat");
       }
-      // 还手：挨打的一方立刻回敬一下（两轮一个来复）
-      self.later(T.counter, function () {
-        var back = target.el.querySelector('[data-role="fighter"]');
-        if (!back) return;
-        back.classList.remove("is-lunge");
-        void back.offsetWidth;
-        back.classList.add("is-lunge");
+      this.later(windup, function () {
+        attacker.el.classList.remove("is-windup");
+        if (from) from.classList.remove("is-squat");
       });
+    }
+
+    this.later(windup, function () {
+      var punch = el("div", "ds-punch");
+      punch.dataset.dir = dir;
+      punch.appendChild(fighterCanvas(attacker.color));
+      punch.style.transform = "translate(" + x1.toFixed(1) + "px," + y1.toFixed(1) + "px) translate(-50%,-50%)";
+      self.root.appendChild(punch);
+
+      // 第二帧再给终点，让 transition 一格一格跳过去
+      void punch.offsetWidth;
+      punch.style.transition = "transform " + T.punchFly + "ms steps(6, end)";
+      punch.style.transform = "translate(" + x2.toFixed(1) + "px," + y2.toFixed(1) + "px) translate(-50%,-50%)";
+
+      self.later(T.punchFly, function () {
+        if (punch.parentNode) punch.parentNode.removeChild(punch);
+        self.clash(x2, y2);
+        self.popNumber(x2, y2 - 12, "HIT", "hit");
+        self.freeze(T.hitStop);
+        self.shake(T.shakeAmp, T.shakeMs);
+        self.pushAway(target.el, dir);
+        var guard = target.el.querySelector('[data-role="fighter"]');
+        if (guard) {
+          guard.classList.remove("is-guard");
+          void guard.offsetWidth;
+          guard.classList.add("is-guard");
+        }
+        // 还手：挨打的一方立刻回敬一下（两轮一个来复）
+        self.later(T.counter, function () {
+          var back = target.el.querySelector('[data-role="fighter"]');
+          if (!back) return;
+          back.classList.remove("is-lunge");
+          void back.offsetWidth;
+          back.classList.add("is-lunge");
+        });
+      });
+    });
+  };
+
+  // 命中定格：整个舞台的动画暂停 ms 毫秒（碎屑、小人、桌宠一起定住）
+  DebateStage.prototype.freeze = function (ms) {
+    if (!fxOn() || !ms) return;
+    var root = this.root;
+    root.classList.remove("is-freeze");
+    void root.offsetWidth;
+    root.classList.add("is-freeze");
+    this.later(ms, function () { root.classList.remove("is-freeze"); });
+  };
+
+  // 震屏：整块舞台按 steps 抖一下
+  DebateStage.prototype.shake = function (amp, ms) {
+    if (!fxOn()) return;
+    var root = this.root;
+    root.style.setProperty("--shake-x", (amp || T.shakeAmp) + "px");
+    root.classList.remove("is-shake", "is-nudge");
+    void root.offsetWidth;
+    root.classList.add("is-shake");
+    this.later(ms || T.shakeMs, function () { root.classList.remove("is-shake"); });
+  };
+
+  // 目标后推：被打的窗口往反方向退几 px 再弹回
+  DebateStage.prototype.pushAway = function (targetEl, dir) {
+    if (!fxOn() || !targetEl) return;
+    targetEl.style.setProperty("--push-x", ((dir === "l" ? -1 : 1) * T.push) + "px");
+    targetEl.classList.remove("is-push");
+    void targetEl.offsetWidth;
+    targetEl.classList.add("is-push");
+    this.later(200, function () { targetEl.classList.remove("is-push"); });
+  };
+
+  // 命中/判据的像素数字（pixelfx ui/damage-number、ui/crit-number 的做法）
+  DebateStage.prototype.popNumber = function (x, y, label, tone) {
+    if (!fxOn()) return;
+    var node = el("div", "ds-num");
+    if (tone) node.dataset.tone = tone;
+    node.style.left = x.toFixed(1) + "px";
+    node.style.top = y.toFixed(1) + "px";
+    node.textContent = label;
+    this.root.appendChild(node);
+    this.later(T.numberMs, function () { if (node.parentNode) node.parentNode.removeChild(node); });
+  };
+
+  // CRT 开机：一条白线从中间拉开，再闪两下露出画面
+  DebateStage.prototype.crtOn = function () {
+    if (!fxOn()) return;
+    var crt = el("div", "ds-crt");
+    this.root.appendChild(crt);
+    void crt.offsetWidth;
+    crt.classList.add("is-on");
+    var self = this;
+    this.later(T.crtOn, function () { if (crt.parentNode) crt.parentNode.removeChild(crt); });
+    void self;
+  };
+
+  // CRT 关机：画面压成一条线、一个点，再交给回调去重建
+  DebateStage.prototype.crtOff = function (done) {
+    if (!fxOn()) { if (done) done(); return; }
+    var crt = el("div", "ds-crt");
+    this.root.appendChild(crt);
+    void crt.offsetWidth;
+    crt.classList.add("is-off");
+    this.later(T.crtOff, function () {
+      if (crt.parentNode) crt.parentNode.removeChild(crt);
+      if (done) done();
     });
   };
 
@@ -479,16 +599,27 @@
     slot.appendChild(seal);
     // 触发砸章（下一帧加类，保证动画重放）
     requestAnimationFrame(function () { seal.classList.add("is-drop"); });
-    // 桌宠抖 + 舞台横移
+    // 桌宠抖
     var pet = this.root.querySelector(".ds-pet");
     if (pet) {
       pet.classList.remove("is-shake");
       void pet.offsetWidth;
       pet.classList.add("is-shake");
     }
-    this.root.classList.remove("is-nudge");
-    void this.root.offsetWidth;
-    this.root.classList.add("is-nudge");
+    if (fxOn()) {
+      // 判据落地：窗口白闪一帧 + 震屏 + 判据名飞起来（crit 字样）
+      side.el.classList.remove("is-flash");
+      void side.el.offsetWidth;
+      side.el.classList.add("is-flash");
+      this.shake(T.shakeAmp, T.shakeMs);
+      var box = this.root.getBoundingClientRect();
+      var spot = slot.getBoundingClientRect();
+      this.popNumber(spot.left - box.left + spot.width / 2, spot.top - box.top, stamp.fallacy || "谬误", "crit");
+    } else {
+      this.root.classList.remove("is-nudge");
+      void this.root.offsetWidth;
+      this.root.classList.add("is-nudge");
+    }
   };
 
   // 「你的回合」：说一句、选回给谁；真正发请求由接入层（stage.onUserSend）负责
@@ -548,9 +679,16 @@
   };
 
   DebateStage.prototype.reset = function () {
+    var self = this;
     this.clearTimers();
-    if (this.debate) this.build(this.debate);
+    var rebuild = function () { if (self.debate) self.build(self.debate); };
+    // 街机：先 CRT 关机（压成一条线），再重建；其余主题直接重建
+    if (fxOn()) this.crtOff(rebuild);
+    else rebuild();
+    return this;
   };
+
+  if (!window.DebateFx) window.DebateFx = { enabled: true };
 
   window.DebateStage = {
     create: function (root, debate) {
@@ -560,5 +698,7 @@
     },
     // 时间轴常量：给对照页 / 调试留的把手（改它就能放慢看动画）
     timing: T,
+    // 动效开关也挂一份，方便从控制台试：DebateStage.fx.enabled = false
+    fx: { isOn: fxOn },
   };
 })();
