@@ -9,7 +9,21 @@
   "use strict";
 
   var CH = ["甲", "乙", "丙", "丁"];
-  var ID = ["#9C31FF", "#98E63C", "#FF25F5", "#5DCA62"];
+  // 兜底色盘（和 debate-stage.css 的 --ds-a..d 一致；实际优先读 CSS 变量，调色只改 CSS 一处）
+  var ID = ["#FF0055", "#CCFF00", "#00A896", "#4A5CFF"];
+  var ID_VARS = ["--ds-a", "--ds-b", "--ds-c", "--ds-d"];
+
+  function idColor(i, root) {
+    var idx = ((i % 4) + 4) % 4;
+    try {
+      var host = root || document.querySelector(".ds-stage");
+      if (host) {
+        var value = getComputedStyle(host).getPropertyValue(ID_VARS[idx]).trim();
+        if (value) return value;
+      }
+    } catch (e) { /* 读不到就用兜底 */ }
+    return ID[idx];
+  }
   var HARD = { 人身攻击: 1, 诉诸情感: 1 }; // 这两类用玫红，其余紫色
 
   var T = {
@@ -99,7 +113,7 @@
   function fighterCanvas(color, frame, cell) {
     var canvas = document.createElement("canvas");
     canvas.className = "ds-fighter";
-    canvas.dataset.color = color || "#9C31FF";
+    canvas.dataset.color = color || ID[0];
     canvas.dataset.frame = frame || "idle";
     var paint = window.PixelHero && window.PixelHero.paint;
     if (paint) {
@@ -124,7 +138,7 @@
     var paint = window.PixelHero && window.PixelHero.paint;
     if (!paint) return;
     canvas.dataset.frame = frame;
-    paint(canvas, canvas.dataset.color || "#9C31FF", frame, cell || 2);
+    paint(canvas, canvas.dataset.color || ID[0], frame, cell || 2);
   }
 
   function isArcade() {
@@ -203,7 +217,7 @@
     personas.forEach(function (persona, i) {
       var win = self.winEl(persona, i);
       wins.appendChild(win);
-      self.sideMap[persona.personaId] = { index: i, ch: CH[i], color: ID[i], el: win, count: 0 };
+      self.sideMap[persona.personaId] = { index: i, ch: CH[i], color: idColor(i, self.root), el: win, count: 0 };
     });
     this.wins = wins;
     return this;
@@ -238,7 +252,7 @@
       "..WW..WWWWWW..WW....",
       "......WW..WW........"
     ];
-    var palette = { W: "#EBE9F4", K: "#09002C", B: "#1772F6", S: "#2F6BFF" };
+    var palette = { W: "#B8B5C0", K: "#0B0A0E", B: "#1226AA", S: "#4A5CFF" };
     grid.forEach(function (row, y) {
       for (var x = 0; x < row.length; x += 1) {
         var ink = palette[row[x]];
@@ -287,7 +301,7 @@
     var slot = el("div", "ds-stamp-slot");
 
     if (isArcade()) {
-      var fighter = fighterCanvas(ID[i]);
+      var fighter = fighterCanvas(idColor(i, this.root));
       fighter.dataset.role = "fighter";
       bar.appendChild(fighter);
     }
@@ -295,6 +309,7 @@
     win.appendChild(stance);
     win.appendChild(msgs);
     win.appendChild(slot);
+    win.color = idColor(i, this.root);
     win.style.position = "absolute";
     return win;
   };
