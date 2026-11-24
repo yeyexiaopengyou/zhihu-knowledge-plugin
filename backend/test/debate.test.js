@@ -90,7 +90,7 @@ test("detectFallacies 的 evidenceText 都能在 utterance 里找到", () => {
     for (const stamp of stamps) {
       assert.ok(utterance.text.includes(stamp.evidenceText), `证据应是子串：${stamp.evidenceText}`);
       assert.ok([
-        "人身攻击", "稻草人", "虚假两难", "滑坡", "以偏概全", "诉诸情感", "红鲱鱼", "德州神枪手",
+        "人身攻击", "稻草人", "虚假两难", "滑坡", "以偏概全", "诉诸情感", "红鲱鱼", "聚类错觉",
       ].includes(stamp.fallacy), "谬误名必须在 8 个之内");
     }
   }

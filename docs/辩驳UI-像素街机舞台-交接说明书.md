@@ -107,7 +107,7 @@ file:///D:/OneDrive/zhihu-knowledge-plugin/web/index.html?view=results&q=要不�
 | 章内高亮 | `round.stamps[0].evidenceText`（必是发言子串，前端做切片高亮） |
 | 波形段数 | `round.received.completeness` → 8/6/4/2 段（越低缺口越多） |
 
-**8 个谬误名一字不改**：人身攻击 / 稻草人 / 虚假两难 / 滑坡 / 以偏概全 / 诉诸情感 / 红鲱鱼 / 德州神枪手。
+**8 个谬误名一字不改**：人身攻击 / 稻草人 / 虚假两难 / 滑坡 / 以偏概全 / 诉诸情感 / 红鲱鱼 / 聚类错觉。
 配色：`人身攻击`、`诉诸情感` 用玫红 `#FF25F5`；其余 6 种用紫 `#9C31FF`。
 
 ---

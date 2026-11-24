@@ -16,7 +16,7 @@ var MOCK = { personas: [
  rounds: [
   { index:1, attacker:"p1", target:"p2", received:{completeness:0.21,fragments:["一半人"]}, utterance:{tactic:"复述再打", text:"考研就只管学历，饭碗都不用管"}, stamps:[{fallacy:"稻草人",evidenceText:"饭碗都不用管"}] },
   { index:2, attacker:"p2", target:"p1", received:{completeness:0.26,fragments:["特点是"]}, utterance:{tactic:"孤例放大器", text:"凡是考研的人都在逃避就业，无一例外"}, stamps:[{fallacy:"以偏概全",evidenceText:"无一例外"}] },
-  { index:3, attacker:"p3", target:"p2", received:{completeness:0.28,fragments:["很多人纠结"]}, utterance:{tactic:"只挑半句", text:"你自己都说很多人纠结，可见这建议听听就好"}, stamps:[{fallacy:"德州神枪手",evidenceText:"可见这建议听听就好"}] },
+  { index:3, attacker:"p3", target:"p2", received:{completeness:0.28,fragments:["很多人纠结"]}, utterance:{tactic:"只挑半句", text:"你自己都说很多人纠结，可见这建议听听就好"}, stamps:[{fallacy:"聚类错觉",evidenceText:"可见这建议听听就好"}] },
   { index:4, attacker:"p4", target:"p3", received:{completeness:0.19,fragments:["别当真"]}, utterance:{tactic:"光谱抹除器", text:"要么全力考研，要么直接就业，没有中间路线"}, stamps:[{fallacy:"虚假两难",evidenceText:"没有中间路线"}] }] };
 var stage = window.DebateStage.create(document.getElementById("host"), MOCK);
 stage.enter();
