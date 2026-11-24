@@ -35,6 +35,8 @@ export function readConfig(env = process.env) {
     transport,
     cliPath,
     accessSecret: env.ZHIHU_ACCESS_SECRET?.trim() || "",
+    // 知乎大模型（辩驳 / 帖主用的那个 AI）单独一把 key，没配就退回数据 key
+    zhidaKey: env.ZHIDA_API_KEY?.trim() || env.ZHIHU_ACCESS_SECRET?.trim() || "",
     host: env.HOST?.trim() || "127.0.0.1",
     port: integer(env, "PORT", 3000, 1, 65535),
     timeoutMs: integer(env, "ZHIHU_TIMEOUT_MS", 5000, 100, 60000),

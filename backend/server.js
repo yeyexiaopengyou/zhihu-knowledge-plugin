@@ -190,7 +190,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   loadBackendEnv();
   const config = readConfig();
   config.accessSecret ||= readFinalKey();
-  configureZhihuLlm(config.accessSecret);
+  configureZhihuLlm(config.zhidaKey || config.accessSecret);
   const server = createApiServer({ config });
   server.on("error", (error) => {
     console.error(`Posts API failed to start (${error.code || "startup_error"})`);

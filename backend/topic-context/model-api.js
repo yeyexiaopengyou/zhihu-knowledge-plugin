@@ -9,7 +9,8 @@ import { quotaOnFailure } from './quota.js';
 export function readFinalKey(directory = fileURLToPath(new URL('../', import.meta.url))) {
   const candidates = ['知乎_key.txt', '知乎_key'].map(name => path.join(directory, name)).filter(existsSync);
   if (candidates.length > 1) throw new Error('同时存在两个知乎_key文件，请只保留一个作为密钥来源');
-  if (!candidates.length) return '';
+  // 没有 key 文件时允许走环境变量（ZHIDA_API_KEY / ZHIHU_ACCESS_SECRET），方便只用 .env 部署
+  if (!candidates.length) return (process.env.ZHIDA_API_KEY || process.env.ZHIHU_ACCESS_SECRET || '').trim();
   const raw = readFileSync(candidates[0], 'utf8').replace(/^\uFEFF/u, '').trim();
   if (!/^[A-Za-z0-9_.-]{8,8192}$/u.test(raw)) throw new Error('知乎_key文件应只包含密钥，不包含多行说明');
   return raw;
