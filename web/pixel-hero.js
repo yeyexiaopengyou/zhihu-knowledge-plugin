@@ -5,7 +5,7 @@
    运行时用身份色重新上色 —— 所以四个分身长得一样、颜色不同，跟街机色盘一致。
 
    帧：idle 站着 / charge 举剑蓄力（前摇）/ strike 挥砍（飞身出招）
-   画法：PixelHero.paint(canvas, "#FF0055", "strike", 3)
+   画法：PixelHero.paint(canvas, "#9C31FF", "strike", 3)
    ========================================================================== */
 (function () {
   "use strict";
@@ -89,8 +89,8 @@
 
   // 4 档色阶：0 勾边（近黑）/ 1 暗面 / 2 本色 / 3 高光
   function rampFor(color) {
-    var ink = "#0B0A0E";
-    var paper = "#B8B5C0";
+    var ink = "#040014";
+    var paper = "#EBE9F4";
     return [ink, mix(color, ink, 0.55), color, mix(color, paper, 0.62)];
   }
 

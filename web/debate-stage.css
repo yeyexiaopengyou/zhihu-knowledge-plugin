@@ -1,27 +1,24 @@
 /* ==========================================================================
    像素街机辩驳舞台（Debate Stage）
    四框错落 + 按句刷屏 + 指向线 + 白环 + 砸章 + 桌宠
-   唯一色盘：var(--ds-bg) var(--ds-panel) var(--ds-buff) var(--ds-line) var(--ds-metal) var(--ds-text) var(--ds-muted)
-               甲var(--ds-a) 乙var(--ds-b) 丙var(--ds-c) 丁var(--ds-d) 阴影var(--ds-ink)
+   唯一色盘：#09002C #15083B #262044 #3A3366 #5A557A #EBE9F4 #A6A2BC
+               甲#9C31FF 乙#98E63C 丙#FF25F5 丁#5DCA62 阴影#040014
    硬禁令：零圆角 / 零模糊 / 零渐变 / 零半透明分层 / 像素字不排正文
    ========================================================================== */
 
 .ds-stage {
-  /* 基底与阴影：深夜 / 哥特古宅 */
-  --ds-bg: #13101A;      /* 夜空底：纯黑 #0B0A0E 与紫灰 #2D2638 之间 */
-  --ds-panel: #2D2638;   /* 暗夜紫灰：窗口 / 卡片底 */
-  --ds-buff: #463C54;    /* 烟熏紫：内层、按压态、次级块 */
-  --ds-line: #463C54;    /* 边线 */
-  --ds-metal: #8E8A99;   /* 冷调岩石灰：金属、过渡明暗面 */
-  --ds-text: #B8B5C0;    /* 褪色银：正文 */
-  --ds-muted: #8E8A99;
-  --ds-ink: #0B0A0E;     /* 纯黑描边 */
-  /* 高饱和主视觉：四个分身的身份色 */
-  --ds-a: #FF0055;       /* 荧光品红 */
-  --ds-b: #CCFF00;       /* 酸性荧光黄绿 */
-  --ds-c: #00A896;       /* 赛博青绿 */
-  --ds-d: #4A5CFF;       /* 电子蓝（克莱因蓝 #0018A8 在深底上看不见，提亮一档） */
-  --ds-blue: #1226AA;    /* 克莱因蓝：留给填充 / 装饰 */
+  --ds-bg: #09002C;
+  --ds-panel: #15083B;
+  --ds-buff: #262044;
+  --ds-line: #3A3366;
+  --ds-metal: #5A557A;
+  --ds-text: #EBE9F4;
+  --ds-muted: #A6A2BC;
+  --ds-a: #9C31FF;
+  --ds-b: #98E63C;
+  --ds-c: #FF25F5;
+  --ds-d: #5DCA62;
+  --ds-ink: #040014;
   --ds-ui: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --ds-mono: ui-monospace, "Consolas", "Courier New", monospace;
   --ds-steps-in: 300ms;
@@ -91,7 +88,7 @@
 .ds-win[data-ch="乙"] { --ds-id: var(--ds-b); }
 .ds-win[data-ch="丙"] { --ds-id: var(--ds-c); }
 .ds-win[data-ch="丁"] { --ds-id: var(--ds-d); }
-.ds-win[data-ch="你"] { --ds-id: var(--ds-text); }
+.ds-win[data-ch="你"] { --ds-id: #EBE9F4; }
 
 /* 位置（舞台坐标，900×860） */
 .ds-win[data-ch="甲"] { top: 3%; left: 2%; width: 332px; --ds-z: 3; }
@@ -481,14 +478,14 @@
   position: sticky;
   top: 0;
   z-index: 40;
-  background: var(--ds-bg);
+  background: #09002C;
 }
 .dm.is-stage .dm-ctl {
   position: sticky;
   bottom: 0;
   z-index: 40;
-  background: var(--ds-bg);
-  border-top: 1px solid var(--ds-line);
+  background: #09002C;
+  border-top: 1px solid #3A3366;
 }
 .ds-host { display: block; }
 .ds-host:empty::after {
@@ -496,7 +493,7 @@
   display: block;
   padding: 40px 0;
   text-align: center;
-  color: var(--ds-metal);
+  color: #5B6B8A;
   font-family: ui-monospace, Consolas, monospace;
   font-size: 10px;
   letter-spacing: 0.1em;
@@ -517,52 +514,52 @@
   flex-direction: column;
   gap: 5px;
   padding: 7px 8px;
-  background: var(--ds-panel);
-  border: 1px solid var(--ds-line);
-  box-shadow: 4px 4px 0 var(--ds-ink);
+  background: #15083B;
+  border: 1px solid #3A3366;
+  box-shadow: 4px 4px 0 #040014;
 }
 .ds-you-label {
   font-family: var(--ds-mono, ui-monospace), monospace;
   font-size: 9px;
   letter-spacing: 0.06em;
-  color: var(--ds-b);
+  color: #98E63C;
 }
 .ds-you-log { display: flex; flex-direction: column; gap: 3px; }
 .ds-you-line {
   margin: 0;
   font-size: 11px;
   line-height: 1.5;
-  color: var(--ds-muted);
-  border-left: 2px solid var(--ds-text);
+  color: #A6A2BC;
+  border-left: 2px solid #EBE9F4;
   padding-left: 6px;
 }
-.ds-you-line b { color: var(--ds-text); font-family: var(--ds-mono, ui-monospace), monospace; font-size: 9px; }
+.ds-you-line b { color: #EBE9F4; font-family: var(--ds-mono, ui-monospace), monospace; font-size: 9px; }
 .ds-you-row { display: flex; gap: 6px; align-items: center; }
 .ds-you-pick,
 .ds-you-input {
   appearance: none;
-  border: 1px solid var(--ds-line);
+  border: 1px solid #3A3366;
   border-radius: 0;
-  background: var(--ds-bg);
-  color: var(--ds-text);
+  background: #09002C;
+  color: #EBE9F4;
   font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: 12px;
   padding: 5px 7px;
 }
 .ds-you-pick { flex: none; width: 92px; }
 .ds-you-input { flex: 1; min-width: 0; }
-.ds-you-input:focus, .ds-you-pick:focus { outline: none; border-color: var(--ds-a); }
+.ds-you-input:focus, .ds-you-pick:focus { outline: none; border-color: #9C31FF; }
 .ds-you-send {
   flex: none;
   padding: 5px 12px;
-  border: 1px solid var(--ds-a);
-  background: var(--ds-a);
-  color: var(--ds-ink);
-  box-shadow: 4px 4px 0 var(--ds-ink);
+  border: 1px solid #9C31FF;
+  background: #9C31FF;
+  color: #040014;
+  box-shadow: 4px 4px 0 #040014;
   font-size: 12px;
   cursor: pointer;
 }
-.ds-you-send:disabled { background: var(--ds-buff); color: var(--ds-metal); border-color: var(--ds-line); box-shadow: none; }
+.ds-you-send:disabled { background: #262044; color: #5A557A; border-color: #3A3366; box-shadow: none; }
 @media (max-width: 760px) {
   .ds-you { position: relative; left: auto; bottom: auto; width: 100%; margin: 10px 0 0; }
 }
@@ -572,9 +569,9 @@
   appearance: none;
   border-radius: 0;
   padding: 6px 12px;
-  border: 1px solid var(--accent, var(--ds-b));
+  border: 1px solid var(--accent, #98E63C);
   background: transparent;
-  color: var(--accent, var(--ds-b));
+  color: var(--accent, #98E63C);
   font-family: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -582,7 +579,7 @@
 [data-theme="warm"] .dc-save-btn,
 [data-theme="dark"] .dc-save-btn { border-radius: 6px; }
 /* 勾选态：简约/深色下用强调色描边，街机下用酸绿 */
-.ds-msg.is-picked { outline: 1px solid var(--accent, var(--ds-b)); outline-offset: 2px; }
+.ds-msg.is-picked { outline: 1px solid var(--accent, #98E63C); outline-offset: 2px; }
 .ds-msg.is-picked::after {
   content: "✓";
   position: absolute;
@@ -590,7 +587,7 @@
   top: 0;
   font-family: var(--ds-mono, ui-monospace), monospace;
   font-size: 9px;
-  color: var(--accent, var(--ds-b));
+  color: var(--accent, #98E63C);
 }
 .ds-msg { position: relative; cursor: pointer; }
 
