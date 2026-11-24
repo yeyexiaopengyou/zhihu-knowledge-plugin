@@ -94,43 +94,37 @@
     return chip;
   }
 
-  // 像素小人（街机模式专属）：12×18 的字符画，靠身份色区分是谁
-  var FIGHTER = [
-    "....####....",
-    "...######...",
-    "...######...",
-    "....####....",
-    "...######...",
-    "..########..",
-    ".##########.",
-    ".##########.",
-    "..########..",
-    "..########..",
-    "...######...",
-    "...#....#...",
-    "...#....#...",
-    "..##....##..",
-    ".###....###.",
-    "..#......#.."
-  ];
-
-  function fighterCanvas(color, extra) {
+  // 像素小人（街机模式专属）：16×16 的小人本体在 pixel-hero.js 里
+  // （像素坊 pixfang.online 图库，CC0；压成 4 档明暗后按身份色重新上色）
+  function fighterCanvas(color, frame, cell) {
     var canvas = document.createElement("canvas");
-    canvas.className = "ds-fighter" + (extra ? " " + extra : "");
-    var cell = 3;
-    canvas.width = 12 * cell;
-    canvas.height = FIGHTER.length * cell;
-    var ctx = canvas.getContext("2d");
-    if (!ctx) return canvas;
-    ctx.imageSmoothingEnabled = false;
-    for (var y = 0; y < FIGHTER.length; y += 1) {
-      for (var x = 0; x < 12; x += 1) {
-        if (FIGHTER[y][x] !== "#") continue;
-        ctx.fillStyle = color;
-        ctx.fillRect(x * cell, y * cell, cell, cell);
+    canvas.className = "ds-fighter";
+    canvas.dataset.color = color || "#9C31FF";
+    canvas.dataset.frame = frame || "idle";
+    var paint = window.PixelHero && window.PixelHero.paint;
+    if (paint) {
+      paint(canvas, canvas.dataset.color, canvas.dataset.frame, cell || 2);
+    } else {
+      // 兜底：pixel-hero.js 没加载时给一个方块，别让舞台空掉
+      var px = 12;
+      canvas.width = px;
+      canvas.height = px;
+      var ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = canvas.dataset.color;
+        ctx.fillRect(0, 0, px, px);
       }
     }
     return canvas;
+  }
+
+  // 换帧（前摇举剑 → 挥砍 → 回到站着），颜色沿用 canvas 上记着的身份色
+  function setFighterFrame(canvas, frame, cell) {
+    if (!canvas) return;
+    var paint = window.PixelHero && window.PixelHero.paint;
+    if (!paint) return;
+    canvas.dataset.frame = frame;
+    paint(canvas, canvas.dataset.color || "#9C31FF", frame, cell || 2);
   }
 
   function isArcade() {
@@ -427,26 +421,30 @@
     var dir = x2 >= x1 ? "r" : "l";
     var windup = fxOn() ? T.windup : 0;
 
-    // 前摇：出招窗口描边闪一帧，小人蹲一下——先让观众知道"要来了"
+    // 前摇：出招窗口描边闪一帧 + 小人换成「举剑蓄力」帧
     if (windup) {
       attacker.el.classList.remove("is-windup");
       void attacker.el.offsetWidth;
       attacker.el.classList.add("is-windup");
       if (from) {
+        setFighterFrame(from, "charge", 2);
         from.classList.remove("is-squat");
         void from.offsetWidth;
         from.classList.add("is-squat");
       }
       this.later(windup, function () {
         attacker.el.classList.remove("is-windup");
-        if (from) from.classList.remove("is-squat");
+        if (from) {
+          from.classList.remove("is-squat");
+          setFighterFrame(from, "idle", 2);
+        }
       });
     }
 
     this.later(windup, function () {
       var punch = el("div", "ds-punch");
       punch.dataset.dir = dir;
-      punch.appendChild(fighterCanvas(attacker.color));
+      punch.appendChild(fighterCanvas(attacker.color, "strike", 3));
       punch.style.transform = "translate(" + x1.toFixed(1) + "px," + y1.toFixed(1) + "px) translate(-50%,-50%)";
       self.root.appendChild(punch);
 

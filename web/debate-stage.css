@@ -597,8 +597,8 @@
    ========================================================================== */
 .ds-fighter {
   flex: none;
-  width: 36px;
-  height: 48px;
+  width: 32px;
+  height: 32px;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   transform: translateY(2px);
@@ -631,8 +631,8 @@
   will-change: transform;
 }
 .ds-punch .ds-fighter {
-  width: 30px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
   animation: none;
 }
 .ds-punch[data-dir="l"] .ds-fighter {
