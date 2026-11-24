@@ -195,6 +195,8 @@
     this.root.appendChild(wins);
     this.root.appendChild(this.petEl());
     this.root.appendChild(svg);
+    // 蒸汽波叠加层：透视网格 / 扫描线 / VHS 带（只在街机主题展开）
+    this.mountFxLayer();
     this.youBar = this.buildYouBar();
     this.root.appendChild(this.youBar);
     this.svg = svg;
@@ -214,34 +216,41 @@
     var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("class", "ds-pet-grid");
     svg.setAttribute("viewBox", "0 0 20 20");
-    // 20×20 逐格像素：刘看山（白毛 + 知乎蓝围巾），站在 LED 底座上当裁判
-    // W 白毛 / K 深色（眼、鼻）/ B 围巾主色（知乎蓝）/ S 围巾第二排高光
+    // 20×20 逐格像素：刘看山（按官方三视图正/侧/背面对照，去掉描边、白身黑鼻黑手脚）
+    // W 白毛 / N 近黑（鼻、眼、手、脚）
+    // 三视图：正面摊手站姿、侧面大鼻前伸、背面圆尾——这里取正面
     var grid = [
-      "..WW..........WW....",
-      "..WWW........WWW....",
-      ".WWWWW......WWWWW...",
-      ".WWWWWWWWWWWWWWWW...",
-      ".WWKWWWWWWWWWWWKWW..",
-      ".WWKWWWWWWWWWWWKWW..",
-      ".WWWWWWWWWWWWWWWW...",
-      "..WWWWWWWWWWWWWW....",
-      "...WWWWWWWWWWWW.....",
-      "....WWWWWWWWWW......",
-      ".....WWWKKWWW.......",
-      ".....WWWWWWWW.......",
-      "....BBBBBBBBBBBB....",
-      "...SSSSSSSSSSSSSS...",
-      "......WWWWWW........",
-      ".....WWWWWWWW.......",
-      "....WWWWWWWWWW......",
-      "...WW.WWWWWW.WW.....",
-      "..WW..WWWWWW..WW....",
-      "......WW..WW........"
+      ".....WW..TM..WW.....",
+      ".....WW.TMM..WW.....",
+      "....WWWW....WWWW....",
+      "...WWWWWWWWWWWWWW...",
+      "..WWWWWWWWWWWWWWWW..",
+      "..WWWWWWWWWWWWWWWW..",
+      "..WWWWWWWWWWWWWWWW..",
+      "..WWWWWWWWWWWWWWWW..",
+      "..WWWNNWWWWWWNNWWW..",
+      "..WWWWWNNNNNNWWWWW..",
+      "..WWWWWNNNNNNWWWWW..",
+      "..WWWWWNNNNNNWWWWW..",
+      "..WWWWWWNNNNWWWWWW..",
+      ".NWSSSSSSSSSSSSSSSN.",
+      ".NWSSSSSSSSSSSSSSSN.",
+      ".NWSSSSSSSSSSSSSSSN.",
+      "...WSSSSSSSSSSSSW...",
+      "....SSSSSSSSSSSS....",
+      ".....NN......NN.....",
+      "....NNNN....NNNN....",
     ];
-    var palette = { W: "#EBE9F4", K: "#09002C", B: "#1772F6", S: "#2F6BFF" };
+    var palette = { W: "#D8D4E6", S: "#8E8A99", N: "#14101C", T: "#00A896", M: "#FF0055" };
+    function isFilled(x, y) {
+      if (y < 0 || y >= grid.length) return false;
+      var row = grid[y] || "";
+      return !!palette[row.charAt(x)];
+    }
+    // 1) 先铺本体
     grid.forEach(function (row, y) {
       for (var x = 0; x < row.length; x += 1) {
-        var ink = palette[row[x]];
+        var ink = palette[row.charAt(x)];
         if (!ink) continue;
         var rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
         rect.setAttribute("x", x);
@@ -252,6 +261,67 @@
         svg.appendChild(rect);
       }
     });
+    // 2) 外扩 1 格：纯黑硬轮廓（2px 观感）
+    var outline = {};
+    for (var oy = 0; oy < grid.length; oy += 1) {
+      for (var ox = 0; ox < 20; ox += 1) {
+        if (isFilled(ox, oy)) continue;
+        if (isFilled(ox - 1, oy) || isFilled(ox + 1, oy) || isFilled(ox, oy - 1) || isFilled(ox, oy + 1)) {
+          outline[ox + ":" + oy] = true;
+        }
+      }
+    }
+    // 3) 轮廓外面再一圈极细霓虹：左上青、右下洋红
+    var rimOn = !(window.DebateFx && window.DebateFx.rim === false);
+    for (var ry = 0; ry < grid.length; ry += 1) {
+      for (var rx = 0; rx < 20; rx += 1) {
+        var key = rx + ":" + ry;
+        if (isFilled(rx, ry) || outline[key]) continue;
+        if (!rimOn) continue;
+        var nearOutline = outline[(rx - 1) + ":" + ry] || outline[(rx + 1) + ":" + ry] || outline[rx + ":" + (ry - 1)] || outline[rx + ":" + (ry + 1)];
+        if (!nearOutline) continue;
+        var rim = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        rim.setAttribute("x", rx);
+        rim.setAttribute("y", ry);
+        rim.setAttribute("width", 1);
+        rim.setAttribute("height", 1);
+        rim.setAttribute("fill", outline[(rx - 1) + ":" + ry] ? "#FF25F5" : "#00F0FF");
+        rim.setAttribute("opacity", 0.9);
+        svg.appendChild(rim);
+      }
+    }
+    Object.keys(outline).forEach(function (key) {
+      var parts = key.split(":");
+      var rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      rect.setAttribute("x", parts[0]);
+      rect.setAttribute("y", parts[1]);
+      rect.setAttribute("width", 1);
+      rect.setAttribute("height", 1);
+      rect.setAttribute("fill", "#0B0A0E");
+      svg.appendChild(rect);
+    });
+    // 4) 脚下：网点抖动的椭圆投影（SVG pattern 棋盘格）
+    var defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+    var pattern = document.createElementNS("http://www.w3.org/2000/svg", "pattern");
+    pattern.setAttribute("id", "ds-pet-dither");
+    pattern.setAttribute("width", 1);
+    pattern.setAttribute("height", 1);
+    pattern.setAttribute("patternUnits", "userSpaceOnUse");
+    var dot = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    dot.setAttribute("width", 1);
+    dot.setAttribute("height", 1);
+    dot.setAttribute("fill", "#0B0A0E");
+    pattern.appendChild(dot);
+    defs.appendChild(pattern);
+    svg.appendChild(defs);
+    var shadow = document.createElementNS("http://www.w3.org/2000/svg", "ellipse");
+    shadow.setAttribute("cx", 10);
+    shadow.setAttribute("cy", 19.2);
+    shadow.setAttribute("rx", 6.4);
+    shadow.setAttribute("ry", 0.9);
+    shadow.setAttribute("fill", "url(#ds-pet-dither)");
+    shadow.setAttribute("opacity", 0.85);
+    svg.appendChild(shadow);
     var base = el("div", "ds-pet-base");
     base.appendChild(el("i", "ds-pet-led"));
     pet.appendChild(svg);
@@ -292,6 +362,28 @@
       bar.appendChild(fighter);
     }
     win.appendChild(bar);
+    // 挂耳染：左侧内衬一条极窄身份色
+    win.appendChild(el("i", "ds-dye"));
+    // 复古说明书装饰：频谱 / 电量格 / CAUTION / 条形码
+    var deco = el("div", "ds-deco");
+    var viz = el("div", "ds-viz");
+    [0.4, 0.75, 1, 0.6, 0.85, 0.5, 0.9].forEach(function (h, k) {
+      var item = el("i");
+      item.style.height = Math.round(12 * h) + "px";
+      item.style.animationDelay = (k * 0.12).toFixed(2) + "s";
+      viz.appendChild(item);
+    });
+    var battery = el("div", "ds-battery");
+    [1, 1, 1, 0].forEach(function (on) {
+      var cell = el("i");
+      if (on) cell.className = "on";
+      battery.appendChild(cell);
+    });
+    var caution = el("div", "ds-caution");
+    caution.appendChild(el("i"));
+    caution.appendChild(text(el("span"), "CAUTION"));
+    deco.append(viz, battery, caution, el("div", "ds-barcode"));
+    win.appendChild(deco);
     win.appendChild(stance);
     win.appendChild(msgs);
     win.appendChild(slot);
@@ -301,6 +393,146 @@
 
   /* ---------- 时间轴 ---------- */
   // 只让四框依次上屏（真实使用：进来先看到四个窗口，再一句一句吵）
+  // 街机主题的静态装饰层：一条网格、一层扫描线、一条会走的 VHS 亮带
+  DebateStage.prototype.mountFxLayer = function () {
+    var old = this.root.querySelector(".ds-fx");
+    if (old) old.parentNode.removeChild(old);
+    if (!isArcade()) {
+      this.root.classList.remove("is-fx-grid", "is-fx-scan", "is-fx-vhs");
+      return;
+    }
+    var layer = el("div", "ds-fx");
+    layer.appendChild(el("div", "ds-blinds"));
+    layer.appendChild(el("div", "ds-fx-grade"));
+    layer.appendChild(this.roomEl());
+    layer.appendChild(el("div", "ds-fx-grid"));
+    layer.appendChild(el("div", "ds-fx-scan"));
+    layer.appendChild(el("div", "ds-fx-vhs"));
+    this.root.appendChild(layer);
+    this.root.classList.add("is-fx-grid", "is-fx-scan", "is-fx-vhs", "is-fx-sun");
+    var api = window.DebateFx;
+    if (api) {
+      this.root.classList.toggle("is-fx-grid", api.grid !== false);
+      this.root.classList.toggle("is-fx-scan", api.scan !== false);
+      this.root.classList.toggle("is-fx-vhs", api.vhs !== false);
+    }
+  };
+
+  // 深夜杂物室：360×344 的像素画布（放大到 900×860，≈2.5px 一格，比上一版细一半）
+  // 棋盘格地砖 + 网点抖动 + 旧电视 / 电风扇 / 箱子 / 电线 + 接地投影
+  DebateStage.prototype.roomEl = function () {
+    var wrap = el("div", "ds-room");
+    var canvas = document.createElement("canvas");
+    canvas.className = "ds-room-canvas";
+    var W = 360;
+    var H = 344;
+    canvas.width = W;
+    canvas.height = H;
+    var ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.imageSmoothingEnabled = false;
+      var WALL = "#2A2336";
+      var FLOOR_A = "#3A3148";
+      var FLOOR_B = "#463C54";
+      var INK = "#0B0A0E";
+      var SMOKE = "#5A557A";
+      var MAGENTA = "#FF0055";
+      var HORIZON = 184;
+      function groundShadow(cx, cy, rx, ry) {
+        for (var gx = -rx; gx <= rx; gx += 1) {
+          for (var gy = -ry; gy <= ry; gy += 1) {
+            var nx = gx / rx;
+            var ny = gy / ry;
+            if (nx * nx + ny * ny > 1) continue;
+            if ((((cx + gx) + (cy + gy)) % 2) !== 0) continue;
+            ctx.fillStyle = "rgba(11,10,14,0.55)";
+            ctx.fillRect(cx + gx, cy + gy, 1, 1);
+          }
+        }
+      }
+      ctx.fillStyle = WALL;
+      ctx.fillRect(0, 0, W, H);
+      // 墙面网点（越靠下越密）
+      for (var wy = 0; wy < HORIZON; wy += 1) {
+        for (var wx = 0; wx < W; wx += 1) {
+          var dens = 0.04 + (wy / HORIZON) * 0.2;
+          if (((wx + wy) % 3 === 0) && ((wx * 7 + wy * 13) % 100) / 100 < dens) {
+            ctx.fillStyle = SMOKE;
+            ctx.fillRect(wx, wy, 1, 1);
+          }
+        }
+      }
+      // 地板：棋盘格 + 透视（行高递增）
+      var y = HORIZON;
+      var row = 0;
+      while (y < H) {
+        var rowH = 1 + Math.floor(row * 0.75);
+        var cellW = 12 + row * 2.4;
+        for (var fx = 0; fx < W; fx += 1) {
+          var cell = Math.floor(fx / cellW) + row;
+          ctx.fillStyle = cell % 2 === 0 ? FLOOR_A : FLOOR_B;
+          ctx.fillRect(fx, y, 1, rowH);
+        }
+        y += rowH;
+        row += 1;
+      }
+      ctx.fillStyle = INK;
+      ctx.fillRect(0, HORIZON - 2, W, 3);
+      ctx.fillStyle = MAGENTA;
+      ctx.fillRect(0, HORIZON + 3, W, 1);
+      // 旧电视：外框 + 屏幕 + 旋钮 + 天线 + 接地投影
+      groundShadow(96, 186, 52, 8);
+      ctx.fillStyle = INK;
+      ctx.fillRect(44, 112, 92, 70);
+      ctx.fillStyle = "#4A4158";
+      ctx.fillRect(50, 118, 80, 58);
+      ctx.fillStyle = "#6E6A7D";
+      ctx.fillRect(56, 124, 52, 38);
+      ctx.fillStyle = INK;
+      ctx.fillRect(114, 124, 12, 12);
+      ctx.fillRect(114, 144, 12, 10);
+      ctx.fillStyle = SMOKE;
+      ctx.fillRect(88, 102, 2, 10);
+      ctx.fillRect(88, 102, 22, 2);
+      ctx.fillRect(120, 94, 2, 18);
+      // 电风扇：网罩 + 三叶 + 支杆 + 底座
+      groundShadow(292, 186, 26, 6);
+      ctx.fillStyle = SMOKE;
+      ctx.fillRect(288, 148, 8, 38);
+      ctx.fillRect(272, 182, 40, 5);
+      ctx.fillRect(292, 122, 2, 30);
+      ctx.fillRect(268, 122, 26, 2);
+      ctx.fillRect(292, 124, 2, 28);
+      ctx.fillRect(272, 132, 22, 2);
+      ctx.fillStyle = INK;
+      ctx.fillRect(282, 130, 4, 4);
+      // 纸箱堆（右下）
+      groundShadow(276, 258, 34, 7);
+      ctx.fillStyle = "#3A3148";
+      ctx.fillRect(240, 216, 68, 40);
+      ctx.fillStyle = INK;
+      ctx.fillRect(240, 216, 68, 3);
+      ctx.fillRect(240, 252, 68, 3);
+      ctx.fillRect(272, 216, 3, 40);
+      // 地面电线
+      ctx.fillStyle = "#241E30";
+      for (var cx2 = 16; cx2 < 190; cx2 += 2) {
+        var cy2 = 264 + Math.floor(6 * Math.sin(cx2 / 8));
+        ctx.fillRect(cx2, cy2, 3, 2);
+      }
+      // 地毯暗影（左下，网点）
+      for (var sx = 0; sx < 120; sx += 1) {
+        for (var sy = 0; sy < 30; sy += 1) {
+          if (((sx + sy) % 2) !== 0) continue;
+          ctx.fillStyle = "rgba(11,10,14,0.32)";
+          ctx.fillRect(20 + sx, 300 + sy, 1, 1);
+        }
+      }
+    }
+    wrap.appendChild(canvas);
+    return wrap;
+  };
+
   DebateStage.prototype.enter = function () {
     if (this.entered) return this;
     this.entered = true;
@@ -381,6 +613,15 @@
       open.dataset.open = "1";
       msg.appendChild(open);
     }
+
+    // 正在发言：这个窗口才点亮高饱和撞色
+    var self2 = this;
+    Array.prototype.forEach.call(this.wins.children, function (w) { w.classList.remove("is-active"); });
+    speaker.el.classList.add("is-active");
+    this.later(Math.max(600, T.betweenMsgs - 200), function () {
+      if (speaker.el) speaker.el.classList.remove("is-active");
+    });
+    void self2;
 
     var box = speaker.el.querySelector(".ds-msgs");
     box.appendChild(msg);

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="arcade">
+<head>
+  <meta charset="utf-8" />
+  <title>蒸汽波方向 · 效果预览</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./debate-stage.css" />
+  <link rel="stylesheet" href="./debate-stage-themes.css" />
+  <style>
+    body {
+      margin: 0;
+      padding: 18px 20px 48px;
+      background: #09002C;
+      color: #EBE9F4;
+      font-family: "Noto Sans SC", "PingFang SC", sans-serif;
+    }
+    h1 { margin: 0 0 4px; font-size: 17px; letter-spacing: 0.04em; }
+    h1 small { font-weight: 400; color: #A6A2BC; font-size: 12px; margin-left: 8px; }
+    h2 { margin: 22px 0 10px; font-size: 12px; letter-spacing: 0.08em; color: #A6A2BC; font-weight: 600; }
+    .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 14px; }
+    .bar button {
+      padding: 6px 12px;
+      border: 1px solid #3A3366;
+      background: #15083B;
+      color: #EBE9F4;
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .bar button[aria-pressed="true"] { background: #9C31FF; border-color: #9C31FF; color: #040014; font-weight: 700; }
+    .bar span { font-size: 11px; color: #A6A2BC; }
+    .grid { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; }
+    .cell { display: grid; gap: 4px; justify-items: center; }
+    .cell span { font-size: 10px; color: #A6A2BC; }
+    .cell canvas { image-rendering: pixelated; background: #15083B; padding: 4px; }
+    .pet-big { display: flex; gap: 18px; align-items: flex-end; }
+    .pet-big .frame { padding: 10px; background: #15083B; outline: 1px solid #3A3366; }
+    .pet-big .frame svg { width: 160px; height: 160px; image-rendering: pixelated; }
+    .pet-big .frame.big svg { width: 320px; height: 320px; }
+    .stage-wrap {
+      width: 900px;
+      height: 860px;
+      outline: 1px dashed #3A3366;
+      outline-offset: 6px;
+      transform-origin: top left;
+      transform: scale(0.62);
+      margin-bottom: -320px;
+    }
+    /* STAGE_ONLY: ?stage=1 只看舞台 1:1 */
+    body.stage-only h2:not(:nth-of-type(4)),
+    body.stage-only .grid,
+    body.stage-only .pet-big,
+    body.stage-only .legend { display: none; }
+    body.stage-only .stage-wrap { transform: none; margin-bottom: 0; }
+
+    .legend { font-size: 12px; line-height: 1.9; color: #A6A2BC; max-width: 920px; }
+    .legend b { color: #EBE9F4; }
+    .legend code { color: #98E63C; font-family: ui-monospace, Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <h1>蒸汽波方向 · 效果预览 <small>Win98 重型窗口 / 高饱和标题条 / 抖动网点 / 硬投影 / CRT / RPG 指令栏</small></h1>
+
+  <div class="bar" id="toggles"></div>
+
+  <h2>① 四个分身 × 三帧（8 倍：暗部偏紫、亮部偏粉白、高光走抖动网点）</h2>
+  <div class="grid" id="sprites"></div>
+
+  <h2>② 真实尺寸（36px 栏内 / 54px 飞身）</h2>
+  <div class="grid" id="real"></div>
+
+  <h2>③ 裁判刘看山（左 160px / 右 320px）</h2>
+  <div class="pet-big" id="pets"></div>
+
+  <h2>④ 舞台实景（Win98 边框 + 实心标题条 + CRT + RPG 指令栏）</h2>
+  <div class="stage-wrap" id="stage-wrap"><div id="stage"></div></div>
+
+  <p class="legend">
+    <b>开关</b>：<code>is-fx-grid</code> 地板网格 · <code>is-fx-scan</code> 扫描线 · <code>is-fx-vhs</code> VHS 亮带 ·
+    <code>is-fx-sun</code> 巨型落日 · 小人毛边在 <code>PixelHero.paint()</code> 里（<code>{ rim: false }</code> 可关）。
+    网格 / 扫描线 / VHS 都压暗了一档，靠<code>暗紫底</code>托住，不再走"亮彩线条"。
+  </p>
+
+  <script>
+    window.addEventListener("error", function (e) {
+      document.title = "ERR " + e.message + " @" + (e.filename || "").split("/").pop() + ":" + e.lineno;
+      var pre = document.createElement("pre");
+      pre.style.cssText = "position:fixed;left:0;top:0;z-index:9999;background:#ffe600;color:#000;font:13px monospace;padding:10px;margin:0;white-space:pre-wrap;max-width:96vw";
+      pre.textContent = "ERR " + e.message + "\n" + (e.filename || "") + ":" + e.lineno;
+      document.body.appendChild(pre);
+    });
+  </script>
+  <script src="./pixel-hero.js"></script>
+  <script src="./debate-stage.js"></script>
+  <script>
+    var MOCK = {
+      personas: [
+        { personaId: "p1", name: "甲方", stanceLabel: "扩展知识边界优先", belief: "研究不能落地就没有意义" },
+        { personaId: "p2", name: "乙方", stanceLabel: "网上建议听听就好", belief: "一边倒的建议要看自己是哪种人" },
+        { personaId: "p3", name: "丙方", stanceLabel: "根源在就业环境", belief: "个人努力能改变的很有限" },
+        { personaId: "p4", name: "丁方", stanceLabel: "一定要考重点大学", belief: "晚几年起点会高很多" }
+      ],
+      rounds: [
+        { index: 1, attacker: "p1", target: "p2", received: { completeness: 0.2, fragments: ["一半人"] },
+          utterance: { tactic: "复述再打", text: "你把范围缩小到一半人，结论就只剩学位。" },
+          stamps: [{ fallacy: "稻草人", evidenceText: "只剩学位" }] },
+        { index: 2, attacker: "p2", target: "p1", received: { completeness: 0.3, fragments: ["特点是"] },
+          utterance: { tactic: "孤例放大器", text: "所有人都把考研当成避风港。" },
+          stamps: [{ fallacy: "以偏概全", evidenceText: "所有人" }] },
+        { index: 3, attacker: "p3", target: "p2", received: { completeness: 0.28, fragments: ["很多人纠结"] },
+          utterance: { tactic: "只挑半句", text: "你自己说很多人纠结，说明这建议没有落点。" },
+          stamps: [{ fallacy: "聚类错觉", evidenceText: "没有落点" }] },
+        { index: 4, attacker: "p4", target: "p3", received: { completeness: 0.19, fragments: ["别当真"] },
+          utterance: { tactic: "光谱抹除器", text: "只有全力考研和直接就业两条路。" },
+          stamps: [{ fallacy: "虚假两难", evidenceText: "两条路" }] }
+      ]
+    };
+
+    if (new URLSearchParams(location.search).get("stage") === "1") document.body.classList.add("stage-only");
+
+    var stage = window.DebateStage.create(document.getElementById("stage"), MOCK);
+    stage.enter();
+    stage.play();
+    window.stage = stage;
+
+    var LAYERS = [
+      ["is-fx-grid", "地板网格"],
+      ["is-fx-scan", "扫描线"],
+      ["is-fx-vhs", "VHS 亮带"],
+      ["is-rim", "小人毛边"]
+    ];
+    var toggles = document.getElementById("toggles");
+    LAYERS.forEach(function (pair) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = pair[1];
+      btn.setAttribute("aria-pressed", "true");
+      btn.addEventListener("click", function () {
+        var on = btn.getAttribute("aria-pressed") === "true";
+        btn.setAttribute("aria-pressed", on ? "false" : "true");
+        if (pair[0] === "is-rim") {
+          window.RIM_OFF = on;
+          drawSprites();
+          drawReal();
+          rebuild();
+          return;
+        }
+        stage.root.classList.toggle(pair[0], !on);
+      });
+      toggles.appendChild(btn);
+    });
+    var hint = document.createElement("span");
+    hint.textContent = "（点按钮单独开关一层）";
+    toggles.appendChild(hint);
+
+    function drawSprites() {
+      var host = document.getElementById("sprites");
+      host.innerHTML = "";
+      ["#9C31FF", "#98E63C", "#FF25F5", "#5DCA62"].forEach(function (color) {
+        ["idle", "charge", "strike"].forEach(function (frame) {
+          var cell = document.createElement("div");
+          cell.className = "cell";
+          var canvas = document.createElement("canvas");
+          window.PixelHero.paint(canvas, color, frame, 8, { rim: !window.RIM_OFF });
+          cell.appendChild(canvas);
+          var label = document.createElement("span");
+          label.textContent = color + " · " + frame;
+          cell.appendChild(label);
+          host.appendChild(cell);
+        });
+      });
+    }
+
+    function drawReal() {
+      var host = document.getElementById("real");
+      host.innerHTML = "";
+      ["#9C31FF", "#98E63C", "#FF25F5", "#5DCA62"].forEach(function (color) {
+        [2, 3].forEach(function (cellSize) {
+          var box = document.createElement("div");
+          box.className = "cell";
+          var canvas = document.createElement("canvas");
+          window.PixelHero.paint(canvas, color, "idle", cellSize, { rim: !window.RIM_OFF });
+          canvas.style.cssText = "background:transparent;padding:0";
+          box.appendChild(canvas);
+          var label = document.createElement("span");
+          label.textContent = color + " · " + (cellSize === 2 ? "36px" : "54px");
+          box.appendChild(label);
+          host.appendChild(box);
+        });
+      });
+    }
+
+    function drawPets() {
+      var host = document.getElementById("pets");
+      host.innerHTML = "";
+      var pet = stage.root.querySelector(".ds-pet");
+      if (!pet) return;
+      ["", "big"].forEach(function (cls) {
+        var frame = document.createElement("div");
+        frame.className = "frame " + cls;
+        var svg = pet.querySelector(".ds-pet-grid").cloneNode(true);
+        frame.appendChild(svg);
+        host.appendChild(frame);
+      });
+    }
+
+    function rebuild() {
+      stage.build(MOCK);
+      stage.enter();
+      drawPets();
+    }
+
+    drawSprites();
+    drawReal();
+    drawPets();
+  </script>
+</body>
+</html>
