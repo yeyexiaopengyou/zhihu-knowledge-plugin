@@ -3921,10 +3921,6 @@ let arcadeSnow = null;
 const THEME_CIRCLE_MS = 700;
 const THEME_CIRCLE_EASE = "ease-out";
 const THEME_ARC_MS = 1000;
-const THEME_ARC_CYAN = "#00F0FF";
-const THEME_ARC_YELLOW = "#FFE600";
-const THEME_ARC_RED = "#FF3B30";
-const THEME_ARC_WHITE = "#E8F0FF";
 let themeFx = null;
 
 function themeFxPoint(event) {
@@ -4109,65 +4105,135 @@ function paintThemeArcFrame(session, p) {
   if (!ctx) return;
   const w = session.w;
   const h = session.h;
+  const x = session.x;
+  const y = session.y;
   ctx.setTransform(session.dpr, 0, 0, session.dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   const r = Math.max(6, p * session.r);
-  const flicker = 0.72 + hash01(session.seed, Math.floor(p * 48)) * 0.28;
+  const flicker = 0.82 + hash01(session.seed, Math.floor(p * 48)) * 0.18;
+
+  // 1) 波前压暗：环内先转成街机底色，环外还是原来的简约页面。
+  //    原来电流是压在米白底上的 1px 浅色细线，对比度太低，基本看不见；
+  //    有了这道暗波前，电流环就成了"暗/亮"的分界，一眼就能看到。
+  //    实心暗区到 r 为止，再向外 fadeW 渐隐成软边；hold 用 r / R2 算，
+  //    保证 p=1 时整屏都在实心暗区里，收尾切主题不会跳亮度。
+  const dim = Math.min(1, 0.45 + p * 1.2);
+  const fadeW = 48;
+  const R2 = Math.max(1, r + fadeW);
+  const hold = Math.min(1, r / R2);
+  const darkA = (0.99 * dim).toFixed(3);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, R2, 0, Math.PI * 2);
+  ctx.clip();
+  const disc = ctx.createRadialGradient(x, y, 0, x, y, R2);
+  disc.addColorStop(0, "rgba(11,11,15," + darkA + ")");
+  disc.addColorStop(Math.max(0.001, hold - 0.02), "rgba(11,11,15," + darkA + ")");
+  disc.addColorStop(Math.max(0.002, hold), "rgba(13,14,20," + darkA + ")");
+  disc.addColorStop(1, "rgba(11,11,15,0)");
+  ctx.fillStyle = disc;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
-  ctx.beginPath();
-  ctx.arc(session.x, session.y, r, 0, Math.PI * 2);
-  ctx.strokeStyle = THEME_ARC_CYAN;
-  ctx.globalAlpha = 0.4 * flicker;
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  const segs = 42;
+
+  // 2) 主环：四层叠出辉光（原来是单根 1.35px 白线）
+  const ring = function (radius, width, color, alpha) {
+    // arc() 传负半径会直接抛错，起手那几帧 r 很小，必须夹一下
+    const rr = Math.max(0.5, radius);
+    ctx.beginPath();
+    ctx.arc(x, y, rr, 0, Math.PI * 2);
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = alpha;
+    ctx.stroke();
+  };
+  ring(r, 44, "rgba(0,240,255,1)", 0.10 * flicker);
+  ring(r, 20, "rgba(0,240,255,1)", 0.30 * flicker);
+  ring(r, 9, "rgba(120,250,255,1)", 0.66 * flicker);
+  ring(r, 4, "rgba(236,252,255,1)", 0.96 * flicker);
+  ring(r, 1.6, "rgba(255,255,255,1)", 1);
+
+  // 3) 抖动电弧环：贴着主环内外跳，加粗一倍多
+  const segs = 64;
   ctx.beginPath();
   for (let i = 0; i <= segs; i += 1) {
     const a = (i / segs) * Math.PI * 2;
-    const j = (hash01(session.seed + i, Math.floor(p * 28) + i) - 0.5) * 12;
+    const j = (hash01(session.seed + i, Math.floor(p * 30) + i) - 0.5) * 16;
     const rr = r + j;
-    const px = session.x + Math.cos(a) * rr;
-    const py = session.y + Math.sin(a) * rr;
+    const px = x + Math.cos(a) * rr;
+    const py = y + Math.sin(a) * rr;
     if (i === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   }
   ctx.closePath();
-  ctx.strokeStyle = THEME_ARC_WHITE;
-  ctx.globalAlpha = 0.88 * flicker;
-  ctx.lineWidth = 1.35;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(session.x, session.y, r, 0, Math.PI * 2);
-  ctx.strokeStyle = THEME_ARC_YELLOW;
+  ctx.lineWidth = 5.5;
+  ctx.strokeStyle = "rgba(0,240,255,1)";
   ctx.globalAlpha = 0.22 * flicker;
-  ctx.lineWidth = 1;
   ctx.stroke();
-  const forks = 7;
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = "rgba(232,240,255,1)";
+  ctx.globalAlpha = 0.92 * flicker;
+  ctx.stroke();
+
+  // 4) 内外两侧的彩色余晖
+  ring(r + 12, 2.6, "rgba(255,230,0,1)", 0.32 * flicker);
+  ring(r - 12, 2, "rgba(255,59,48,1)", 0.2 * flicker);
+
+  // 5) 闪电分叉：数量 7→16，长度 16~42 → 30~114，并加辉光层
+  const frame = Math.floor(p * 20);
+  const forks = 16;
   for (let i = 0; i < forks; i += 1) {
-    const frame = Math.floor(p * 20);
-    if (hash01(session.seed, i + frame * 13) < 0.28) continue;
+    if (hash01(session.seed, i + frame * 13) < 0.18) continue;
     const a = hash01(session.seed + 29, i * 4 + frame) * Math.PI * 2;
-    const len = 16 + hash01(session.seed + 7, i) * 26;
-    const steps = 4;
+    const len = 30 + hash01(session.seed + 7, i) * 84;
+    const steps = 5;
     const nx = Math.cos(a);
     const ny = Math.sin(a);
     const tx = -ny;
     const ty = nx;
-    let x0 = session.x + nx * (r - 3);
-    let y0 = session.y + ny * (r - 3);
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
+    const x0 = x + nx * (r - 4);
+    const y0 = y + ny * (r - 4);
+    const pts = [[x0, y0]];
     for (let s = 1; s <= steps; s += 1) {
       const t = s / steps;
-      const jit = (hash01(session.seed + i, s + frame) - 0.5) * 14;
-      ctx.lineTo(x0 + nx * len * t + tx * jit, y0 + ny * len * t + ty * jit);
+      const jit = (hash01(session.seed + i, s + frame) - 0.5) * 26;
+      pts.push([x0 + nx * len * t + tx * jit, y0 + ny * len * t + ty * jit]);
     }
     const tone = i % 3;
-    ctx.strokeStyle = tone === 0 ? THEME_ARC_CYAN : tone === 1 ? THEME_ARC_YELLOW : THEME_ARC_RED;
-    ctx.globalAlpha = 0.8 * flicker;
-    ctx.lineWidth = 1.15;
+    const color = tone === 0 ? "0,240,255" : tone === 1 ? "255,230,0" : "255,59,48";
+    const drawPath = function () {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let k = 1; k < pts.length; k += 1) ctx.lineTo(pts[k][0], pts[k][1]);
+    };
+    drawPath();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "rgba(" + color + ",1)";
+    ctx.globalAlpha = 0.16 * flicker;
     ctx.stroke();
+    drawPath();
+    ctx.lineWidth = 2.2;
+    ctx.globalAlpha = 0.85 * flicker;
+    ctx.stroke();
+    drawPath();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(255,255,255,1)";
+    ctx.globalAlpha = 0.9 * flicker;
+    ctx.stroke();
+  }
+
+  // 6) 沿环飞散的火花
+  for (let i = 0; i < 26; i += 1) {
+    const a = hash01(session.seed + 61, i * 7 + frame) * Math.PI * 2;
+    const off = (hash01(session.seed + 67, i * 11 + frame) - 0.2) * 46;
+    const px = x + Math.cos(a) * (r + off);
+    const py = y + Math.sin(a) * (r + off);
+    const sz = 1.2 + hash01(session.seed + 71, i) * 2.6;
+    ctx.globalAlpha = (0.35 + hash01(session.seed + 73, i + frame) * 0.55) * flicker;
+    ctx.fillStyle = i % 4 === 0 ? "rgba(255,230,0,1)" : "rgba(210,250,255,1)";
+    ctx.fillRect(px, py, sz, sz);
   }
   ctx.restore();
 }
@@ -4226,13 +4292,23 @@ function playArcadeThemeArc(event, onDone) {
   };
   themeFx = session;
   paintThemeArcFrame(session, 0);
+  let applied = false;
   const tick = function (now) {
     if (themeFx !== session) return;
     const t = Math.min(1, (now - session.start) / THEME_ARC_MS);
     const eased = 1 - Math.pow(1 - t, 2);
     paintThemeArcFrame(session, eased);
+    // t=0.9 时暗区已经盖住整屏，这时候切主题完全看不出来；
+    // 剩下的 10% 把暗幕淡掉，直接露出街机页面，避免结尾停一段纯黑。
+    if (!applied && t >= 0.9) {
+      applied = true;
+      if (typeof session.onDone === "function") session.onDone();
+    }
+    if (applied) {
+      session.layer.style.opacity = Math.max(0, 1 - (t - 0.9) / 0.1).toFixed(3);
+    }
     if (t >= 1) {
-      finishArcadeThemeArc(true);
+      finishArcadeThemeArc(!applied);
       return;
     }
     session.raf = window.requestAnimationFrame(tick);
