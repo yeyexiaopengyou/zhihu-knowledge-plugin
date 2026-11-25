@@ -231,19 +231,29 @@
   font-size: 9px;
   color: #FF25F5;
 }
+/* 主题化：简约/深色用主界面强调色，街机保留霓虹 */
 .owner-answer-btn {
   appearance: none;
-  border: 1px solid #FF25F5;
-  border-radius: 0;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
   padding: 6px 12px;
   background: transparent;
-  color: #FF25F5;
+  color: var(--accent);
   font-family: inherit;
   font-size: 12px;
   cursor: pointer;
   margin-left: 8px;
 }
-.owner-answer-btn:disabled { color: #5A557A; border-color: #3A3366; cursor: default; }
+.owner-answer-btn:hover:not(:disabled) { background: var(--accent-soft); }
+.owner-answer-btn:disabled { color: var(--muted); border-color: var(--line); cursor: default; }
+[data-theme="arcade"] .owner-answer-btn {
+  border: 1px solid #FF25F5;
+  border-radius: 0;
+  color: #FF25F5;
+  box-shadow: 3px 3px 0 #040014;
+}
+[data-theme="arcade"] .owner-answer-btn:hover:not(:disabled) { background: transparent; }
+[data-theme="arcade"] .owner-answer-btn:disabled { color: #5A557A; border-color: #3A3366; box-shadow: none; }
 
 /* ---------- 与帖主对话 ---------- */
 .owner-chat {
