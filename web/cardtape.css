@@ -634,19 +634,15 @@ body.ct-locked {
   -webkit-backdrop-filter: blur(10px) saturate(1.25);
 }
 
-/* 柔和反光：不用斜切光带（118deg 的硬边白条在满屏空卡时太刺眼），
-   改成顶部一层柔光 + 左上角一团径向反射，边界全是渐隐的 */
+/* 高光与帖主卡面同源：直接用 --ct-strip。
+   简约 / 深色下 --ct-strip 是 transparent，等于没有额外高光，和帖主卡面一致；
+   街机下这里是霓虹渐变，但空卡槽有 EMPTY SLOT 规则覆盖，不受影响。 */
 .ct-seat.is-ghost .ct-face::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background:
-    linear-gradient(180deg,
-      rgba(255, 255, 255, 0.40) 0%,
-      rgba(255, 255, 255, 0.12) 22%,
-      rgba(255, 255, 255, 0) 52%),
-    radial-gradient(130% 90% at 20% 6%, rgba(255, 255, 255, 0.26) 0%, transparent 64%);
+  background: var(--ct-strip);
   pointer-events: none;
 }
 
@@ -672,14 +668,7 @@ body.ct-locked {
     0 18px 40px rgba(0, 0, 0, 0.45);
 }
 
-[data-theme="dark"] .ct-seat.is-ghost .ct-face::after {
-  background:
-    linear-gradient(180deg,
-      rgba(255, 255, 255, 0.09) 0%,
-      rgba(255, 255, 255, 0.03) 24%,
-      rgba(255, 255, 255, 0) 54%),
-    radial-gradient(130% 90% at 20% 6%, rgba(255, 255, 255, 0.06) 0%, transparent 64%);
-}
+/* 深色不再单独写高光：与卡面同用 --ct-strip，自动跟随主题 */
 
 /* 街机：不做玻璃，改成带扫描线的空卡槽 */
 [data-theme="arcade"] .ct-seat.is-ghost .ct-face {
