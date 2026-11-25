@@ -634,18 +634,19 @@ body.ct-locked {
   -webkit-backdrop-filter: blur(10px) saturate(1.25);
 }
 
-/* 斜切高光带：让「薄」这件事在边缘看得出来，而不是一块白板 */
+/* 柔和反光：不用斜切光带（118deg 的硬边白条在满屏空卡时太刺眼），
+   改成顶部一层柔光 + 左上角一团径向反射，边界全是渐隐的 */
 .ct-seat.is-ghost .ct-face::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
   background:
-    linear-gradient(118deg,
-      transparent 32%,
-      rgba(255, 255, 255, 0.92) 43%,
-      rgba(255, 255, 255, 0.16) 50%,
-      transparent 58%);
+    linear-gradient(180deg,
+      rgba(255, 255, 255, 0.40) 0%,
+      rgba(255, 255, 255, 0.12) 22%,
+      rgba(255, 255, 255, 0) 52%),
+    radial-gradient(130% 90% at 20% 6%, rgba(255, 255, 255, 0.26) 0%, transparent 64%);
   pointer-events: none;
 }
 
@@ -673,11 +674,11 @@ body.ct-locked {
 
 [data-theme="dark"] .ct-seat.is-ghost .ct-face::after {
   background:
-    linear-gradient(118deg,
-      transparent 33%,
-      rgba(255, 255, 255, 0.12) 44%,
-      rgba(255, 255, 255, 0.02) 51%,
-      transparent 59%);
+    linear-gradient(180deg,
+      rgba(255, 255, 255, 0.09) 0%,
+      rgba(255, 255, 255, 0.03) 24%,
+      rgba(255, 255, 255, 0) 54%),
+    radial-gradient(130% 90% at 20% 6%, rgba(255, 255, 255, 0.06) 0%, transparent 64%);
 }
 
 /* 街机：不做玻璃，改成带扫描线的空卡槽 */
