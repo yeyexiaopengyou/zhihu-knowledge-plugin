@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>等待条 · 三主题对照</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./debate-stage.css" />
+  <link rel="stylesheet" href="./debate-stage-themes.css" />
+  <style>
+    body { margin: 0; padding: 16px; background: #6e6e6e; font-family: "Noto Sans SC", sans-serif; }
+    h1 { margin: 0 0 12px; font-size: 15px; }
+    h1 small { font-weight: 400; color: #444; font-size: 12px; margin-left: 8px; }
+    .row { display: flex; gap: 16px; align-items: flex-start; }
+    .pane { width: 420px; flex: none; }
+    .pane > h2 { margin: 0 0 6px; font-size: 12px; color: #fff; letter-spacing: .05em; }
+    .zoom { width: 400px; height: 400px; overflow: hidden; position: relative; background: #000; }
+    .zoom > .inner { transform: scale(0.44); transform-origin: top left; width: 900px; height: 860px; }
+    .hint { font-size: 12px; color: #333; margin-top: 10px; line-height: 1.8; max-width: 900px; }
+  </style>
+</head>
+<body>
+  <h1>等待条 · 三主题对照 <small>warm 纸感呼吸块 / dark 扫描线 + 计时 / arcade 像素读盘牌</small></h1>
+  <div class="row" id="row"></div>
+  <p class="hint">
+    三格分别停在「刚开始等」和「超过 8 秒」两种状态：左 warm、中 dark、右 arcade。
+    真实运行时四框上屏后自动出现，拿到第一轮结果立刻收起；点「下一轮 / 自动播放」也会重新亮起。
+  </p>
+
+  <script src="./pixel-hero.js"></script>
+  <script src="./debate-stage.js"></script>
+  <script>
+    var MOCK = {
+      personas: [
+        { personaId: "p1", name: "甲方", stanceLabel: "扩展知识边界优先", belief: "研究不能落地就没有意义" },
+        { personaId: "p2", name: "乙方", stanceLabel: "网上建议听听就好", belief: "一边倒的建议要看自己是哪种人" },
+        { personaId: "p3", name: "丙方", stanceLabel: "根源在就业环境", belief: "个人努力能改变的很有限" },
+        { personaId: "p4", name: "丁方", stanceLabel: "一定要考重点大学", belief: "晚几年起点会高很多" }
+      ],
+      rounds: []
+    };
+
+    var THEMES = [
+      ["warm", "① 简约 warm", 0],
+      ["dark", "② 深色 dark", 0],
+      ["arcade", "③ 街机 arcade", 0],
+      ["warm", "① 简约 warm（等 9 秒）", 9],
+      ["dark", "② 深色 dark（等 9 秒）", 9],
+      ["arcade", "③ 街机 arcade（等 12 秒）", 12]
+    ];
+
+    var row = document.getElementById("row");
+    THEMES.forEach(function (item) {
+      var theme = item[0];
+      var title = item[1];
+      var back = item[2];
+
+      var pane = document.createElement("section");
+      pane.className = "pane";
+      var h2 = document.createElement("h2");
+      h2.textContent = title;
+      pane.appendChild(h2);
+
+      var zoom = document.createElement("div");
+      zoom.className = "zoom";
+      var inner = document.createElement("div");
+      inner.className = "inner";
+      inner.setAttribute("data-theme", theme);
+      var host = document.createElement("div");
+      inner.appendChild(host);
+      zoom.appendChild(inner);
+      pane.appendChild(zoom);
+      row.appendChild(pane);
+
+      var stage = window.DebateStage.create(host, MOCK);
+      stage.enter();
+      stage.waiting(true);
+      if (back) {
+        stage.waitStartedAt = Date.now() - back * 1000;
+      }
+    });
+
+    // 三格一行放不下就换行
+    row.style.flexWrap = "wrap";
+  </script>
+</body>
+</html>

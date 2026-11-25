@@ -1231,3 +1231,140 @@
   opacity: 0.14;
   mix-blend-mode: multiply;
 }
+
+/* ==========================================================================
+   等待条（缓冲）：三套主题三张皮，同一套结构
+   warm  = 纸感轨道 + 橙色呼吸块
+   dark  = 冷灰轨道 + 橙色扫描线 + 计时
+   arcade= 像素牌 NOW LOADING + 12 格读盘
+   状态类：.is-waiting 显示，.is-wait-slow / .is-wait-very-slow 文案与动效放缓
+   ========================================================================== */
+.ds-wait {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  z-index: 30;
+  width: 420px;
+  margin-left: -210px;
+  display: none;
+  pointer-events: none;
+  font-family: var(--font-ui);
+}
+.ds-stage.is-waiting .ds-wait { display: block; }
+
+/* ---- 通用：轨道 + 填充 + 文案 ---- */
+.ds-wait-track {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  background: var(--line);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.ds-wait-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 14%;
+  background: var(--accent);
+  border-radius: 2px;
+  animation: ds-wait-breathe 2.2s ease-in-out infinite;
+}
+@keyframes ds-wait-breathe {
+  0% { left: 0; }
+  50% { left: 86%; }
+  100% { left: 0; }
+}
+.ds-wait-label {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
+.ds-stage.is-wait-slow .ds-wait-fill { animation-duration: 3.4s; }
+
+/* ---- 深色：细轨道 + 扫描高光 + 方点 ---- */
+[data-theme="dark"] .ds-wait-track { height: 2px; border-radius: 0; }
+[data-theme="dark"] .ds-wait-fill {
+  width: 40%;
+  border-radius: 0;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: ds-wait-scan 1.8s linear infinite;
+}
+@keyframes ds-wait-scan {
+  0% { left: -40%; }
+  100% { left: 100%; }
+}
+[data-theme="dark"] .ds-stage.is-wait-slow .ds-wait-fill { animation-duration: 3s; }
+[data-theme="dark"] .ds-wait-label { font-family: var(--font-mono, ui-monospace), monospace; font-size: 11px; letter-spacing: 0.04em; }
+[data-theme="dark"] .ds-wait-label::after {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin-left: 6px;
+  background: var(--accent);
+  vertical-align: 2px;
+  animation: ds-wait-blink 1s steps(2, end) infinite;
+}
+@keyframes ds-wait-blink { 50% { opacity: 0; } }
+
+/* ---- 街机：像素读盘牌 ---- */
+[data-theme="arcade"] .ds-wait {
+  width: 208px;
+  margin-left: -104px;
+  bottom: 104px;
+}
+[data-theme="arcade"] .ds-wait-track {
+  display: none;
+}
+[data-theme="arcade"] .ds-wait-card {
+  display: block;
+  padding: 8px 10px;
+  background: #241E30;
+  border: 2px solid #0B0A0E;
+  box-shadow: 5px 5px 0 #FF0055, 8px 8px 0 #00A896;
+  font-family: "Fusion Pixel", ui-monospace, monospace;
+}
+.ds-wait-card { display: none; }
+[data-theme="arcade"] .ds-wait-title {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: #CCFF00;
+  margin-bottom: 6px;
+}
+.ds-wait-title { display: none; }
+[data-theme="arcade"] .ds-wait-cells {
+  display: flex;
+  gap: 2px;
+}
+.ds-wait-cells { display: none; }
+[data-theme="arcade"] .ds-wait-cells i {
+  flex: none;
+  width: 12px;
+  height: 8px;
+  background: #3A3366;
+  animation: ds-wait-cell 2.4s steps(1, end) infinite;
+}
+@keyframes ds-wait-cell {
+  0%, 100% { background: #3A3366; }
+  50% { background: #CCFF00; }
+}
+[data-theme="arcade"] .ds-wait-note {
+  display: block;
+  margin-top: 6px;
+  font-size: 7px;
+  letter-spacing: 0.12em;
+  color: #8E8A99;
+}
+.ds-wait-note { display: none; }
+[data-theme="arcade"] .ds-stage.is-wait-slow .ds-wait-cells i { animation-duration: 4s; }
+[data-theme="arcade"] .ds-stage.is-wait-very-slow .ds-wait-cells i { background: #FF0055; animation: none; }
+[data-theme="arcade"] .ds-wait-label {
+  font-family: "Fusion Pixel", ui-monospace, monospace;
+  font-size: 9px;
+  color: #8E8A99;
+  margin-top: 6px;
+}

@@ -199,6 +199,8 @@
     this.mountFxLayer();
     this.youBar = this.buildYouBar();
     this.root.appendChild(this.youBar);
+    this.waitEl = this.buildWaitBar();
+    this.root.appendChild(this.waitEl);
     this.svg = svg;
 
     var personas = (this.debate.personas || []).slice(0, 4);
@@ -533,6 +535,67 @@
     return wrap;
   };
 
+  // 等待条：四框上屏后 / 每次要一轮结果时出现，拿到结果就收
+  // warm = 纸感轨道呼吸块；dark = 扫描线 + 计时；arcade = 像素读盘牌
+  DebateStage.prototype.buildWaitBar = function () {
+    var wrap = el("div", "ds-wait");
+    var track = el("div", "ds-wait-track");
+    var fill = el("i", "ds-wait-fill");
+    track.appendChild(fill);
+    wrap.appendChild(track);
+
+    var card = el("div", "ds-wait-card");
+    card.appendChild(text(el("span", "ds-wait-title"), "NOW LOADING"));
+    var cells = el("div", "ds-wait-cells");
+    for (var i = 0; i < 12; i += 1) {
+      var cell = el("i");
+      cell.style.animationDelay = (i * 0.16).toFixed(2) + "s";
+      cells.appendChild(cell);
+    }
+    card.appendChild(cells);
+    card.appendChild(text(el("span", "ds-wait-note"), "PLEASE WAIT"));
+    wrap.appendChild(card);
+
+    this.waitLabel = text(el("p", "ds-wait-label"), "正在等 4 位答主接话");
+    wrap.appendChild(this.waitLabel);
+    return wrap;
+  };
+
+  // waiting(true) 开始等；waiting(false) 收条；tick 里自己按时间升级文案
+  DebateStage.prototype.waiting = function (on) {
+    if (!this.root) return this;
+    var self = this;
+    this.clearWaitTimer();
+    this.root.classList.remove("is-wait-slow", "is-wait-very-slow");
+    if (!on) {
+      this.root.classList.remove("is-waiting");
+      return this;
+    }
+    this.root.classList.add("is-waiting");
+    this.waitStartedAt = Date.now();
+    var paint = function () {
+      if (!self.root.classList.contains("is-waiting")) return;
+      var sec = (Date.now() - self.waitStartedAt) / 1000;
+      var label = "正在等 4 位答主接话";
+      if (sec >= 15) label = "可以先看已上屏的发言，回话很快补上";
+      else if (sec >= 8) label = "模型有点慢，还在等";
+      if (self.waitLabel) self.waitLabel.textContent = label + " · " + sec.toFixed(1) + "s";
+      if (sec >= 15) self.root.classList.add("is-wait-very-slow");
+      else if (sec >= 8) self.root.classList.add("is-wait-slow");
+      if (sec >= 25) self.waiting(false);
+    };
+    paint();
+    this.waitTimer = setInterval(paint, 200);
+    return this;
+  };
+
+  DebateStage.prototype.clearWaitTimer = function () {
+    if (this.waitTimer) {
+      clearInterval(this.waitTimer);
+      this.waitTimer = null;
+    }
+  };
+
   DebateStage.prototype.enter = function () {
     if (this.entered) return this;
     this.entered = true;
@@ -545,12 +608,16 @@
     this.enterAt = Date.now();
     // 街机：先 CRT 开机（一条白线拉开），四框在它后面依次上屏
     this.crtOn();
+    // 四框上屏完成后开始等第一句（换模型后一轮 2–3 秒，不提示会以为卡死）
+    var waitAt = (wins.length - 1) * T.winIn + 200;
+    this.later(waitAt, function () { self.waiting(true); });
     return this;
   };
 
   // 推入一条真实轮次（用户点「下一轮」时调用）；入场没走完就先等它走完
   DebateStage.prototype.push = function (round) {
     var self = this;
+    this.waiting(false);
     if (!this.entered) this.enter();
     var remain = Math.max(0, (this.enterAt || 0) + (this.enteredAt || 0) - Date.now());
     if (remain > 0) this.later(remain, function () { self.say(round); });
@@ -927,12 +994,26 @@
     return this;
   };
 
+
+  // 点「下一轮 / 自动播放」时先亮等待条：拦在捕获阶段，不改 app.js
+  document.addEventListener("click", function (event) {
+    var target = event.target;
+    if (!target || typeof target.closest !== "function") return;
+    var btn = target.closest(".dm-next, .dm-auto");
+    if (!btn || btn.hasAttribute("disabled")) return;
+    try {
+      if (window.stage && typeof window.stage.waiting === "function") window.stage.waiting(true);
+    } catch (e) { /* 没有 stage 就算了 */ }
+  }, true);
+
   if (!window.DebateFx) window.DebateFx = { enabled: true };
 
   window.DebateStage = {
     create: function (root, debate) {
       var stage = new DebateStage(root);
       stage.build(debate);
+      // 挂到 window 上：等待条的按钮钩子、对照页、控制台调参都用得到
+      window.stage = stage;
       return stage;
     },
     // 时间轴常量：给对照页 / 调试留的把手（改它就能放慢看动画）
