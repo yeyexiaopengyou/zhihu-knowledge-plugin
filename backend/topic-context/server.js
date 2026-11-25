@@ -99,8 +99,12 @@ function createContextHandler(service, retriever, modelClient = createChatModelC
       if (route === '/api/v1/topic-context/posts' && req.method === 'POST') {
         const input = await body(req);
         if (!retriever) throw new DomainError(503, 'search_unavailable', '尚未配置帖子检索服务');
-        if (inline && typeof input?.topicKey === 'string' && (await service.get(token, input.topicKey)).status !== 'answered') {
-          throw new DomainError(409, 'questionnaire_required', '请先提交本次问卷，再查看筛选结果');
+        if (inline && typeof input?.topicKey === 'string') {
+          const status = (await service.get(token, input.topicKey)).status;
+          // skipped 是合法状态：没选筛选条件，仍然可以看这批检索结果（buildSearchPlan 会退化成无 factor）
+          if (status !== 'answered' && status !== 'skipped') {
+            throw new DomainError(409, 'questionnaire_required', '请先提交本次问卷，再查看筛选结果');
+          }
         }
         json(res, 200, await retriever.search(token, input)); return;
       }

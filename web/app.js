@@ -2242,7 +2242,26 @@ async function startQuestionnaire(raw, launch) {
   }
 }
 
-async function showQuestionnaireResults(flow) {
+// 跳过问卷 / 筛选链路不可用时的兜底：直接拿官方检索结果落到结果页，别把用户卡在问卷上
+async function fallbackToDirectResults(flow) {
+  if (questionnaireFlow !== flow) return;
+  flow.complete = true;
+  flow.degraded = true;
+  $("questionnaire-form").hidden = true;
+  $("questionnaire-retry").hidden = true;
+  await loadDirectPosts(flow.query);
+  renderEntry();
+  renderResults();
+  setResultsNote("已跳过问卷，下面是知乎检索的原始结果。");
+  settleLaunchView(flow);
+  void fetchWebSearch(flow.query).then(payload => {
+    if (questionnaireFlow !== flow) return;
+    applyWebSearchPayload(payload);
+    renderWebFacts();
+  });
+}
+
+async function showQuestionnaireResults(flow, { fallbackToSearch = false } = {}) {
   const { query, saved, result } = flow;
   $("questionnaire-form").hidden = true;
   $("questionnaire-retry").hidden = true;
@@ -2276,6 +2295,12 @@ async function showQuestionnaireResults(flow) {
       renderWebFacts();
     });
   } catch (error) {
+    if (questionnaireFlow !== flow) return;
+    // 跳过问卷时后端可能仍然只认 answered（老版本），这时退回官方检索，保证能打开结果页
+    if (fallbackToSearch) {
+      await fallbackToDirectResults(flow);
+      return;
+    }
     questionnaireError(flow, error.message, () => void showQuestionnaireResults(flow));
   }
 }
@@ -2296,20 +2321,8 @@ async function skipQuestionnaire() {
   $("questionnaire-retry").hidden = true;
   setText($("questionnaire-status"), "已跳过问卷，正在查找知乎帖子…");
   if (!flow.result) {
-    if (flow.failed) {
-      flow.complete = true;
-      await loadDirectPosts(flow.query);
-      renderEntry();
-      renderResults();
-      settleLaunchView(flow);
-      void fetchWebSearch(flow.query).then(payload => {
-        if (questionnaireFlow !== flow) return;
-        applyWebSearchPayload(payload);
-        renderWebFacts();
-      });
-    }
-    if (button) button.disabled = false;
-    if (submit) submit.disabled = false;
+    // 问卷还没生成完就点了跳过：别等模型，直接用检索结果落地
+    await fallbackToDirectResults(flow);
     return;
   }
   try {
@@ -2321,10 +2334,11 @@ async function skipQuestionnaire() {
       status: "skipped",
       answers: {},
     }, flow);
-    if (questionnaireFlow === flow) await showQuestionnaireResults(flow);
+    // 跳过也给结果页：新版后端按无筛选条件返回，老后端回 409 时自动退回官方检索
+    if (questionnaireFlow === flow) await showQuestionnaireResults(flow, { fallbackToSearch: true });
   } catch (error) {
-    questionnaireError(flow, error.message, () => void skipQuestionnaire());
-    flow.failed = true;
+    // 连「跳过」都存不上（后端没起、接口不通）时同样退回检索结果
+    if (questionnaireFlow === flow) await fallbackToDirectResults(flow);
   } finally {
     if (questionnaireFlow === flow) {
       if (button) button.disabled = false;
