@@ -4297,6 +4297,21 @@ function cloneVisibleArcade() {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) return;
     const clone = el.cloneNode(true);
+    // 快照只需要"当前这一屏"：把隐藏视图整棵剪掉。
+    // 以前 .stage 会把 5 个视图全克隆一遍（连账户页卡带一起），首帧样式重算和收尾销毁都很重，
+    // 点击后要等几十毫秒才动、结尾还会顿一下。剪掉后克隆体量大幅下降，画面完全一样。
+    // 过渡中的可见视图（雪融 is-dissolve-in / 展开 is-expand-enter）要留着，否则快照会少一层。
+    const keepView = function (view) {
+      return view.classList.contains("is-active")
+        || view.classList.contains("is-dissolve-in")
+        || view.classList.contains("is-expand-enter");
+    };
+    const views = Array.from(clone.querySelectorAll(".view"));
+    if (views.some(keepView)) {
+      views.forEach((view) => {
+        if (!keepView(view)) view.remove();
+      });
+    }
     clone.querySelectorAll("script, video, iframe, canvas").forEach((node) => node.remove());
     clone.style.position = "fixed";
     clone.style.left = r.left + "px";
@@ -4627,23 +4642,12 @@ function paintArcadeLiveTear(session) {
   if (!session.spec) session.spec = buildArcadeTearSpec(w, h, session.seed);
   const spec = session.spec;
 
-  // 强度曲线：起手拉起，收尾落下
-  let amt;
-  if (session.closing) {
-    amt = p < 0.1 ? 0.62 + 0.38 * (p / 0.1) : 1;
-    if (p > 0.86) amt = Math.max(0, 1 - (p - 0.86) / 0.14);
-  } else if (p < 0.14) {
-    amt = 0.58 + 0.42 * (p / 0.14);
-  } else if (p < 0.6) {
-    amt = 1;
-  } else {
-    amt = Math.max(0, 1 - (p - 0.6) / 0.4);
-  }
+  // 强度曲线：起手拉起，收尾落下。开关两个方向共用一套，保证都是"整屏 → 撕开 → 整屏"
+  let amt = p < 0.1 ? 0.62 + 0.38 * (p / 0.1) : 1;
+  if (p > 0.86) amt = Math.max(0, 1 - (p - 0.86) / 0.14);
 
-  // 撕开程度：关闭 0→1，打开 1→0
-  const reveal = session.closing
-    ? tearClamp((p - 0.04) / 0.74, 0, 1)
-    : tearClamp(1 - p / 0.8, 0, 1);
+  // 撕开程度：0→1，条纹从无到有把上层快照撕开，露出下层目标页
+  const reveal = tearClamp((p - 0.04) / 0.74, 0, 1);
 
   const density = 0.32 + 0.68 * amt;
   const flick = frame >> 1;
@@ -4666,10 +4670,9 @@ function paintArcadeLiveTear(session) {
 
   const copies = session.copies || {};
 
-  // 收尾淡出 / 起手淡入，避免最后一帧像硬切
-  const fade = session.closing
-    ? (p < 0.8 ? 1 : Math.max(0, 1 - (p - 0.8) / 0.2))
-    : Math.min(1, p / 0.24);
+  // 收尾淡出，避免最后一帧像硬切。起手必须直接是 1：
+  // 打开方向如果从 0 淡入，第一帧会先把账户页整屏露出来再倒回去，观感就是"闪一下再撕"
+  const fade = p < 0.8 ? 1 : Math.max(0, 1 - (p - 0.8) / 0.2);
   if (copies.base) copies.base.style.opacity = fade.toFixed(3);
   if (copies.shards) copies.shards.style.opacity = fade.toFixed(3);
   if (session.glow) session.glow.style.opacity = fade.toFixed(3);
