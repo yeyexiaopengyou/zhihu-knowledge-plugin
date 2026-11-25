@@ -213,7 +213,7 @@
     startHeight: 42,
     startRadius: 18,
     endRadius: 0,
-    mediaZoom: 1.35,
+    mediaZoom: 1.08,
     scrollDistance: 1.2,
     holdDistance: 0.35,
     smoothing: 0.1,
