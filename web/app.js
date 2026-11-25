@@ -3947,7 +3947,15 @@ function removeThemeRevealLayer() {
 
 function removeThemeArcLayer() {
   const el = document.getElementById("zhtan-theme-arc");
-  if (el) el.remove();
+  if (el) {
+    try { if (el.matches(":popover-open")) el.hidePopover(); } catch (err) {}
+    el.remove();
+  }
+  const root = document.documentElement;
+  root.classList.remove("is-theme-arc-reveal");
+  root.style.removeProperty("--theme-arc-x");
+  root.style.removeProperty("--theme-arc-y");
+  root.style.removeProperty("--theme-arc-r");
 }
 
 function clearThemeRevealVars() {
@@ -4109,39 +4117,15 @@ function paintThemeArcFrame(session, p) {
   const y = session.y;
   ctx.setTransform(session.dpr, 0, 0, session.dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
+  // 半径必须和 clip-path 那个圆完全一致：两边都用同一个 eased 进度算，
+  // 否则环会和"旧页/新页"的分界线错开，看着像两道边。
   const r = Math.max(6, p * session.r);
   const flicker = 0.82 + hash01(session.seed, Math.floor(p * 48)) * 0.18;
 
-  // 1) 波前压暗：环内先转成街机底色，环外还是原来的简约页面。
-  //    原来电流是压在米白底上的 1px 浅色细线，对比度太低，基本看不见；
-  //    有了这道暗波前，电流环就成了"暗/亮"的分界，一眼就能看到。
-  //    实心暗区到 r 为止，再向外 fadeW 渐隐成软边；hold 用 r / R2 算，
-  //    保证 p=1 时整屏都在实心暗区里，收尾切主题不会跳亮度。
-  const dim = Math.min(1, 0.45 + p * 1.2);
-  const fadeW = 48;
-  const R2 = Math.max(1, r + fadeW);
-  const hold = Math.min(1, r / R2);
-  const darkA = (0.99 * dim).toFixed(3);
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(x, y, R2, 0, Math.PI * 2);
-  ctx.clip();
-  const disc = ctx.createRadialGradient(x, y, 0, x, y, R2);
-  disc.addColorStop(0, "rgba(11,11,15," + darkA + ")");
-  disc.addColorStop(Math.max(0.001, hold - 0.02), "rgba(11,11,15," + darkA + ")");
-  disc.addColorStop(Math.max(0.002, hold), "rgba(13,14,20," + darkA + ")");
-  disc.addColorStop(1, "rgba(11,11,15,0)");
-  ctx.fillStyle = disc;
-  ctx.fillRect(0, 0, w, h);
-  ctx.restore();
-
-  ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-
-  // 2) 主环：四层叠出辉光（原来是单根 1.35px 白线）
-  const ring = function (radius, width, color, alpha) {
+  const ring = function (radius, width, color, alpha, additive) {
     // arc() 传负半径会直接抛错，起手那几帧 r 很小，必须夹一下
     const rr = Math.max(0.5, radius);
+    ctx.globalCompositeOperation = additive ? "lighter" : "source-over";
     ctx.beginPath();
     ctx.arc(x, y, rr, 0, Math.PI * 2);
     ctx.lineWidth = width;
@@ -4149,18 +4133,26 @@ function paintThemeArcFrame(session, p) {
     ctx.globalAlpha = alpha;
     ctx.stroke();
   };
-  ring(r, 44, "rgba(0,240,255,1)", 0.10 * flicker);
-  ring(r, 20, "rgba(0,240,255,1)", 0.30 * flicker);
-  ring(r, 9, "rgba(120,250,255,1)", 0.66 * flicker);
-  ring(r, 4, "rgba(236,252,255,1)", 0.96 * flicker);
-  ring(r, 1.6, "rgba(255,255,255,1)", 1);
 
-  // 3) 抖动电弧环：贴着主环内外跳，加粗一倍多
-  const segs = 64;
+  // 这道环现在压在「旧主题页 / 街机页」的分界上，两侧底色一亮一暗：
+  // 亮侧（简约米白）additive 会被冲成白，暗侧（街机近黑）source-over 又不够亮。
+  // 所以先用中饱和青 + 白色芯做不透明打底保证亮侧可见，再叠 additive 辉光负责暗侧发光。
+  ring(r, 18, "rgba(0,132,198,0.40)", 1, false);
+  ring(r, 9, "rgba(0,200,238,0.90)", 1, false);
+  ring(r, 3, "rgba(232,255,255,0.98)", 1, false);
+  ring(r, 54, "rgba(0,240,255,1)", 0.09 * flicker, true);
+  ring(r, 26, "rgba(0,240,255,1)", 0.18 * flicker, true);
+  ring(r, 12, "rgba(120,250,255,1)", 0.38 * flicker, true);
+  // 圆是按整像素裁的，暗底上边界会有肉眼可见的锯齿；内侧补一圈柔光糊过去
+  ring(r - 4, 14, "rgba(0,240,255,1)", 0.26 * flicker, true);
+  ring(r - 8, 30, "rgba(0,240,255,1)", 0.12 * flicker, true);
+
+  // 抖动电弧：贴着分界线内外跳，加粗到 4.5/1.8，暗侧亮侧都能看见
+  const segs = 72;
   ctx.beginPath();
   for (let i = 0; i <= segs; i += 1) {
     const a = (i / segs) * Math.PI * 2;
-    const j = (hash01(session.seed + i, Math.floor(p * 30) + i) - 0.5) * 16;
+    const j = (hash01(session.seed + i, Math.floor(p * 30) + i) - 0.5) * 18;
     const rr = r + j;
     const px = x + Math.cos(a) * rr;
     const py = y + Math.sin(a) * rr;
@@ -4168,103 +4160,125 @@ function paintThemeArcFrame(session, p) {
     else ctx.lineTo(px, py);
   }
   ctx.closePath();
-  ctx.lineWidth = 5.5;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.lineWidth = 4.5;
   ctx.strokeStyle = "rgba(0,240,255,1)";
-  ctx.globalAlpha = 0.22 * flicker;
+  ctx.globalAlpha = 0.45 * flicker;
   ctx.stroke();
-  ctx.lineWidth = 2.2;
-  ctx.strokeStyle = "rgba(232,240,255,1)";
-  ctx.globalAlpha = 0.92 * flicker;
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = "rgba(236,252,255,1)";
+  ctx.globalAlpha = 0.95 * flicker;
   ctx.stroke();
 
-  // 4) 内外两侧的彩色余晖
-  ring(r + 12, 2.6, "rgba(255,230,0,1)", 0.32 * flicker);
-  ring(r - 12, 2, "rgba(255,59,48,1)", 0.2 * flicker);
-
-  // 5) 闪电分叉：数量 7→16，长度 16~42 → 30~114，并加辉光层
+  // 闪电分叉：短促、折角更硬，多数朝外，避免在圈内的街机页上留下"划痕"感
   const frame = Math.floor(p * 20);
   const forks = 16;
   for (let i = 0; i < forks; i += 1) {
     if (hash01(session.seed, i + frame * 13) < 0.18) continue;
     const a = hash01(session.seed + 29, i * 4 + frame) * Math.PI * 2;
-    const len = 30 + hash01(session.seed + 7, i) * 84;
-    const steps = 5;
+    const len = 22 + hash01(session.seed + 7, i) * 58;
+    const steps = 3;
     const nx = Math.cos(a);
     const ny = Math.sin(a);
     const tx = -ny;
     const ty = nx;
-    const x0 = x + nx * (r - 4);
-    const y0 = y + ny * (r - 4);
+    // 4 道朝内、12 道朝外：朝外的分叉落在旧页那一侧，更像电流"咬"出去
+    const dir = i % 4 === 0 ? -1 : 1;
+    const x0 = x + nx * (r - 4 * dir);
+    const y0 = y + ny * (r - 4 * dir);
     const pts = [[x0, y0]];
     for (let s = 1; s <= steps; s += 1) {
       const t = s / steps;
-      const jit = (hash01(session.seed + i, s + frame) - 0.5) * 26;
-      pts.push([x0 + nx * len * t + tx * jit, y0 + ny * len * t + ty * jit]);
+      const jit = (hash01(session.seed + i, s + frame) - 0.5) * 34;
+      pts.push([x0 + nx * len * t * dir + tx * jit, y0 + ny * len * t * dir + ty * jit]);
     }
     const tone = i % 3;
-    const color = tone === 0 ? "0,240,255" : tone === 1 ? "255,230,0" : "255,59,48";
+    const color = tone === 0 ? "0,240,255" : tone === 1 ? "236,252,255" : "255,230,0";
     const drawPath = function () {
       ctx.beginPath();
       ctx.moveTo(pts[0][0], pts[0][1]);
       for (let k = 1; k < pts.length; k += 1) ctx.lineTo(pts[k][0], pts[k][1]);
     };
     drawPath();
-    ctx.lineWidth = 6;
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineWidth = 5;
     ctx.strokeStyle = "rgba(" + color + ",1)";
-    ctx.globalAlpha = 0.16 * flicker;
+    ctx.globalAlpha = 0.14 * flicker;
+    ctx.stroke();
+    ctx.globalCompositeOperation = "source-over";
+    drawPath();
+    ctx.lineWidth = 1.8;
+    ctx.globalAlpha = 0.72 * flicker;
     ctx.stroke();
     drawPath();
-    ctx.lineWidth = 2.2;
-    ctx.globalAlpha = 0.85 * flicker;
-    ctx.stroke();
-    drawPath();
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 0.9;
     ctx.strokeStyle = "rgba(255,255,255,1)";
-    ctx.globalAlpha = 0.9 * flicker;
+    ctx.globalAlpha = 0.85 * flicker;
     ctx.stroke();
   }
 
-  // 6) 沿环飞散的火花
+  // 沿环飞散的火花
   for (let i = 0; i < 26; i += 1) {
     const a = hash01(session.seed + 61, i * 7 + frame) * Math.PI * 2;
     const off = (hash01(session.seed + 67, i * 11 + frame) - 0.2) * 46;
     const px = x + Math.cos(a) * (r + off);
     const py = y + Math.sin(a) * (r + off);
     const sz = 1.2 + hash01(session.seed + 71, i) * 2.6;
+    ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = (0.35 + hash01(session.seed + 73, i + frame) * 0.55) * flicker;
     ctx.fillStyle = i % 4 === 0 ? "rgba(255,230,0,1)" : "rgba(210,250,255,1)";
     ctx.fillRect(px, py, sz, sz);
   }
-  ctx.restore();
-}
-
-function finishArcadeThemeArc(runDone) {
-  const session = themeFx && themeFx.kind === "arc" ? themeFx : null;
-  if (!session) {
-    removeThemeArcLayer();
-    return;
-  }
-  themeFx = null;
-  if (session.raf) {
-    window.cancelAnimationFrame(session.raf);
-    session.raf = 0;
-  }
-  if (session.failSafeTimer) {
-    window.clearTimeout(session.failSafeTimer);
-    session.failSafeTimer = 0;
-  }
-  removeThemeArcLayer();
-  if (runDone && typeof session.onDone === "function") session.onDone();
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
 }
 
 function playArcadeThemeArc(event, onDone) {
   cancelThemeFx(false);
   const pt = themeFxPoint(event);
   const radius = themeFxRadius(pt.x, pt.y);
+  const root = document.documentElement;
+
+  const resetReveal = function () {
+    root.classList.remove("is-theme-arc-reveal");
+    root.style.removeProperty("--theme-arc-x");
+    root.style.removeProperty("--theme-arc-y");
+    root.style.removeProperty("--theme-arc-r");
+  };
+
+  // 圈里不再压黑幕，而是直接露出真正的街机主题：
+  // View Transition 会把"切换后的新页面"拍成一张快照，我们给这张快照一个圆形 clip，
+  // 半径从 0 涨到盖满全屏。于是圈内 = 街机页，圈外 = 旧主题页，边界就是电流环。
+  if (typeof document.startViewTransition !== "function") {
+    resetReveal();
+    if (typeof onDone === "function") onDone();
+    return;
+  }
+
+  root.style.setProperty("--theme-arc-x", pt.x + "px");
+  root.style.setProperty("--theme-arc-y", pt.y + "px");
+  root.style.setProperty("--theme-arc-r", "0px");
+  root.classList.add("is-theme-arc-reveal");
+
+  let vt = null;
+  try {
+    // onDone 就是 requestThemeChange 传进来的 applyTheme，必须在 update 回调里同步执行，
+    // 快照才会拍到街机版本。
+    vt = document.startViewTransition(function () {
+      if (typeof onDone === "function") onDone();
+      else applyTheme("arcade", true);
+    });
+  } catch (err) {
+    resetReveal();
+    if (typeof onDone === "function") onDone();
+    return;
+  }
+
   const layer = document.createElement("div");
   layer.id = "zhtan-theme-arc";
   layer.className = "zhtan-theme-arc";
   layer.setAttribute("aria-hidden", "true");
+  layer.setAttribute("popover", "manual");
   const canvas = document.createElement("canvas");
   canvas.className = "zhtan-theme-arc-canvas";
   layer.append(canvas);
@@ -4275,6 +4289,7 @@ function playArcadeThemeArc(event, onDone) {
   const size = sizeArcadeFxCanvas(canvas, w, h, dpr);
   const session = {
     kind: "arc",
+    vt: vt,
     layer: layer,
     canvas: canvas,
     ctx: canvas.getContext("2d"),
@@ -4285,38 +4300,63 @@ function playArcadeThemeArc(event, onDone) {
     h: size.h,
     dpr: size.dpr,
     seed: Math.floor(Math.random() * 99991) + 1,
-    start: performance.now(),
+    start: 0,
     raf: 0,
     failSafeTimer: 0,
-    onDone: onDone,
   };
   themeFx = session;
+  // 电流环要盖在 View Transition 的快照之上，普通 z-index 压不过 top layer，
+  // 所以这一层用 popover 进 top layer。
+  try { layer.showPopover(); } catch (err) {}
   paintThemeArcFrame(session, 0);
-  let applied = false;
-  const tick = function (now) {
+
+  const stopRaf = function () {
+    if (session.raf) {
+      window.cancelAnimationFrame(session.raf);
+      session.raf = 0;
+    }
+  };
+  const teardown = function () {
+    stopRaf();
+    if (session.failSafeTimer) {
+      window.clearTimeout(session.failSafeTimer);
+      session.failSafeTimer = 0;
+    }
+    if (themeFx === session) themeFx = null;
+    // removeThemeArcLayer 里会一并清掉 is-theme-arc-reveal 和 --theme-arc-*
+    removeThemeArcLayer();
+  };
+  const begin = function () {
     if (themeFx !== session) return;
-    const t = Math.min(1, (now - session.start) / THEME_ARC_MS);
-    const eased = 1 - Math.pow(1 - t, 2);
-    paintThemeArcFrame(session, eased);
-    // t=0.9 时暗区已经盖住整屏，这时候切主题完全看不出来；
-    // 剩下的 10% 把暗幕淡掉，直接露出街机页面，避免结尾停一段纯黑。
-    if (!applied && t >= 0.9) {
-      applied = true;
-      if (typeof session.onDone === "function") session.onDone();
-    }
-    if (applied) {
-      session.layer.style.opacity = Math.max(0, 1 - (t - 0.9) / 0.1).toFixed(3);
-    }
-    if (t >= 1) {
-      finishArcadeThemeArc(!applied);
-      return;
-    }
+    // 计时从 vt.ready 才开始：旧页快照要拍一两百毫秒，这段时间主题还没切，
+    // 圈要是提前跑起来，前几帧圈内会露着旧页，和"圈里是街机"矛盾。
+    session.start = performance.now();
+    const tick = function (now) {
+      if (themeFx !== session) return;
+      const t = Math.min(1, (now - session.start) / THEME_ARC_MS);
+      const eased = 1 - Math.pow(1 - t, 2);
+      root.style.setProperty("--theme-arc-r", Math.max(6, eased * radius).toFixed(1) + "px");
+      paintThemeArcFrame(session, eased);
+      if (t >= 1) {
+        // 圈扩满了就停 rAF，但转场层和 class 必须等 View Transition 真正结束再撤：
+        // 提前撤 class 会让快照退回 UA 默认的交叉淡入，闪出一帧发灰的画面。
+        stopRaf();
+        return;
+      }
+      session.raf = window.requestAnimationFrame(tick);
+    };
     session.raf = window.requestAnimationFrame(tick);
   };
-  session.raf = window.requestAnimationFrame(tick);
+
+  if (vt && vt.ready && typeof vt.ready.then === "function") {
+    vt.finished.then(teardown).catch(teardown);
+    vt.ready.then(begin).catch(begin);
+  } else {
+    begin();
+  }
   session.failSafeTimer = window.setTimeout(function () {
-    if (themeFx === session) finishArcadeThemeArc(true);
-  }, THEME_ARC_MS + 80);
+    if (themeFx === session) teardown();
+  }, THEME_ARC_MS + 1200);
 }
 
 function requestThemeChange(mode, persist, event) {

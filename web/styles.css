@@ -5243,6 +5243,50 @@ html[data-surface="app"] .post-preview.is-expand-source {
   pointer-events: none;
 }
 
+/* 电流圈内直接露出街机主题：把新页面快照按圆形 clip 逐步放大，圈外保持旧主题 */
+html.is-theme-arc-reveal::view-transition-group(root),
+html.is-theme-arc-reveal::view-transition-old(root),
+html.is-theme-arc-reveal::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html.is-theme-arc-reveal::view-transition-old(root) {
+  z-index: 1;
+}
+
+html.is-theme-arc-reveal::view-transition-new(root) {
+  z-index: 2;
+  clip-path: circle(var(--theme-arc-r, 0px) at var(--theme-arc-x, 50%) var(--theme-arc-y, 50%));
+  /* 这条"空转"动画不是视觉效果，是给 View Transition 撑时长用的：
+     伪元素的动画全部为 none 时，VT 判定时长为 0 会立刻结束，
+     旧页快照当场被移除，圈外就会直接露出已经切成街机的实时页面。
+     挂一个 1000ms 只改 opacity 的动画，快照才会一直留到圆扩满整屏。 */
+  animation: zhtan-arc-vt-hold 1000ms linear both;
+}
+
+@keyframes zhtan-arc-vt-hold {
+  from { opacity: 1; }
+  to { opacity: 1; }
+}
+
+/* 电流环要压在 View Transition 快照之上，所以用 popover 进 top layer，
+   这里把 UA 的 popover 默认样式（auto margin / border / 背景）全部清掉 */
+#zhtan-theme-arc[popover] {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+  color: inherit;
+}
+
 html.is-theme-circle-reveal::view-transition-group(root) {
   animation: none;
 }
