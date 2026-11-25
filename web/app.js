@@ -3904,8 +3904,8 @@ let uiFrameRaf = 0;
 let uiFrameAcc = 0;
 let uiFrameLast = 0;
 
-const ARCADE_TEAR_MS = 820;
-const ARCADE_TEAR_FRAMES = 49;
+const ARCADE_TEAR_MS = 1060;
+const ARCADE_TEAR_FRAMES = 62;
 const ARCADE_TEAR_BAND = 8;
 /* t534: longer arcade snow, still ~60 logical fps */
 const ARCADE_SNOW_MS = 1100;
@@ -4507,10 +4507,10 @@ function applyTearClip(el, rects) {
 }
 
 /* t552-tear-edge-start
-   故障转场 v2：账户页不再整幅横切，而是被撕成大量短条纹。
-   - 左右两侧条纹更密，中间更轻
-   - 条纹宽窄长短不一，绝不左右贯穿
-   - 洞用「反向 clip-path」打出来，洞里露出下层工作台
+   故障转场 v3（预览调参版）
+   - 条纹更长更粗，纵向厚度与横向长度都放宽
+   - 颜色饱和度提高，亮度/不透明度整体上抬
+   - 覆盖范围更密，整体更明显
 */
 function tearClamp(v, a, b) {
   if (v < a) return a;
@@ -4528,22 +4528,28 @@ function tearRand(seed) {
   };
 }
 
+const TEAR_CY = "rgba(0,255,255,";
+const TEAR_MG = "rgba(255,0,235,";
+const TEAR_WT = "rgba(240,248,255,";
+const TEAR_YL = "rgba(255,255,0,";
+const TEAR_BL = "rgba(0,96,255,";
+
 // 越靠左右两侧权重越高，中间接近 0
 function tearEdgeWeight(x, w, total) {
   const cx = (x + w / 2) / Math.max(1, total);
-  return Math.pow(Math.min(1, Math.abs(cx - 0.5) * 2), 1.65);
+  return Math.pow(Math.min(1, Math.abs(cx - 0.5) * 2), 1.5);
 }
 
 // 贴边取一段短条纹：宽窄随机，偶尔允许落在中间
 function tearEdgeRect(rnd, total, tall) {
-  const maxW = total * (tall ? 0.2 : 0.3);
-  let w = 18 + Math.pow(rnd(), 1.7) * maxW;
+  const maxW = total * (tall ? 0.32 : 0.46);
+  let w = 24 + Math.pow(rnd(), 1.6) * maxW;
   if (w > maxW) w = maxW;
   const side = rnd() < 0.5 ? -1 : 1;
   const t = Math.pow(rnd(), 1.5);
   const room = Math.max(0, total * 0.46 - w);
   let x = side < 0 ? t * room : total - w - t * room;
-  if (rnd() < 0.08) x = total * 0.24 + rnd() * Math.max(1, total * 0.52 - w);
+  if (rnd() < 0.08) x = total * 0.2 + rnd() * Math.max(1, total * 0.6 - w);
   return { x: Math.round(x), w: Math.round(w) };
 }
 
@@ -4552,14 +4558,14 @@ function buildArcadeTearSpec(w, h, seed) {
   const rnd = tearRand(seed);
   const items = [];
   let idx = 0;
-  const clusters = 28;
+  const clusters = 34;
   for (let ci = 0; ci < clusters; ci += 1) {
-    const cy = (0.05 + rnd() * 0.9) * h;
-    const spread = 5 + rnd() * 30;
-    const segs = 2 + Math.floor(rnd() * 7);
+    const cy = (0.04 + rnd() * 0.93) * h;
+    const spread = 6 + rnd() * 40;
+    const segs = 3 + Math.floor(rnd() * 8);
     for (let s = 0; s < segs; s += 1) {
-      const tall = rnd() < 0.2;
-      const bh = tall ? 10 + rnd() * 26 : 2 + rnd() * 8;
+      const tall = rnd() < 0.22;
+      const bh = tall ? 14 + rnd() * 46 : 3 + rnd() * 15;
       const r = tearEdgeRect(rnd, w, tall);
       const y = cy + (rnd() - 0.5) * spread;
       items.push({
@@ -4575,7 +4581,7 @@ function buildArcadeTearSpec(w, h, seed) {
       idx += 1;
     }
   }
-  // 挑 14 条作为「错位碎片」，让一部分条纹整段横向滑出去
+  // 挑 18 条作为「错位碎片」，让一部分条纹整段横向滑出去
   const order = items.map(function (it) { return it.i; });
   for (let k = order.length - 1; k > 0; k -= 1) {
     const j = Math.floor(rnd() * (k + 1));
@@ -4583,7 +4589,7 @@ function buildArcadeTearSpec(w, h, seed) {
     order[k] = order[j];
     order[j] = tmp;
   }
-  const shardCount = Math.min(items.length, 14);
+  const shardCount = Math.min(items.length, 18);
   for (let k = 0; k < shardCount; k += 1) items[order[k]].shard = true;
   return items;
 }
@@ -4624,36 +4630,35 @@ function paintArcadeLiveTear(session) {
   // 强度曲线：起手拉起，收尾落下
   let amt;
   if (session.closing) {
-    amt = p < 0.1 ? 0.6 + 0.4 * (p / 0.1) : 1;
+    amt = p < 0.1 ? 0.62 + 0.38 * (p / 0.1) : 1;
     if (p > 0.86) amt = Math.max(0, 1 - (p - 0.86) / 0.14);
   } else if (p < 0.14) {
-    amt = 0.55 + 0.45 * (p / 0.14);
+    amt = 0.58 + 0.42 * (p / 0.14);
   } else if (p < 0.6) {
     amt = 1;
   } else {
     amt = Math.max(0, 1 - (p - 0.6) / 0.4);
   }
 
-  // 撕开程度：关闭 0→1（账户页被撕掉、露出工作台），打开 1→0（重新拼回来）
+  // 撕开程度：关闭 0→1，打开 1→0
   const reveal = session.closing
     ? tearClamp((p - 0.04) / 0.74, 0, 1)
     : tearClamp(1 - p / 0.8, 0, 1);
 
-  const density = 0.28 + 0.72 * amt;
+  const density = 0.32 + 0.68 * amt;
   const flick = frame >> 1;
   const holes = [];
   const shards = [];
 
   for (let k = 0; k < spec.length; k += 1) {
     const it = spec[k];
-    const base = it.edge * (0.12 + 0.88 * reveal) * (0.5 + 0.5 * density);
+    const base = it.edge * (0.2 + 0.8 * reveal) * (0.6 + 0.4 * density);
     const roll = hash01(it.i, 17);
-    // 稳定成员 + 少量逐帧闪烁的补丁，越靠边越容易闪
-    const live = roll <= base || (roll <= base + 0.13 * it.edge && hash01(it.i, flick) < 0.42);
+    const live = roll <= base || (roll <= base + 0.16 * it.edge && hash01(it.i, flick) < 0.45);
     if (!live) continue;
 
-    const bh = Math.max(1, Math.round(it.h * (0.45 + 0.75 * reveal)));
-    const dy = Math.round((hash01(it.i, flick) - 0.5) * 3);
+    const bh = Math.max(1, Math.round(it.h * (0.5 + 0.85 * reveal)));
+    const dy = Math.round((hash01(it.i, flick) - 0.5) * 4);
     const y = tearClamp(it.y + dy, 0, h - bh);
     holes.push({ x: it.x, y: y, w: it.w, h: bh, hot: it.hot });
     if (it.shard) shards.push({ x: it.x, y: y, w: it.w, h: bh });
@@ -4663,8 +4668,8 @@ function paintArcadeLiveTear(session) {
 
   // 收尾淡出 / 起手淡入，避免最后一帧像硬切
   const fade = session.closing
-    ? (p < 0.78 ? 1 : Math.max(0, 1 - (p - 0.78) / 0.22))
-    : Math.min(1, p / 0.26);
+    ? (p < 0.8 ? 1 : Math.max(0, 1 - (p - 0.8) / 0.2))
+    : Math.min(1, p / 0.24);
   if (copies.base) copies.base.style.opacity = fade.toFixed(3);
   if (copies.shards) copies.shards.style.opacity = fade.toFixed(3);
   if (session.glow) session.glow.style.opacity = fade.toFixed(3);
@@ -4673,13 +4678,11 @@ function paintArcadeLiveTear(session) {
 
   if (copies.shards) {
     if (!shards.length) {
-      // 这一帧没有命中碎片，整层隐藏，避免无裁剪的整页副本盖住撕口
       copies.shards.style.display = "none";
     } else {
       copies.shards.style.display = "";
       applyTearClip(copies.shards, shards);
-      // 碎片整层横向滑出去，看起来像被扯断后错位
-      const swing = Math.sin(p * Math.PI) * (16 + 92 * reveal);
+      const swing = Math.sin(p * Math.PI) * (22 + 118 * reveal);
       const dir = hash01(session.seed, 3) < 0.5 ? -1 : 1;
       copies.shards.style.transform =
         "translate3d(" + (dir * swing).toFixed(1) + "px,0,0)";
@@ -4704,93 +4707,90 @@ function paintArcadeTearGlow(session, holes, reveal, amt, density) {
 
   const frame = session.frame;
   const flick = frame >> 1;
-  const strength = 0.45 + 0.55 * amt;
+  const strength = 0.62 + 0.38 * amt;
 
   // 1) 撕口细边光：只画在条纹自身宽度上，不横贯
   for (let i = 0; i < holes.length; i += 1) {
     const o = holes[i];
     if (o.h < 1) continue;
-    ctx.fillStyle = o.hot ? "rgba(0,240,255,0.40)" : "rgba(255,43,214,0.34)";
+    ctx.fillStyle = o.hot ? TEAR_CY + "0.62)" : TEAR_MG + "0.55)";
     ctx.fillRect(o.x, o.y, o.w, 1);
-    ctx.fillStyle = "rgba(232,240,255,0.22)";
+    ctx.fillStyle = TEAR_WT + "0.32)";
     ctx.fillRect(o.x, o.y + o.h - 1, o.w, 1);
     if (o.h > 8) {
-      ctx.fillStyle = "rgba(0,240,255,0.05)";
+      ctx.fillStyle = TEAR_CY + "0.09)";
       ctx.fillRect(o.x, o.y + 1, o.w, o.h - 2);
     }
   }
 
   // 2) 贴边细亮条：越靠边越密
-  for (let i = 0; i < 96; i += 1) {
-    if (hash01(i, 31) > 0.3 + 0.7 * amt) continue;
+  for (let i = 0; i < 120; i += 1) {
+    if (hash01(i, 31) > 0.34 + 0.66 * amt) continue;
     const left = hash01(i, 41) < 0.5;
-    const y = (0.05 + hash01(i, 43) * 0.92) * h;
-    const bw = 12 + Math.pow(hash01(i, 47), 1.6) * 92;
-    const bh = 1 + Math.pow(hash01(i, 53), 1.5) * 2;
-    const x = left ? hash01(i, 59) * w * 0.11 : w - bw - hash01(i, 61) * w * 0.11;
-    const a = (0.12 + hash01(i, 63) * 0.26) * strength;
+    const y = (0.04 + hash01(i, 43) * 0.94) * h;
+    const bw = 16 + Math.pow(hash01(i, 47), 1.5) * 130;
+    const bh = 1 + Math.pow(hash01(i, 53), 1.4) * 4;
+    const x = left ? hash01(i, 59) * w * 0.13 : w - bw - hash01(i, 61) * w * 0.13;
+    const a = (0.2 + hash01(i, 63) * 0.4) * strength;
     const pick = hash01(i, 67);
     ctx.fillStyle =
       pick < 0.45
-        ? "rgba(0,240,255," + a.toFixed(3) + ")"
+        ? TEAR_CY + a.toFixed(3) + ")"
         : pick < 0.8
-        ? "rgba(255,43,214," + a.toFixed(3) + ")"
-        : "rgba(232,240,255," + a.toFixed(3) + ")";
+        ? TEAR_MG + a.toFixed(3) + ")"
+        : TEAR_WT + a.toFixed(3) + ")";
     ctx.fillRect(x, y, bw, bh);
   }
 
   // 3) 短亮条：宽窄长短不一，绝不横贯
-  for (let i = 0; i < 96; i += 1) {
-    const y = (0.05 + hash01(i, 71) * 0.92) * h;
-    const bh = hash01(i, 73) < 0.68 ? 1 : 2 + Math.floor(hash01(i, 79) * 2);
-    const bw = 14 + Math.pow(hash01(i, 83), 1.6) * w * 0.15;
+  for (let i = 0; i < 130; i += 1) {
+    const y = (0.04 + hash01(i, 71) * 0.94) * h;
+    const bh = hash01(i, 73) < 0.6 ? 1 : 2 + Math.floor(hash01(i, 79) * 4);
+    const bw = 18 + Math.pow(hash01(i, 83), 1.5) * w * 0.26;
     const left = hash01(i, 89) < 0.5;
     const t = Math.pow(hash01(i, 97), 1.4);
     const room = Math.max(0, w * 0.5 - bw);
     const x = left ? t * room : w - bw - t * room;
     const e = tearEdgeWeight(x, bw, w);
-    if (hash01(i, 101) > e * (0.25 + 0.75 * reveal) * (0.4 + 0.6 * density)) continue;
-    const a = (0.1 + hash01(i, 103) * 0.26) * strength;
-    ctx.fillStyle =
-      hash01(i, 107) < 0.55
-        ? "rgba(0,240,255," + a.toFixed(3) + ")"
-        : "rgba(255,43,214," + a.toFixed(3) + ")";
+    if (hash01(i, 101) > e * (0.3 + 0.7 * reveal) * (0.45 + 0.55 * density)) continue;
+    const a = (0.18 + hash01(i, 103) * 0.4) * strength;
+    ctx.fillStyle = hash01(i, 107) < 0.55 ? TEAR_CY + a.toFixed(3) + ")" : TEAR_MG + a.toFixed(3) + ")";
     ctx.fillRect(x, y, bw, bh);
-    if (hash01(i, 109) < 0.3) {
-      ctx.fillStyle = "rgba(232,240,255," + (a * 0.45).toFixed(3) + ")";
+    if (hash01(i, 109) < 0.32) {
+      ctx.fillStyle = TEAR_WT + (a * 0.5).toFixed(3) + ")";
       ctx.fillRect(x, y - 1, bw * (0.35 + hash01(i, 113) * 0.5), 1);
     }
   }
 
   // 4) 横向拉伸糊条：故障最典型的特征
-  for (let i = 0; i < 14; i += 1) {
+  for (let i = 0; i < 20; i += 1) {
     const left = hash01(i, 127) < 0.5;
-    const y = (0.06 + hash01(i, 131) * 0.88) * h;
-    const bh = 3 + Math.pow(hash01(i, 137), 1.6) * 9;
-    const bw = 60 + hash01(i, 139) * 180;
-    const x = left ? hash01(i, 149) * w * 0.28 : w - bw - hash01(i, 151) * w * 0.28;
-    const a = (0.07 + hash01(i, 157) * 0.11) * strength;
+    const y = (0.05 + hash01(i, 131) * 0.9) * h;
+    const bh = 4 + Math.pow(hash01(i, 137), 1.6) * 16;
+    const bw = 80 + hash01(i, 139) * 260;
+    const x = left ? hash01(i, 149) * w * 0.3 : w - bw - hash01(i, 151) * w * 0.3;
+    const a = (0.12 + hash01(i, 157) * 0.16) * strength;
     const g = ctx.createLinearGradient(x, 0, x + bw, 0);
-    g.addColorStop(0, "rgba(0,240,255,0)");
-    g.addColorStop(0.35, "rgba(0,240,255," + a.toFixed(3) + ")");
-    g.addColorStop(0.62, "rgba(255,43,214," + (a * 0.85).toFixed(3) + ")");
-    g.addColorStop(1, "rgba(255,43,214,0)");
+    g.addColorStop(0, TEAR_CY + "0)");
+    g.addColorStop(0.35, TEAR_CY + a.toFixed(3) + ")");
+    g.addColorStop(0.62, TEAR_MG + (a * 0.9).toFixed(3) + ")");
+    g.addColorStop(1, TEAR_MG + "0)");
     ctx.fillStyle = g;
     ctx.fillRect(x, y, bw, bh);
   }
 
   // 5) 竖向 datamosh 拖影，只出现在两侧；左右也要淡出，避免出现硬边灰块
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < 12; i += 1) {
     const left = hash01(i, 163) < 0.5;
-    const x = left ? hash01(i, 167) * w * 0.3 : w - hash01(i, 173) * w * 0.3 - 60;
-    const y = (0.08 + hash01(i, 179) * 0.76) * h;
-    const bw = 20 + hash01(i, 181) * 90;
-    const bh = 10 + hash01(i, 191) * 44;
-    const peak = 0.1 * strength;
+    const x = left ? hash01(i, 167) * w * 0.3 : w - hash01(i, 173) * w * 0.3 - 70;
+    const y = (0.06 + hash01(i, 179) * 0.8) * h;
+    const bw = 24 + hash01(i, 181) * 120;
+    const bh = 14 + hash01(i, 191) * 60;
+    const peak = 0.16 * strength;
     const g = ctx.createLinearGradient(x, 0, x + bw, 0);
-    g.addColorStop(0, "rgba(232,240,255,0)");
-    g.addColorStop(0.45, "rgba(232,240,255," + peak.toFixed(3) + ")");
-    g.addColorStop(1, "rgba(232,240,255,0)");
+    g.addColorStop(0, TEAR_WT + "0)");
+    g.addColorStop(0.45, TEAR_WT + peak.toFixed(3) + ")");
+    g.addColorStop(1, TEAR_WT + "0)");
     ctx.fillStyle = g;
     const slices = 7;
     for (let k = 0; k < slices; k += 1) {
@@ -4802,31 +4802,25 @@ function paintArcadeTearGlow(session, holes, reveal, amt, density) {
   }
 
   // 6) 漂浮小像素块，集中在两侧
-  const pal = [
-    "rgba(0,240,255,",
-    "rgba(255,43,214,",
-    "rgba(255,230,0,",
-    "rgba(47,107,255,",
-    "rgba(232,240,255,",
-  ];
-  for (let i = 0; i < 22; i += 1) {
-    const s = hash01(i, 193) < 0.8 ? 4 : 8;
+  const pal = [TEAR_CY, TEAR_MG, TEAR_YL, TEAR_BL, TEAR_WT];
+  for (let i = 0; i < 30; i += 1) {
+    const s = hash01(i, 193) < 0.78 ? 6 : 10;
     const left = hash01(i, 197) < 0.5;
     const x = left ? hash01(i, 199) * w * 0.34 : w - hash01(i, 211) * w * 0.34 - s;
-    const y = Math.floor(((0.05 + hash01(i, 223) * 0.9) * h) / 8) * 8;
-    const a = (0.16 + hash01(i, 227) * 0.3) * strength;
+    const y = Math.floor(((0.04 + hash01(i, 223) * 0.92) * h) / 8) * 8;
+    const a = (0.26 + hash01(i, 227) * 0.4) * strength;
     const tint = pal[Math.floor(hash01(i, 229) * pal.length)];
     ctx.fillStyle = tint + a.toFixed(3) + ")";
     ctx.fillRect(Math.floor(x / 8) * 8, y, s, s);
   }
 
   // 7) 极少量逐帧噪点，避免画面太干净
-  for (let i = 0; i < 34; i += 1) {
+  for (let i = 0; i < 40; i += 1) {
     if (hash01(i, flick) < 0.55) continue;
     const left = hash01(i, 233) < 0.5;
     const x = left ? hash01(i, 239) * w * 0.4 : w - hash01(i, 241) * w * 0.4;
     const y = Math.floor(hash01(i, 251) * h);
-    ctx.fillStyle = "rgba(232,240,255,0.14)";
+    ctx.fillStyle = TEAR_WT + "0.2)";
     ctx.fillRect(x, y, 2, 1);
   }
 }
