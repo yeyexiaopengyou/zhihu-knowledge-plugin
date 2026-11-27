@@ -9,14 +9,13 @@ import { quotaOnFailure } from './quota.js';
 export function readFinalKey(directory = fileURLToPath(new URL('../', import.meta.url))) {
   const candidates = ['知乎_key.txt', '知乎_key'].map(name => path.join(directory, name)).filter(existsSync);
   if (candidates.length > 1) throw new Error('同时存在两个知乎_key文件，请只保留一个作为密钥来源');
-  // 没有 key 文件时允许走环境变量（ZHIDA_API_KEY / ZHIHU_ACCESS_SECRET），方便只用 .env 部署
-  if (!candidates.length) return (process.env.ZHIDA_API_KEY || process.env.ZHIHU_ACCESS_SECRET || '').trim();
+  if (!candidates.length) return (process.env.ZHIHU_ACCESS_SECRET || '').trim();
   const raw = readFileSync(candidates[0], 'utf8').replace(/^\uFEFF/u, '').trim();
   if (!/^[A-Za-z0-9_.-]{8,8192}$/u.test(raw)) throw new Error('知乎_key文件应只包含密钥，不包含多行说明');
   return raw;
 }
 
-export function readModelConfig(env = process.env, { readSecret = readFinalKey } = {}) {
+export function readModelConfig(env = process.env, { readSecret = () => env.ZHIDA_API_KEY?.trim() || env.ZHIHU_ACCESS_SECRET?.trim() || readFinalKey() } = {}) {
   const baseUrl = 'https://developer.zhihu.com/v1';
   const model = env.ZHIDA_MODEL?.trim() || 'zhida-fast-1p5';
   if (!['zhida-fast-1p5', 'zhida-thinking-1p5'].includes(model)) throw new Error('ZHIDA_MODEL must be a documented context-capable Zhida model');
@@ -85,7 +84,16 @@ export class AutomaticQuestionnaireService {
       const cacheKey = (this.client.info().cacheKey || 'final-api') + (forSearch ? ':search' : '');
       pending = await this.manual.prepare(token, { ...input, providerCacheKey: cacheKey }, { compact: true, forSearch });
       if (pending.restored) return { ...pending.restored, cached: true };
-      const generated = await this.client.generate(pending.prompt, { questionnaireOnly: pending.compact });
+      const options = { questionnaireOnly: pending.compact };
+      const startedAt = Date.now();
+      let generated;
+      try {
+        generated = await this.client.generate(pending.prompt, options);
+      } catch (error) {
+        // Retry only a quick formatting failure, within the inline client's timeout.
+        if (!forSearch || error.code !== 'model_invalid_json' || Date.now() - startedAt > 8000) throw error;
+        generated = await this.client.generate('仅输出一个完整 JSON 对象，从 { 开始到 } 结束，不附说明。\n' + pending.prompt, options);
+      }
       if (!forSearch && generated.output?.applicable === true && generated.output.research?.status === 'unavailable' && freshnessRequirement(input.query, this.manual.service.now()).required) {
         generated.output = { ...generated.output, applicable: false, reason: '此问题需要先核验最新事件或政策资料。当前返回未取得可核验资料，暂不生成泛化问卷；请补充可信来源。', topic: null, questions: [], knownFacts: [] };
       }

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261126a" />
+  <link rel="stylesheet" href="./styles.css?v=20261127e" />
   <link rel="stylesheet" href="./cardtape.css?v=20261126d" />
   <link rel="stylesheet" href="./cover.css?v=20261121e" />
   <link rel="stylesheet" href="./debate-stage.css?v=8" />
@@ -84,18 +84,28 @@
     </section>
 
     <section id="view-questionnaire" class="view" data-view="questionnaire" aria-labelledby="questionnaire-title">
-      <div class="pane search-questionnaire">
-        <h1 id="questionnaire-title">情景问卷</h1>
-        <p class="search-questionnaire-query" id="questionnaire-query"></p>
+      <div class="search-questionnaire">
+        <header class="angle-header">
+          <div class="angle-heading"><h1 id="questionnaire-title">定制事件梳理视角</h1><span class="angle-badge"><span aria-hidden="true">☷</span> 按需筛选</span></div>
+          <p>勾选你最关心的信息维度；如果不确定，可直接跳过查看综合概览。</p>
+          <div class="angle-topic"><b>当前话题</b><span id="questionnaire-query"></span></div>
+        </header>
         <p id="questionnaire-status" role="status"></p>
         <form id="questionnaire-form" hidden>
           <div id="questionnaire-questions"></div>
-          <button class="btn-primary" id="questionnaire-submit" type="submit">提交并查看筛选结果</button>
+          <details id="angle-extra"><summary>补充其他想了解的角度</summary>
+            <div class="angle-editor"><input id="angle-input" aria-label="补充角度" placeholder="输入角度，回车添加（限 40 字）"><button type="button" id="angle-add">添加</button></div>
+          </details>
+          <div id="angle-custom" class="angle-chips"></div>
         </form>
-        <div class="search-questionnaire-actions">
-          <button class="btn-secondary" id="questionnaire-skip" type="button">跳过问卷</button>
-          <button class="btn-secondary" id="questionnaire-retry" type="button" hidden>重试</button>
-        </div>
+        <footer class="angle-footer">
+          <div class="angle-count"><span id="angle-count" aria-live="polite"></span><button id="angle-clear" type="button" hidden>清空</button></div>
+          <div class="angle-actions">
+            <button id="questionnaire-skip" type="button">跳过，直接查看</button>
+            <button id="questionnaire-retry" type="button" hidden>重试</button>
+            <button id="questionnaire-submit" type="submit" form="questionnaire-form">查看综合概览</button>
+          </div>
+        </footer>
       </div>
     </section>
 
@@ -103,24 +113,17 @@
       <div class="query-block">
         <p class="query-label">当前问题</p>
         <h1 id="results-query" class="query-title"></h1>
+        <div id="result-angles" class="result-angles" aria-label="已生效视角"></div>
         <p id="results-scenario" hidden></p>
         <div id="kw-bar" class="kw-bar" hidden>
           <div id="kw-list" class="kw-list" role="list" aria-label="关键词，从左到右重要程度逐渐降低，可拖动调整"></div>
-          <p class="kw-note">从左到右，重要程度逐渐降低，可拖动调整</p>
+          <div class="kw-note">拖动调整权重，越靠左越重要
+            <button type="button" id="kw-reset" hidden>恢复默认顺序</button>
+          </div>
         </div>
+        <details id="results-assistant"><summary>知探助手</summary></details>
         <div id="demo-topics" class="demo-topics hidden" hidden></div>
         <p id="sample-note" class="sample-note"></p>
-      </div>
-
-      <div class="toolbar">
-        <div class="tag-row" role="group" aria-label="按本题筛选">
-          <div id="tag-filters"></div>
-        </div>
-        <div class="sort-row" role="group" aria-label="排序">
-          <span class="toolbar-label">排序</span>
-          <div id="sort-options" class="chip-row"></div>
-          <div id="lived-toggle" class="chip-row"></div>
-        </div>
       </div>
 
       <div class="results-layout">
@@ -137,6 +140,11 @@
         <div class="results-main">
           <div class="results-feed" id="results-feed">
             <h2 id="zhihu-views-title" class="feed-title">知乎观点</h2>
+            <div class="toolbar result-toolbar">
+              <div class="tag-row" role="group" aria-label="内容类型"><span class="toolbar-label">内容类型</span><div id="tag-filters"></div></div>
+              <div class="sort-row" role="group" aria-label="排序"><span class="toolbar-label">排序</span><div id="sort-options" class="chip-row"></div></div>
+              <div id="lived-toggle" class="chip-row"></div>
+            </div>
             <div id="result-list" class="result-list"></div>
             <p id="empty-filter" class="empty-filter hidden">没有符合当前筛选的示意问答。</p>
             <section id="web-facts" class="web-facts" aria-labelledby="web-facts-title">
@@ -149,8 +157,9 @@
           </div>
 
           <section id="contrast" class="contrast" aria-labelledby="contrast-title">
-            <h2 id="contrast-title">对照说法</h2>
-            <p class="contrast-lead">先选一个对照点。两侧会列出依据，点来源会滚到并高亮对应结果卡片。</p>
+            <div class="compare-heading"><h2 id="contrast-title">对照说法</h2><button id="compare-wide" class="chip" type="button">宽屏对照</button></div>
+            <p id="compare-default" class="contrast-lead" hidden>已按你的视角默认展开</p>
+            <dialog id="compare-dialog" aria-labelledby="compare-dialog-title"><div class="compare-heading"><h2 id="compare-dialog-title">宽屏对照</h2><button type="button" class="chip" id="compare-close">关闭</button></div><div id="compare-wide-sides" class="contrast-sides"></div></dialog>
             <div id="contrast-dims" class="bubble-row contrast-dims" hidden></div>
             <p id="contrast-reason" class="contrast-reason"></p>
             <div id="contrast-sides" class="contrast-sides"></div>
@@ -348,8 +357,8 @@
   <script src="./pixel-hero.js?v=4"></script>
   <script src="./debate-stage.js?v=8"></script>
   <script src="./cover.js?v=20261125b"></script>
-  <script src="./app.js?v=20261126a"></script>
-  <script src="./debate-collect.js?v=2"></script>
+  <script src="./app.js?v=20261127e"></script>
+  <script src="./debate-collect.js?v=3"></script>
   <dialog id="tape-dialog" class="pane" aria-labelledby="tape-title">
     <h2 id="tape-title">选择要保存的片段</h2>
     <form id="tape-form">

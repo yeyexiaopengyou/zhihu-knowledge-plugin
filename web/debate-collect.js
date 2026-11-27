@@ -156,11 +156,11 @@
   }
 
   /* 默认勾选：原帖原话 / 判据 / 结论；立场、分身发言、你的发言留空让用户自己勾 */
-  function defaultPicked(groups) {
+  function defaultPicked(groups, bulkPick) {
     var picked = {};
     groups.forEach(function (group) {
       group.items.forEach(function (item, i) {
-        picked[group.key + ":" + i] = group.off ? 0 : 1;
+        picked[group.key + ":" + i] = bulkPick ?? (group.off ? 0 : 1);
       });
     });
     return picked;
@@ -187,6 +187,36 @@
     if (state.save) state.save.disabled = picked === 0;
   }
 
+  function renderGroups(body) {
+    body.replaceChildren();
+    state.boxes = [];
+    state.groups.forEach(function (group) {
+      var field = el("fieldset", "dcp-group");
+      var legend = el("legend", "dcp-legend");
+      legend.appendChild(text(el("b"), group.title));
+      legend.appendChild(text(el("small"), " · " + group.items.length + " 项" + (group.hint ? " · " + group.hint : "")));
+      field.appendChild(legend);
+      group.items.forEach(function (item, i) {
+        var key = group.key + ":" + i;
+        var row = el("label", "dcp-row");
+        var box = el("input", "dcp-box");
+        box.type = "checkbox";
+        box.checked = !!state.picked[key];
+        box.addEventListener("change", function () {
+          state.bulkPick ??= 0;
+          state.picked[key] = box.checked ? 1 : 0;
+          refreshCount();
+        });
+        state.boxes.push({ box: box, key: key });
+        row.appendChild(box);
+        row.appendChild(text(el("span", "dcp-tag"), item.label));
+        row.appendChild(text(el("span", "dcp-text"), item.text));
+        field.appendChild(row);
+      });
+      body.appendChild(field);
+    });
+  }
+
   function render() {
     var root = overlay();
     root.innerHTML = "";
@@ -202,6 +232,7 @@
     var all = text(el("button", "dcp-chip"), "全选");
     all.type = "button";
     all.addEventListener("click", function () {
+      state.bulkPick = 1;
       Object.keys(state.picked).forEach(function (k) { state.picked[k] = 1; });
       syncBoxes(true);
       refreshCount();
@@ -209,6 +240,7 @@
     var none = text(el("button", "dcp-chip"), "全不选");
     none.type = "button";
     none.addEventListener("click", function () {
+      state.bulkPick = 0;
       Object.keys(state.picked).forEach(function (k) { state.picked[k] = 0; });
       syncBoxes(false);
       refreshCount();
@@ -219,31 +251,7 @@
     panel.appendChild(tools);
 
     var body = el("div", "dcp-body");
-    state.boxes = [];
-    state.groups.forEach(function (group) {
-      var field = el("fieldset", "dcp-group");
-      var legend = el("legend", "dcp-legend");
-      legend.appendChild(text(el("b"), group.title));
-      legend.appendChild(text(el("small"), " · " + group.items.length + " 项" + (group.hint ? " · " + group.hint : "")));
-      field.appendChild(legend);
-      group.items.forEach(function (item, i) {
-        var key = group.key + ":" + i;
-        var row = el("label", "dcp-row");
-        var box = el("input", "dcp-box");
-        box.type = "checkbox";
-        box.checked = !!state.picked[key];
-        box.addEventListener("change", function () {
-          state.picked[key] = box.checked ? 1 : 0;
-          refreshCount();
-        });
-        state.boxes.push({ box: box, key: key });
-        row.appendChild(box);
-        row.appendChild(text(el("span", "dcp-tag"), item.label));
-        row.appendChild(text(el("span", "dcp-text"), item.text));
-        field.appendChild(row);
-      });
-      body.appendChild(field);
-    });
+    renderGroups(body);
     panel.appendChild(body);
 
     var foot = el("footer", "dcp-foot");
@@ -345,24 +353,26 @@
     state.picked = defaultPicked(state.groups);
     render();
 
+    var openedPanel = state;
     var req = (typeof gatewayPost === "function")
       ? gatewayPost("/api/debate/digest", { debate: debate })
       : Promise.resolve({ ok: false });
     Promise.resolve(req).then(function (res) {
-      if (!state) return;
+      if (state !== openedPanel) return;
       state.pending = false;
       if (res && res.ok && res.data) {
         state.digest = res.data;
         state.groups = buildGroups(debate, state.digest);
-        // 重新按默认勾选（原话 / 判据 / 结论）
-        state.picked = defaultPicked(state.groups);
-        render();
+        state.picked = Object.assign(defaultPicked(state.groups, state.bulkPick), state.picked);
+        renderGroups(state.root.querySelector(".dcp-body"));
+        text(state.root.querySelector(".dcp-tip"), "勾你需要的那几句，卡带里只会留下你选的");
+        refreshCount();
       } else {
         var tip = state.root && state.root.querySelector(".dcp-tip");
         if (tip) text(tip, "原帖原话没读到，其余内容照常可选");
       }
     }, function () {
-      if (!state) return;
+      if (state !== openedPanel) return;
       state.pending = false;
       var tip = state.root && state.root.querySelector(".dcp-tip");
       if (tip) text(tip, "原帖原话没读到，其余内容照常可选");

@@ -1,3 +1,4 @@
+import { describePosts, sortSearchItems } from './result-analysis.js';
 import http from "node:http";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
@@ -10,15 +11,21 @@ import { handleDebate } from "./debate.js";
 import { questionUrlFromSource } from "./normalizer.js";
 
 import { createQuestionnaireGateway } from "./topic-context/server.js";
-import { readFinalKey } from "./topic-context/model-api.js";
+import { createStanceAnalysis } from './stance-analysis.js';
+import { createChatModelClient, readModelConfig, readFinalKey } from "./topic-context/model-api.js";
 import { configureZhihuLlm } from "./llm.js";
 
 class RequestError extends Error {}
 
 const appAssets = new Map([
   ["index.html", "text/html"],
-  ...["app.js", "boot.js", "debate-stage.js", "owner-card.js", "tapes.js"].map(name => [name, "text/javascript"]),
-  ...["styles.css", "debate-stage.css", "owner-card.css"].map(name => [name, "text/css"]),
+  ...["boot.js", "pixel-hero.js", "debate-stage.js", "cover.js", "app.js", "debate-collect.js",
+    "owner-card.js", "cardtape.js", "tapes.js"].map(name => [name, "text/javascript"]),
+  ...["styles.css", "cardtape.css", "cover.css", "debate-stage.css", "debate-stage-themes.css",
+    "debate-collect.css", "owner-card.css"].map(name => [name, "text/css"]),
+  ["cover/lanterns.jpg", "image/jpeg"],
+  ["fonts/fusion-pixel-12px-zh_hans.woff2", "font/woff2"],
+  ...["cursors/pointer.png", "cursors/zoom.png"].map(name => [name, "image/png"]),
   ["data/sample-posts.json", "application/json"],
 ]);
 
@@ -83,7 +90,14 @@ export function createApiServer({ config = readConfig(), service, webService } =
     cacheTtlMs: config.cacheTtlMs,
     cacheMaxEntries: config.cacheMaxEntries,
   });
-  const questionnaire = createQuestionnaireGateway({ accessSecret: config.accessSecret });
+  const stance = createStanceAnalysis(createChatModelClient({config: readModelConfig(process.env, {
+    readSecret: () => config.zhidaKey || config.accessSecret || '',
+  })}));
+  const questionnaire = createQuestionnaireGateway({
+    stance,
+    accessSecret: config.accessSecret,
+    modelKey: config.zhidaKey || config.accessSecret,
+  });
   const server = http.createServer(async (req, res) => {
     const pathname = (req.url || "").split("?")[0];
     if (req.method === "GET" && pathname.startsWith("/app/")) {
@@ -92,7 +106,8 @@ export function createApiServer({ config = readConfig(), service, webService } =
       if (!type) return json(res, 404, { error: { code: "not_found", message: "App asset not found" } });
       try {
         const data = await readFile(path.join(ROOT_DIR, "web", file));
-        res.writeHead(200, { "Content-Type": type + "; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+        const contentType = type.startsWith("text/") ? type + "; charset=utf-8" : type;
+        res.writeHead(200, { "Content-Type": contentType, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
         res.end(data);
       } catch {
         json(res, 404, { error: { code: "not_found", message: "App asset not found" } });
@@ -139,7 +154,10 @@ export function createApiServer({ config = readConfig(), service, webService } =
       return;
     }
     try {
-      if (route === "/api/health") {
+      if (route.startsWith("/api/stance/")) {
+        const analysis = await stance.get(route.slice("/api/stance/".length));
+        json(res, analysis ? 200 : 404, analysis || {error:{code:"expired_batch", message:"结果已过期，请重新搜索"}});
+      } else if (route === "/api/health") {
         json(res, 200, postsService.health());
       } else if (route === "/api/web/search") {
         for (const name of url.searchParams.keys()) {
@@ -156,9 +174,17 @@ export function createApiServer({ config = readConfig(), service, webService } =
         if (questionUrl !== null && !questionUrlFromSource(questionUrl)) {
           throw new RequestError("questionUrl must be a valid Zhihu question URL");
         }
-        json(res, 200, related
-          ? await postsService.related(query, limit, exclude || "", questionUrl || "")
-          : await postsService.search(query, limit));
+        if (related) {
+          json(res, 200, await postsService.related(query, limit, exclude || "", questionUrl || ""));
+        } else {
+          const sort = singleParameter(url.searchParams, "sort") || "default";
+          if (!["match", "default", "time", "votes"].includes(sort)) throw new RequestError("Invalid sort");
+          const result = await postsService.search(query, limit);
+          if (!url.searchParams.has("sort")) return json(res, 200, result);
+          const descriptions = describePosts(result.posts, query);
+          const posts = result.posts.map((post, i) => ({ ...post, ...descriptions[i] }));
+          json(res, 200, { ...result, stance_batch: stance.register(query, posts), posts: sortSearchItems(posts, sort), sort: sort === "match" ? "default" : sort, default_compare_tab: "timeline" });
+        }
       } else if (route.startsWith("/api/posts/") && !route.slice(11).includes("/")) {
         let id;
         try { id = decodeURIComponent(route.slice(11)); }

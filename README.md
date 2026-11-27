@@ -38,7 +38,7 @@
 
 ## 运行情景问卷
 
-使用 Node.js 22 或更高版本。将仓库根目录的 `.env.example` 复制为本机的 `backend/.env`，填写 `ZHIHU_ACCESS_SECRET`。也可以把密钥单独保存在 `backend/知乎_key.txt`，文件内只填密钥。问卷、知乎搜索和 AI 帖主共用这项配置，环境变量优先于密钥文件。
+使用 Node.js 22 或更高版本。将仓库根目录的 `.env.example` 复制为本机的 `backend/.env`，填写 `ZHIHU_ACCESS_SECRET`。也可以把密钥单独保存在 `backend/知乎_key.txt`，文件内只填密钥。默认所有知乎功能共用这把密钥。若另行配置 `ZHIDA_API_KEY`，问卷生成、匹配评分、AI 帖主和辩驳使用模型密钥，查帖仍使用原来的搜索密钥。
 
 在仓库根目录运行以下命令，看到 `Posts API listening` 后保持终端开启。
 

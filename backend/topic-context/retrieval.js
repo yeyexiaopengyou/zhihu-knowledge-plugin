@@ -1,3 +1,4 @@
+import { describePosts, matchingFields, sortSearchItems } from '../result-analysis.js';
 import { readFile } from 'node:fs/promises';
 import { normalizeSamplePost } from '../normalizer.js';
 import { filterSamplePosts } from '../posts-service.js';
@@ -58,24 +59,27 @@ export function buildSearchPlan(context) {
   const broadBase = topic.intent === 'search'
     ? (context.originalQuery || topic.subject).trim()
     : focus[topic.domain]?.[topic.intent] || topic.subject;
-  const discipline = context.status === 'answered' ? context.knownFacts?.find(f => f.name === 'discipline')?.value : '';
-  const location = context.status === 'answered' && topic.domain === 'food' ? context.knownFacts?.find(f => f.name === 'location')?.value : '';
+  const discipline = context.status === 'answered' && !context.overview ? context.knownFacts?.find(f => f.name === 'discipline')?.value : '';
+  const location = context.status === 'answered' && !context.overview && topic.domain === 'food' ? context.knownFacts?.find(f => f.name === 'location')?.value : '';
   const base = [discipline, location, broadBase].filter(Boolean).join(' ');
-  const factors = context.status === 'answered' ? context.attributes.flatMap(a => {
+  const factors = context.status === 'answered' && !context.overview ? context.attributes.flatMap(a => {
     if (a.source.type === 'question_text') return [{ term: a.value, value: a.value, source: { ...a.source, questionId: `known_${a.name}` } }];
     if (a.searchTerms?.length) return [{ term: a.searchTerms.join(' '), value: a.value, source: a.source }];
     const index = Number(a.source.optionId.split('_').at(-1))-1;
     const term = terms[a.name]?.[index];
     return term ? [{ term, value: a.value, source: a.source }] : [];
   }) : [];
+  for (const [index, value] of (context.custom_angles || []).entries()) {
+    factors.push({ term: value, value, source: { type: 'custom_angle', questionId: 'custom:' + index } });
+  }
   const selections = factors.map(f => ({
-    ...f, id: f.source.questionId,
-    question: context.answers?.find(a => a.questionId === f.source.questionId)?.question || '原问题中的已知背景',
+    ...f, id: context.answers?.filter(a => a.questionId === f.source.questionId).length > 1 ? f.source.questionId + ':' + f.source.optionId : f.source.questionId,
+    question: context.answers?.find(a => a.questionId === f.source.questionId)?.question || (f.source.type === 'custom_angle' ? '补充角度' : '原问题中的已知背景'),
     searchTerms: [f.term],
   }));
   const focusedQuestion = buildFocusedQuestion(context, selections);
-  // Bound quota to four searches, retaining a broad topic fallback for recall.
-  const answerFactors = factors.filter(f => f.source.type === 'user_answer');
+  // Keep a broad fallback alongside contextual and source-specific searches.
+  const answerFactors = factors.filter(f => f.source.type !== 'question_text');
   const queryFactors = answerFactors.length ? answerFactors : factors;
   const queryFor = group => [base, ...group.map(f => f.term)].join(' ').slice(0, 300);
   // Cover all selected answers instead of silently ignoring questions 3 and 4.
@@ -83,9 +87,13 @@ export function buildSearchPlan(context) {
   if ([base, ...queryFactors.map(f => f.term)].join(' ').length > 300) {
     groups.splice(0, 1, queryFactors.filter((_, i) => i % 2 === 0), queryFactors.filter((_, i) => i % 2 === 1));
   }
-  const queries = [...new Set([...groups.filter(g => g.length).map(queryFor), base])];
+  const sources = (context.answers || []).filter(a => a.sourceComparison);
+  const sourceComparisons = sources.length < 2 ? [] : sources.map(a => ({
+    label: a.value, query: [a.value, base].join(' ').slice(0, 300)
+  }));
+  const queries = [...new Set([...sourceComparisons.map(s => s.query), ...groups.filter(g => g.length).map(queryFor), base])];
   const problems = [{ question: focusedQuestion, query: queries[0], source: factors[0]?.source || null, sources: factors.map(f => f.source) }];
-  return { schemaVersion: 'TopicSearchPlanV1', topicKey: topic.key, contextRevision: context.revision, base, focusedQuestion, factors: selections, problems, queries, excludedInputs: ['note'], mode: factors.length ? 'contextual' : 'topic_only' };
+  return { sourceComparisons, schemaVersion: 'TopicSearchPlanV1', topicKey: topic.key, contextRevision: context.revision, base, focusedQuestion, factors: selections, problems, queries, excludedInputs: ['note'], mode: factors.length ? 'contextual' : 'topic_only' };
 }
 
 export async function createLocalPostsSearch(file) {
@@ -106,7 +114,8 @@ export class ContextPostRetriever {
     if (!input || typeof input !== 'object' || Array.isArray(input) || typeof input.topicKey !== 'string' || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0 || (input.excludeContentId !== undefined && (typeof input.excludeContentId !== 'string' || input.excludeContentId.length > 200))) throw new DomainError(400, 'invalid_search', '请提供主题及答卷修订号');
     const context = await this.context.get(token, input.topicKey);
     if (context.revision !== input.expectedRevision) throw new DomainError(409, 'conflict', '答卷已改变，请重新读取后检索');
-    const cacheKey = JSON.stringify([token, input.topicKey, context.originalQuery, context.questionnaireVersion, context.revision, input.excludeContentId || '']);
+    if (input.sort !== undefined && !['default', 'match', 'time', 'votes'].includes(input.sort)) throw new DomainError(400, 'invalid_sort', '不支持的排序');
+    const cacheKey = JSON.stringify([input.sort, token, input.topicKey, context.originalQuery, context.questionnaireVersion, context.revision, input.excludeContentId || '']);
     const cached = this.#recentResults.get(cacheKey);
     if (cached && cached.until > Date.now()) return cached.result;
     const plan = buildSearchPlan(context);
@@ -134,9 +143,15 @@ export class ContextPostRetriever {
       // Sample fixtures may intentionally share a placeholder homepage URL.
       if (!item.post.isSample && urls.has(key)) return false;
       if (!item.post.isSample) urls.add(key); return true;
-    }).slice(0,10);
+    });
+    if (plan.sourceComparisons.length && items.length > 10) {
+      // Reserve the best available result for each requested angle before the review limit.
+      const representatives = plan.sourceComparisons.map(s => items.find(item => item.matchedQueries.includes(s.query))).filter(Boolean);
+      items = [...new Set([...representatives, ...items])];
+    }
+    items = items.slice(0, 10);
     let reviewStatus = 'excerpt';
-    if (this.reviewer && items.length) {
+    if (this.reviewer && items.length && !context.overview) {
       try {
         const reviewed = await this.reviewer.review(context, plan, items);
         plan.focusedQuestion = reviewed.focusedQuestion;
@@ -147,9 +162,15 @@ export class ContextPostRetriever {
     }
     // Answers may also change while the model is reviewing the returned excerpts.
     if ((await this.context.get(token, input.topicKey)).revision !== context.revision) throw new DomainError(409, 'conflict', '整理期间答卷已改变，请重试');
-    items = items.map(item => ({ ...item, rating: ratePost(item, plan.factors.length) }))
-      .sort((a, b) => b.rating - a.rating || b.relevance - a.relevance);
-    const result = { plan, items, meta: { returned: items.length, searches, reviewStatus, partialFailure: searches.some(s => s.mode === 'unavailable'), status: searches.every(s => s.mode === 'unavailable') ? 'unavailable' : items.length ? 'ok' : 'empty' } };
+    const descriptions = describePosts(items.map(item => item.post), context.originalQuery || context.topic.label, items);
+    const customized = plan.factors.some(f => f.source.type !== 'question_text');
+    const sort = input.sort === 'match' && !customized ? 'default' : input.sort || (customized ? 'match' : 'default');
+    items = items.map((item, index) => {
+      const rated = { ...item, rating: ratePost(item, plan.factors.length) };
+      return { ...rated, ...descriptions[index], ...matchingFields(rated, plan.factors) };
+    });
+    sortSearchItems(items, sort);
+    const result = { plan, items, sort, default_compare_tab: plan.sourceComparisons.length >= 2 ? 'source' : 'timeline', meta: { returned: items.length, searches, reviewStatus, partialFailure: searches.some(s => s.mode === 'unavailable'), status: searches.every(s => s.mode === 'unavailable') ? 'unavailable' : items.length ? 'ok' : 'empty' } };
     if (reviewStatus === 'model' && items.length && !result.meta.partialFailure) {
       this.#recentResults.set(cacheKey, { until: Date.now() + 60_000, result });
       if (this.#recentResults.size > 64) this.#recentResults.delete(this.#recentResults.keys().next().value);

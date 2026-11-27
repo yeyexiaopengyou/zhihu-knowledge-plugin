@@ -25,7 +25,7 @@ const TAG_HINTS = [
   { tag: "风险与代价", keys: ["风险", "代价", "亏损", "撑过"] },
 ];
 const SORTS = [
-  { id: "mixed", label: "综合", short: "综合" },
+  { id: "default", label: "综合", short: "综合" },
   { id: "votes", label: "按赞同", short: "赞同" },
   { id: "time", label: "按时间", short: "时间" },
 ];
@@ -887,10 +887,12 @@ const state = {
   filterPlan: null,
   dataMode: "sample",
   rankKeywords: [],
+  defaultRankKeywords: [],
   keywordSourceQuery: "",
   activePostId: "",
   selectedTags: new Set(),
-  sort: "mixed",
+  sort: "default",
+  savedOnly: false,
   preferLived: false,
   webResults: [],
   webMeta: null,
@@ -1176,11 +1178,14 @@ function syncRankKeywords(query, force) {
   const next = String(query || "").trim();
   if (!next) {
     state.rankKeywords = [];
+    state.defaultRankKeywords = [];
     state.keywordSourceQuery = "";
     return;
   }
   if (!force && state.keywordSourceQuery === next && (state.rankKeywords || []).length) return;
-  state.rankKeywords = extractRankKeywords(next);
+  pinnedKeyword = hoveredKeyword = "";
+  state.defaultRankKeywords = extractRankKeywords(next);
+  state.rankKeywords = state.defaultRankKeywords.slice();
   state.keywordSourceQuery = next;
 }
 
@@ -1192,233 +1197,186 @@ function activeKeywords(query) {
 }
 
 let kwDrag = null;
+let pinnedKeyword = "", hoveredKeyword = "";
+function highlightField(el, text) {
+  el.dataset.keywordField = "";
+  const word = hoveredKeyword || pinnedKeyword;
+  const index = word ? text.toLowerCase().indexOf(word.toLowerCase()) : -1;
+  if (index < 0) { el.textContent = text; return; }
+  const mark = makeEl("mark", "kw");
+  mark.textContent = text.slice(index, index + word.length);
+  el.replaceChildren(document.createTextNode(text.slice(0,index)), mark, document.createTextNode(text.slice(index + word.length)));
+}
+function refreshKeywordHighlight() {
+  $("results-feed").querySelectorAll("[data-keyword-field]").forEach(el => highlightField(el, el.textContent));
+  for (const pill of $("kw-list").children) pill.setAttribute("aria-pressed", String(pinnedKeyword === pill.dataset.word));
+}
+function pinKeyword(word) {
+  pinnedKeyword = pinnedKeyword === word ? "" : word;
+  refreshKeywordHighlight();
+}
 
-function renderKwBar(dragIndex) {
+function clearKwDrag() {
+  const drag = kwDrag;
+  if (!drag) return;
+  kwDrag = null;
+  cancelAnimationFrame(drag.frame);
+  drag.ghost?.remove();
+  drag.pill.classList.remove("kw-placeholder");
+  if (drag.list.hasPointerCapture(drag.id)) drag.list.releasePointerCapture(drag.id);
+}
+
+function renderKwBar() {
   const bar = $("kw-bar");
   const list = $("kw-list");
   if (!bar || !list) return;
-  const keys = state.rankKeywords || [];
-  if (!keys.length) {
-    bar.hidden = true;
-    list.replaceChildren();
-    return;
-  }
-  bar.hidden = false;
+  clearKwDrag();
+  const keys = state.rankKeywords;
+  bar.hidden = !keys.length;
+  $("kw-reset").hidden = !keys.some((word, i) => word !== state.defaultRankKeywords[i]);
   list.replaceChildren();
   keys.forEach((word, i) => {
-    const btn = makeEl("button", `kw-pill${i === 0 ? " is-lead" : ""}${i === dragIndex ? " is-dragging" : ""}`);
+    const btn = makeEl("button", "kw-pill");
     btn.type = "button";
-    btn.dataset.i = String(i);
     btn.dataset.word = word;
-    const num = makeEl("span", "n");
-    setText(num, String(i + 1));
-    const label = document.createTextNode(word);
-    btn.append(num, label);
+    btn.setAttribute("aria-pressed", String(pinnedKeyword === word));
+    btn.onpointerenter = e => { if (!kwDrag && e.pointerType !== "touch") { hoveredKeyword = word; refreshKeywordHighlight(); } };
+    btn.onpointerleave = () => { if (hoveredKeyword === word) { hoveredKeyword = ""; refreshKeywordHighlight(); } };
+    btn.onclick = e => { if (e.detail === 0 || keys.length === 1) pinKeyword(word); };
+    const handle = makeEl("span", "kw-grip");
+    handle.textContent = "⋮⋮";
+    handle.setAttribute("aria-hidden", "true");
+    btn.append(handle, makeEl("span", "n"), document.createTextNode(word));
     list.append(btn);
   });
+  numberKwPills(list);
 }
 
-function kwFlowItems(list, lifted) {
-  return [...list.children].filter((el) => el !== lifted);
-}
-
-function kwFlipFlow(list, lifted, mutate) {
-  const nodes = kwFlowItems(list, lifted);
-  const first = new Map(nodes.map((el) => [el, el.getBoundingClientRect()]));
-  mutate();
-  kwFlowItems(list, lifted).forEach((el) => {
-    const prev = first.get(el);
-    if (!prev) return;
-    const next = el.getBoundingClientRect();
-    const dx = prev.left - next.left;
-    const dy = prev.top - next.top;
-    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
-    el.getAnimations().forEach((anim) => {
-      try { anim.cancel(); } catch (err) {}
-    });
-    el.classList.add("is-reordering");
-    const anim = el.animate(
-      [
-        { transform: "translate(" + dx + "px, " + dy + "px)" },
-        { transform: "translate(0, 0)" },
-      ],
-      { duration: 200, easing: "ease-out" },
-    );
-    const clear = function () { el.classList.remove("is-reordering"); };
-    anim.finished.then(clear).catch(clear);
+function numberKwPills(list) {
+  Array.from(list.children).forEach((pill, i) => {
+    pill.querySelector(".n").textContent = String(i + 1);
+    pill.classList.toggle("is-lead", i === 0);
   });
 }
 
-function kwSlotIndex(list, lifted, x, y) {
-  const items = kwFlowItems(list, lifted).filter((el) => !el.classList.contains("kw-slot"));
-  let idx = items.length;
-  for (let i = 0; i < items.length; i += 1) {
-    const box = items[i].getBoundingClientRect();
-    if (y < box.top - 6) {
-      idx = i;
-      break;
-    }
-    if (y <= box.bottom + 6 && x < box.left + box.width / 2) {
-      idx = i;
-      break;
-    }
-  }
-  return idx;
+function kwDropIndex(drag) {
+  const { list, pill, x, y } = drag;
+  const rect = list.getBoundingClientRect();
+  if (x < rect.left - 6 || x > rect.right + 6 || y < rect.top - 6 || y > rect.bottom + 6) return -1;
+
+  // offsetTop/Left give layout positions even while neighbours are animating.
+  const items = Array.from(list.children);
+  const localX = x - rect.left;
+  const localY = y - rect.top;
+  const rowDistance = el => Math.abs(localY - el.offsetTop - el.offsetHeight / 2);
+  const nearest = items.reduce((a, b) => rowDistance(a) <= rowDistance(b) ? a : b);
+  const row = items.filter(el => el.offsetTop === nearest.offsetTop);
+  const before = row.find(el => localX < el.offsetLeft + el.offsetWidth / 2);
+  const boundary = before ? items.indexOf(before) : items.indexOf(row[row.length - 1]) + 1;
+  return boundary - Number(items.indexOf(pill) < boundary);
 }
 
-function kwPlaceSlot(list, slot, lifted, idx) {
-  const others = kwFlowItems(list, lifted).filter((el) => el !== slot);
-  const current = kwFlowItems(list, lifted).indexOf(slot);
-  if (current === idx) return;
-  const move = function () {
-    if (idx >= others.length) list.append(slot);
-    else others[idx].before(slot);
-  };
-  if (prefersUiMotionReduce()) move();
-  else kwFlipFlow(list, lifted, move);
-}
-
-function kwSyncLead(list, slot, lifted) {
-  const words = [];
-  kwFlowItems(list, lifted).forEach((el) => {
-    if (el === slot) words.push(lifted.dataset.word || "");
-    else if (el.classList.contains("kw-pill")) words.push(el.dataset.word || "");
-  });
-  let n = 0;
-  kwFlowItems(list, lifted).forEach((el) => {
-    const pill = el === slot ? lifted : el;
-    if (!pill.classList || !pill.classList.contains("kw-pill")) return;
-    const num = pill.querySelector(".n");
-    setText(num, String(n + 1));
-    pill.classList.toggle("is-lead", n === 0);
-    n += 1;
+function moveKwPlaceholder(drag, index) {
+  const { list, pill, ghost } = drag;
+  const items = Array.from(list.children);
+  if (items.indexOf(pill) === index) return;
+  const others = items.filter(el => el !== pill);
+  const animate = !prefersUiMotionReduce();
+  const previous = animate ? others.map(el => el.getBoundingClientRect()) : [];
+  for (const el of others) el.getAnimations().forEach(animation => animation.cancel());
+  list.insertBefore(pill, others[index] || null);
+  numberKwPills(list);
+  ghost.querySelector(".n").textContent = String(index + 1);
+  ghost.classList.toggle("is-lead", index === 0);
+  if (animate) others.forEach((el, i) => {
+    const rect = el.getBoundingClientRect();
+    const dx = previous[i].left - rect.left;
+    const dy = previous[i].top - rect.top;
+    if (dx || dy) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+      { duration: 140, easing: "ease-out" });
   });
 }
 
-function startKwSort(event) {
-  const list = $("kw-list");
-  const btn = kwDrag && kwDrag.btn;
-  if (!list || !btn) return;
-  const rect = btn.getBoundingClientRect();
-  const slot = document.createElement("span");
-  slot.className = "kw-slot";
-  slot.style.width = rect.width + "px";
-  slot.style.height = rect.height + "px";
-  btn.after(slot);
-  btn.classList.add("is-dragging");
-  list.classList.add("is-sorting");
-  document.body.append(btn);
-  const grabX = event.clientX - rect.left;
-  const grabY = event.clientY - rect.top;
-  btn.style.position = "fixed";
-  btn.style.left = rect.left + "px";
-  btn.style.top = rect.top + "px";
-  btn.style.width = rect.width + "px";
-  btn.style.height = rect.height + "px";
-  btn.style.margin = "0";
-  btn.style.zIndex = "80";
-  btn.style.transition = "none";
-  btn.style.transform = "scale(1.06)";
-  btn.style.transformOrigin = grabX + "px " + grabY + "px";
-  kwDrag.slot = slot;
-  kwDrag.rect = rect;
-  kwDrag.grabX = grabX;
-  kwDrag.grabY = grabY;
-  kwDrag.from = kwDrag.i;
+function updateKwDrag(drag) {
+  drag.frame = 0;
+  drag.ghost.style.transform = `translate3d(${drag.x - drag.grabX}px, ${drag.y - drag.grabY}px, 0)`;
+  const index = kwDropIndex(drag);
+  moveKwPlaceholder(drag, index < 0 ? drag.originalIndex : index);
+  return index;
 }
 
-function moveKwSort(event) {
-  const list = $("kw-list");
-  const btn = kwDrag && kwDrag.btn;
-  if (!list || !btn || !kwDrag.slot) return;
-  const x = event.clientX - kwDrag.grabX;
-  const y = event.clientY - kwDrag.grabY;
-  btn.style.left = x + "px";
-  btn.style.top = y + "px";
-  btn.style.transform = "scale(1.06)";
-  const idx = kwSlotIndex(list, btn, event.clientX, event.clientY);
-  kwPlaceSlot(list, kwDrag.slot, btn, idx);
-  kwSyncLead(list, kwDrag.slot, btn);
-}
-
-function finishKwSort() {
-  const list = $("kw-list");
+function finishKwSort(commit) {
   const drag = kwDrag;
-  kwDrag = null;
   if (!drag) return;
-  const btn = drag.btn;
-  const moved = !!drag.moved;
-  let orderChanged = false;
-  if (moved && list && drag.slot) {
-    const words = [];
-    kwFlowItems(list, btn).forEach((el) => {
-      if (el === drag.slot) words.push(btn.dataset.word || "");
-      else if (el.classList.contains("kw-pill")) words.push(el.dataset.word || "");
-    });
-    const next = words.filter(Boolean);
-    const prev = state.rankKeywords || [];
-    if (next.length) {
-      orderChanged = next.length !== prev.length || next.some((word, i) => word !== prev[i]);
-      if (orderChanged) state.rankKeywords = words;
+  if (!drag.ghost) { clearKwDrag(); return; }
+  cancelAnimationFrame(drag.frame);
+  if (commit && updateKwDrag(drag) >= 0) {
+    const words = Array.from(drag.list.children, el => el.dataset.word);
+    if (words.some((word, i) => word !== state.rankKeywords[i])) {
+      state.rankKeywords = words;
+      clearKwDrag();
+      renderResults();
+      return;
     }
   }
-  if (btn) {
-    btn.classList.remove("is-dragging");
-    btn.style.position = "";
-    btn.style.left = "";
-    btn.style.top = "";
-    btn.style.width = "";
-    btn.style.height = "";
-    btn.style.margin = "";
-    btn.style.zIndex = "";
-    btn.style.transition = "";
-    btn.style.transform = "";
-    btn.style.transformOrigin = "";
-    btn.remove();
-  }
-  if (drag.slot) drag.slot.remove();
-  if (list) list.classList.remove("is-sorting");
   renderKwBar();
-  if (orderChanged) renderResults();
 }
 
 function bindKeywordDrag() {
   const list = $("kw-list");
   if (!list || list.dataset.bound === "1") return;
   list.dataset.bound = "1";
-  list.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
-    const btn = event.target.closest(".kw-pill");
-    if (!btn) return;
-    const i = Number(btn.dataset.i);
-    if (!Number.isInteger(i)) return;
-    kwDrag = {
-      i,
-      startX: event.clientX,
-      startY: event.clientY,
-      moved: false,
-      id: event.pointerId,
-      btn,
-    };
-    try { btn.setPointerCapture(event.pointerId); } catch (err) { /* ignore */ }
+  $("kw-reset").addEventListener("click", () => {
+    state.rankKeywords = state.defaultRankKeywords.slice();
+    renderResults();
   });
-  list.addEventListener("pointermove", (event) => {
-    if (!kwDrag || event.pointerId !== kwDrag.id) return;
-    const dx = event.clientX - kwDrag.startX;
-    const dy = event.clientY - kwDrag.startY;
-    if (!kwDrag.moved) {
-      if (Math.hypot(dx, dy) < 6) return;
-      kwDrag.moved = true;
-      startKwSort(event);
+  list.addEventListener("pointerdown", event => {
+    const pill = event.target.closest(".kw-pill");
+    if (kwDrag || !event.isPrimary || event.button !== 0 || !pill || list.children.length < 2) return;
+    const rect = pill.getBoundingClientRect();
+    kwDrag = { id: event.pointerId, list, pill, originalIndex: Array.from(list.children).indexOf(pill),
+      startX: event.clientX, startY: event.clientY, grabX: event.clientX - rect.left,
+      grabY: event.clientY - rect.top, frame: 0, ghost: null };
+    list.setPointerCapture(event.pointerId);
+  });
+  list.addEventListener("pointermove", event => {
+    const drag = kwDrag;
+    if (!drag || event.pointerId !== drag.id) return;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (!drag.ghost) {
+      if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 5) return;
+      const rect = drag.pill.getBoundingClientRect();
+      const ghost = drag.pill.cloneNode(true);
+      ghost.tabIndex = -1;
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.classList.add("is-dragging");
+      ghost.style.width = rect.width + "px";
+      ghost.style.height = rect.height + "px";
+      drag.pill.classList.add("kw-placeholder");
+      document.body.append(ghost);
+      drag.ghost = ghost;
+      updateKwDrag(drag);
+    } else if (!drag.frame) {
+      drag.frame = requestAnimationFrame(() => updateKwDrag(drag));
     }
-    moveKwSort(event);
   });
-  const endDrag = (event) => {
-    if (!kwDrag || (event && event.pointerId !== kwDrag.id)) return;
-    finishKwSort();
-  };
-  list.addEventListener("pointerup", endDrag);
-  list.addEventListener("pointercancel", endDrag);
+  list.addEventListener("pointerup", event => {
+    if (event.pointerId !== kwDrag?.id) return;
+    kwDrag.x = event.clientX;
+    kwDrag.y = event.clientY;
+    if (!kwDrag.ghost && document.elementFromPoint(event.clientX,event.clientY)?.closest(".kw-pill") === kwDrag.pill) pinKeyword(kwDrag.pill.dataset.word);
+    if (kwDrag.ghost) { hoveredKeyword = ""; refreshKeywordHighlight(); }
+    finishKwSort(true);
+  });
+  const cancel = () => finishKwSort(false);
+  for (const name of ["pointercancel", "lostpointercapture"]) {
+    list.addEventListener(name, event => { if (event.pointerId === kwDrag?.id) cancel(); });
+  }
+  window.addEventListener("blur", cancel);
+  window.addEventListener("resize", cancel);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) cancel(); });
+  document.addEventListener("keydown", event => { if (event.key === "Escape") cancel(); });
 }
 
 function countKeywordHits(text, keywords) {
@@ -1658,25 +1616,6 @@ function postPlainText(post) {
   return compactText(`${post && post.title ? post.title : ""} ${post && post.headline ? post.headline : ""} ${post && post.summary ? post.summary : ""}`);
 }
 
-function collectCues(text, cues) {
-  const hay = String(text || "");
-  const hits = [];
-  const sorted = [...(cues || [])].sort((a, b) => String(b).length - String(a).length);
-  let rest = hay;
-  sorted.forEach((cue) => {
-    const word = String(cue || "");
-    if (word && rest.includes(word)) {
-      hits.push(word);
-      rest = rest.split(word).join(" ");
-    }
-  });
-  return hits;
-}
-
-function uniqueJoin(words, max) {
-  return [...new Set((words || []).filter(Boolean))].slice(0, max || 3).join("、");
-}
-
 function dateRangeLabel(posts) {
   const times = (posts || []).map((post) => postTime(post)).filter(Boolean).sort((a, b) => a - b);
   if (!times.length) return "";
@@ -1701,126 +1640,52 @@ function makeContrastDim(id, label, reason, left, right) {
   return { id, label, reason, sides: [left, right] };
 }
 
-const STANCE_POS = ["值得一去", "强烈推荐", "推荐", "值得", "好吃", "喜欢", "可以去", "支持", "赞同", "好评", "顺利", "没问题", "很棒", "不错", "安利", "必吃", "满意", "恢复"];
-const STANCE_NEG = ["不推荐", "不值得", "避坑", "踩坑", "失望", "难吃", "反对", "不该", "风险", "亏损", "不行", "难预约", "后悔", "踩雷", "排队太久"];
-const LIVED_CUES = ["亲身", "探店", "去过", "吃过", "排队", "到店", "我去了", "我去", "点了", "店里", "打卡"];
-const PROMO_CUES = ["安利", "推荐清单", "种草", "合集", "盘点", "听说", "官方", "收藏夹"];
-
-function stanceLabels(kind) {
-  if (kind === "food") return ["更推荐", "更谨慎"];
-  if (kind === "news") return ["较乐观", "较谨慎"];
-  if (kind === "advice") return ["更支持", "更谨慎"];
-  return ["一种看法", "另一种看法"];
-}
-
 function buildTimeContrast(posts) {
-  const dated = (posts || []).filter((post) => postTime(post));
-  if (dated.length < 2) return null;
-  const sorted = dated.slice().sort((a, b) => postTime(a) - postTime(b));
-  const span = postTime(sorted[sorted.length - 1]) - postTime(sorted[0]);
-  if (span < 7 * 86400000) return null;
-  const midTime = postTime(sorted[Math.floor((sorted.length - 1) / 2)]);
-  let left = sorted.filter((post) => postTime(post) <= midTime);
-  let right = sorted.filter((post) => postTime(post) > midTime);
-  if (!left.length || !right.length) {
-    const mid = Math.ceil(sorted.length / 2);
-    left = sorted.slice(0, mid);
-    right = sorted.slice(mid);
+  const timeOf = post => Date.parse(post.createTime || post.editTime || "") || 0;
+  const day = post => formatDate(new Date(timeOf(post)).toISOString());
+  const historical = posts.filter(p => p.is_historical_case);
+  const unknown = posts.filter(p => !p.is_historical_case && (p.event_relation === "unconfirmed" || !timeOf(p)));
+  const dated = posts.filter(p => !historical.includes(p) && !unknown.includes(p)).sort((a,b) => timeOf(b) - timeOf(a));
+  const days = [...new Set(dated.map(day))];
+  const newer = new Set(days.slice(0, Math.ceil(days.length / 2)));
+  const sides = [];
+  function add(label, rows, dateRange = false) {
+    if (!rows.length) return;
+    sides.push({ label, sourceIds: rows.map(p => p.contentId), cue: dateRange ? dateRangeLabel(rows) : "" });
   }
-  if (!left.length || !right.length) return null;
-  if (postTime(left[left.length - 1]) === postTime(right[0])) return null;
-  const ly = yearSpan(left) || "较早";
-  const ry = yearSpan(right) || "较新";
-  return makeContrastDim("time", "新旧对照", `这两侧按发布时间对照。左侧多是${ly}的说法，右侧多是${ry}的说法。`, {
-    id: "time-old",
-    label: "较早的说法",
-    sourceIds: left.map((post) => post.contentId),
-    cue: dateRangeLabel(left),
-  }, {
-    id: "time-new",
-    label: "较新的说法",
-    sourceIds: right.map((post) => post.contentId),
-    cue: dateRangeLabel(right),
-  });
+  add("本话题近期发布", dated.filter(p => newer.has(day(p))), true);
+  add("本话题较早发布", dated.filter(p => !newer.has(day(p))), true);
+  add("历史同类事件参考", historical);
+  add("事件归属或日期待核对", unknown);
+  return { id: "timeline", label: "新旧对照", reason: "按帖子发布日期分组，历史同类事件单列。", sides };
 }
 
-function buildStanceContrast(posts, kind) {
-  const leftHits = [];
-  const rightHits = [];
-  const leftIds = [];
-  const rightIds = [];
-  (posts || []).forEach((post) => {
-    const text = postPlainText(post);
-    const neg = collectCues(text, STANCE_NEG);
-    let rest = text;
-    neg.forEach((cue) => {
-      rest = rest.split(cue).join(" ");
-    });
-    const pos = collectCues(rest, STANCE_POS);
-    if (pos.length === neg.length) return;
-    if (pos.length > neg.length) {
-      leftIds.push(post.contentId);
-      leftHits.push(...pos);
-    } else {
-      rightIds.push(post.contentId);
-      rightHits.push(...neg);
-    }
-  });
-  if (!leftIds.length || !rightIds.length) return null;
-  const [leftLabel, rightLabel] = stanceLabels(kind);
-  const leftCue = uniqueJoin(leftHits);
-  const rightCue = uniqueJoin(rightHits);
-  const reason = leftCue && rightCue
-    ? `这两侧的倾向不同。左侧较多提到「${leftCue}」，右侧较多提到「${rightCue}」。`
-    : "这两侧从标题和摘要里看出了不同倾向。";
-  return makeContrastDim("stance", "不同看法", reason, {
-    id: "stance-pos",
-    label: leftLabel,
-    sourceIds: leftIds,
-    cue: leftCue ? `提到：${leftCue}` : "",
-  }, {
-    id: "stance-neg",
-    label: rightLabel,
-    sourceIds: rightIds,
-    cue: rightCue ? `提到：${rightCue}` : "",
-  });
+let stanceBatch = null;
+function setStanceBatch(id) {
+  stanceBatch = id ? {id, data:null, pending:false} : null;
 }
-
-function buildExperienceContrast(posts) {
-  const livedIds = [];
-  const promoIds = [];
-  const livedHits = [];
-  const promoHits = [];
-  (posts || []).forEach((post) => {
-    const text = postPlainText(post);
-    const lived = collectCues(text, LIVED_CUES);
-    const promo = collectCues(text, PROMO_CUES);
-    const livedScore = lived.length + (Number(post.experienceWeight) > 0 ? 1 : 0);
-    if (livedScore && livedScore > promo.length) {
-      livedIds.push(post.contentId);
-      livedHits.push(...lived);
-    } else if (promo.length > livedScore) {
-      promoIds.push(post.contentId);
-      promoHits.push(...promo);
-    }
-  });
-  if (!livedIds.length || !promoIds.length) return null;
-  const a = uniqueJoin(livedHits);
-  const b = uniqueJoin(promoHits);
-  const reason = a && b
-    ? `这两侧的叙述方式不同。左侧更像亲身经历（提到「${a}」），右侧更像安利或盘点（提到「${b}」）。`
-    : "这两侧分别更像亲身经历和安利盘点。";
-  return makeContrastDim("experience", "经历对照", reason, {
-    id: "exp-lived",
-    label: "更像亲身经历",
-    sourceIds: livedIds,
-    cue: a ? `提到：${a}` : "",
-  }, {
-    id: "exp-promo",
-    label: "更像安利盘点",
-    sourceIds: promoIds,
-    cue: b ? `提到：${b}` : "",
-  });
+async function requestStance() {
+  const batch = stanceBatch;
+  if (!batch || batch.pending || batch.data) return;
+  batch.pending = true;
+  renderContrast();
+  try {
+    const response = await fetch(GATEWAY_ORIGIN + "/api/stance/" + encodeURIComponent(batch.id), {signal:AbortSignal.timeout(245000)});
+    if (!response.ok) throw Error("stance unavailable");
+    batch.data = await response.json();
+  } catch {
+    batch.data = {has_divergence:false, status:"unavailable"};
+  } finally {
+    batch.pending = false;
+    if (stanceBatch === batch && state.contrastDim === "stance") renderContrast();
+  }
+}
+function buildStanceContrast() {
+  const data = stanceBatch?.data;
+  const reason = stanceBatch?.pending ? "正在根据回答原文梳理争议点…" : data?.status === "unavailable"
+    ? "暂时无法从原文核验立场，未生成分组。" : "当前回答以事实梳理为主，暂未形成明显观点对立";
+  return {id:"stance", label:"观点分歧", reason:data?.has_divergence ? data.conflict_axis : reason,
+    sides:data?.has_divergence ? data.sides.map(s => ({label:s.label, cue:s.summary, sourceIds:s.items.map(i => i.id), items:s.items})) : []};
 }
 
 function buildPlannedContrast(posts) {
@@ -1852,14 +1717,22 @@ function buildPlannedContrast(posts) {
 
 function availableContrastDims(posts) {
   const list = (posts || []).filter(Boolean);
-  const kind = state.topicKind || topicKindFromQuery(state.query);
-  return [buildTimeContrast(list), buildStanceContrast(list, kind), buildExperienceContrast(list), buildPlannedContrast(list)].filter(Boolean);
+  const comparisons = questionnaireFlow?.sourceComparisons;
+  let sources;
+  if (comparisons?.length && questionnaireFlow.query === state.query) {
+    const sides = comparisons.map(({ label, query }) => {
+      const matches = list.filter(p => p.matching?.matchedQueries?.includes(query));
+      return { label, sourceIds: matches.map(p => p.contentId), cue: matches.length ? "" : "当前结果中暂无该角度的帖子" };
+    });
+    sources = { id: "source", label: "信源对照", reason: "按所选角度的检索命中分组。同一篇帖子可能出现在多个角度，原文可供核对。", sides };
+  }
+  return [buildTimeContrast(list), buildStanceContrast(), sources].filter(Boolean);
 }
 
 function selectedContrastDim(dims) {
   const found = (dims || []).find((dim) => dim.id === state.contrastDim);
   if (found) return found;
-  const prefer = ["time", "stance", "experience", "planned"];
+  const prefer = [questionnaireFlow?.defaultTab || "timeline", "timeline"];
   const pick = prefer.map((id) => (dims || []).find((dim) => dim.id === id)).find(Boolean) || (dims || [])[0] || null;
   state.contrastDim = pick ? pick.id : "";
   return pick;
@@ -2063,11 +1936,12 @@ function renderWebFactList(listEl, items) {
     setText(kind, "事实补充");
     const title = makeEl("h3");
     const keywords = activeKeywords(state.query);
-    setHighlighted(title, item.title || item.url || "", keywords);
+    const paint = listEl.id === "web-facts-list" ? highlightField : setHighlighted;
+    paint(title, item.title || item.url || "", keywords);
     article.append(kind, title);
     if (item.summary) {
       const summary = makeEl("p", "summary snippet");
-      setHighlighted(summary, item.summary, keywords);
+      paint(summary, item.summary, keywords);
       article.append(summary);
     }
     const metaLine = [item.sourceDomain, formatDate(item.updatedAt)].filter(Boolean).join(" · ");
@@ -2095,7 +1969,15 @@ function renderWebFactList(listEl, items) {
   });
 }
 
+let lastFactsPayload, lastFactsKeywords, lastFactsPostCount;
+function renderWebFactsIfChanged() {
+  const keywords = JSON.stringify(activeKeywords(state.query));
+  if (lastFactsPayload !== state.webMeta || lastFactsKeywords !== keywords || lastFactsPostCount !== state.posts.length) renderWebFacts();
+}
 function renderWebFacts() {
+  lastFactsPayload = state.webMeta;
+  lastFactsKeywords = JSON.stringify(activeKeywords(state.query));
+  lastFactsPostCount = state.posts.length;
   const items = visibleWebResults();
   const noteText = webFactsNoteText(state.webMeta);
   const thinText = zhihuThinNote();
@@ -2140,7 +2022,11 @@ async function questionnaireRequest(path, method, data, flow) {
   }
   const result = await response.json().catch(() => null);
   if (!result) throw new Error("问卷接口返回异常，请确认已启动新版知探后端。");
-  if (!response.ok) throw new Error(result.error?.message || "问卷服务暂不可用。");
+  if (!response.ok) {
+    const error = new Error(result.error?.message || "问卷服务暂不可用。");
+    error.code = result.error?.code;
+    throw error;
+  }
   return result;
 }
 
@@ -2152,33 +2038,97 @@ function questionnaireError(flow, message, retry) {
   button.onclick = retry;
 }
 
+function refreshAngleControls(flow) {
+  const { selections, custom_angles } = flow;
+  let count = custom_angles.length;
+  for (const group of $("questionnaire-questions").children) {
+    const question = flow.result.questionnaire.questions.find(q => q.id === group.dataset.id);
+    const selected = selections[question.id];
+    count += selected.length;
+    for (const chip of group.querySelectorAll("button")) {
+      chip.setAttribute("aria-pressed", String(selected.includes(chip.value)));
+    }
+    const hint = group.querySelector("small");
+    const compare = question.source_comparison && selected.length >= 2;
+    hint.textContent = compare ? `已开启 ${selected.length} 类信源交叉对照` : question.hint || (question.selection_mode === "multi" ? "可多选" : "单选 · 再次点击可取消");
+    hint.classList.toggle("active", Boolean(compare));
+  }
+  $("angle-custom").replaceChildren(...custom_angles.map(value => {
+    const chip = makeEl("button", "angle-chip angle-added");
+    chip.type = "button";
+    chip.textContent = value + " ×";
+    chip.setAttribute("aria-label", "移除" + value);
+    chip.onclick = () => { flow.custom_angles = flow.custom_angles.filter(v => v !== value); refreshAngleControls(flow); };
+    return chip;
+  }));
+  $("angle-clear").hidden = count === 0;
+  $("angle-count").textContent = count ? `已选 ${count} 项筛选条件` : "未选择条件 · 将展示综合概览";
+  $("questionnaire-submit").textContent = count ? `查看筛选结果（已选 ${count} 项）` : "查看综合概览";
+}
+
 function renderQuestionnaire(flow) {
   const { questionnaire, context } = flow.result;
-  const fields = questionnaire.questions.map((question) => {
-    const field = makeEl("fieldset");
-    const legend = makeEl("legend");
-    setText(legend, question.text);
-    field.append(legend);
-    for (const option of question.options) {
-      const label = makeEl("label", "search-questionnaire-option");
-      const input = makeEl("input");
-      input.type = "radio";
-      input.name = question.id;
-      input.value = option.id;
-      input.required = true;
-      input.checked = context.answers.some(answer => answer.questionId === question.id && answer.optionId === option.id);
-      label.append(input, document.createTextNode(option.label));
-      field.append(label);
-    }
-    return field;
+  flow.selections = Object.fromEntries(questionnaire.questions.map(q => [q.id,
+    context.answers.filter(a => a.questionId === q.id && !a.unknown).map(a => a.optionId)]));
+  flow.custom_angles = [...(context.custom_angles || [])];
+  const fields = questionnaire.questions.map((q, index) => {
+    const group = makeEl("section", "angle-group");
+    group.dataset.id = q.id;
+    const heading = makeEl("div", "angle-label");
+    const number = makeEl("span", "angle-number");
+    number.textContent = String(index + 1).padStart(2, "0");
+    const title = makeEl("h2");
+    title.textContent = q.title || q.text;
+    title.id = "angle-title-" + index;
+    group.setAttribute("aria-labelledby", title.id);
+    heading.append(number, title, makeEl("small"));
+    const chips = makeEl("div", "angle-chips");
+    q.options.filter(o => !o.unknown).forEach(option => {
+      const chip = makeEl("button", "angle-chip");
+      chip.type = "button";
+      chip.value = option.id;
+      chip.textContent = option.label;
+      chip.onclick = () => {
+        const values = flow.selections[q.id];
+        flow.selections[q.id] = values.includes(option.id) ? values.filter(id => id !== option.id)
+          : q.selection_mode === "multi" ? [...values, option.id] : [option.id];
+        refreshAngleControls(flow);
+      };
+      chips.append(chip);
+    });
+    group.append(heading, chips);
+    return group;
   });
   $("questionnaire-questions").replaceChildren(...fields);
+  const input = $("angle-input");
+  input.value = "";
+  input.setCustomValidity("");
+  $("angle-extra").open = false;
+  const addAngle = () => {
+    const value = input.value.trim();
+    if (!value) return;
+    if ([...value].length > 40) {
+      input.setCustomValidity("每个角度最多 40 字"); input.reportValidity(); return;
+    }
+    if (!flow.custom_angles.includes(value)) flow.custom_angles.push(value);
+    input.value = "";
+    refreshAngleControls(flow);
+  };
+  input.oninput = () => input.setCustomValidity("");
+  input.onkeydown = event => {
+    if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); addAngle(); }
+  };
+  $("angle-add").onclick = addAngle;
+  $("angle-clear").onclick = () => {
+    Object.keys(flow.selections).forEach(key => { flow.selections[key] = []; });
+    flow.custom_angles = [];
+    input.value = "";
+    input.setCustomValidity("");
+    refreshAngleControls(flow);
+  };
+  refreshAngleControls(flow);
   $("questionnaire-form").hidden = false;
-  setText($("questionnaire-status"), context.status === "answered"
-    ? "已带入之前的选项。确认或修改后提交。"
-    : context.status === "skipped"
-      ? "上次已跳过这份问卷，可以直接再跳过，或重新选择后提交。"
-      : "选择希望筛选的条件。不确定的题目可以先跳过。");
+  setText($("questionnaire-status"), "");
 }
 
 async function startQuestionnaire(raw, launch) {
@@ -2188,12 +2138,14 @@ async function startQuestionnaire(raw, launch) {
     showView("questionnaire");
     return;
   }
-  questionnaireFlow?.controller.abort();
+  questionnaireFlow?.controller?.abort();
   const flow = { query, launch, controller: new AbortController() };
   questionnaireFlow = flow;
   workbenchSeq++;
   resetDebateSlot();
   state.posts = [];
+  state.sort = "default";
+  state.savedOnly = false;
   state.activePostId = "";
   state.selectedTags.clear();
   state.contrastDim = "";
@@ -2222,46 +2174,16 @@ async function startQuestionnaire(raw, launch) {
       throw new Error(result.explanation || "这次未能生成问卷，请重试或换个搜索词。");
     }
     flow.result = result;
-    if (flow.wantsSkip) {
-      await skipQuestionnaire();
-      return;
-    }
     renderQuestionnaire(flow);
   } catch (error) {
+    if (questionnaireFlow !== flow) return;
     flow.failed = true;
     if (await degradeQuestionnaire(flow, error.message)) return;
-    if (flow.wantsSkip) {
-      flow.complete = true;
-      await loadDirectPosts(flow.query);
-      renderEntry();
-      renderResults();
-      settleLaunchView(flow);
-      return;
-    }
     questionnaireError(flow, error.message, () => void startQuestionnaire(query, launch));
   }
 }
 
-// 跳过问卷 / 筛选链路不可用时的兜底：直接拿官方检索结果落到结果页，别把用户卡在问卷上
-async function fallbackToDirectResults(flow) {
-  if (questionnaireFlow !== flow) return;
-  flow.complete = true;
-  flow.degraded = true;
-  $("questionnaire-form").hidden = true;
-  $("questionnaire-retry").hidden = true;
-  await loadDirectPosts(flow.query);
-  renderEntry();
-  renderResults();
-  setResultsNote("已跳过问卷，下面是知乎检索的原始结果。");
-  settleLaunchView(flow);
-  void fetchWebSearch(flow.query).then(payload => {
-    if (questionnaireFlow !== flow) return;
-    applyWebSearchPayload(payload);
-    renderWebFacts();
-  });
-}
-
-async function showQuestionnaireResults(flow, { fallbackToSearch = false } = {}) {
+async function showQuestionnaireResults(flow) {
   const { query, saved, result } = flow;
   $("questionnaire-form").hidden = true;
   $("questionnaire-retry").hidden = true;
@@ -2272,8 +2194,18 @@ async function showQuestionnaireResults(flow, { fallbackToSearch = false } = {})
     if (matched.meta.status === "unavailable") throw new Error("知乎帖子检索暂时不可用，已保存答案，可以重试筛选。");
     state.posts = matched.items.flatMap(item => {
       const post = normalizeGatewayPost(item.post);
-      return post && !post.isSample ? [{ ...decoratePostTags(post), matching: item }] : [];
+      return post && !post.isSample ? [{ ...decoratePostTags(post), ...resultFields(item), matching: item }] : [];
     });
+    setStanceBatch(matched.stance_batch);
+    flow.sourceComparisons = matched.plan.sourceComparisons || [];
+    flow.personalized = selectedAngles(flow).length > 0;
+    flow.defaultTab = matched.default_compare_tab || (flow.sourceComparisons.length ? "source" : "timeline");
+    flow.manualTab = false;
+    state.contrastDim = flow.defaultTab;
+    state.sort = flow.personalized ? "match" : "default";
+    flow.result.context = saved;
+    state.selectedTags.clear();
+    state.savedOnly = false;
     state.dataMode = "official";
     state.topicId = "";
     state.topicKind = topicKindFromQuery(query);
@@ -2281,69 +2213,86 @@ async function showQuestionnaireResults(flow, { fallbackToSearch = false } = {})
     state.contrasts = [];
     const scenario = $("results-scenario");
     setText(scenario, matched.plan.focusedQuestion);
-    scenario.hidden = !matched.plan.factors?.length;
-    applyWebSearchPayload(emptyWebSearchPayload(query, "degraded", ""));
+    scenario.hidden = !matched.plan.factors?.length || matched.plan.focusedQuestion === query;
+    const keepFacts = flow.updating && state.webMeta?.mode === "official" && state.webMeta.query === query;
+    if (!keepFacts) applyWebSearchPayload(emptyWebSearchPayload(query, "degraded", ""));
     flow.complete = true;
     renderEntry();
     renderResults();
     showView("results");
     settleLaunchView(flow);
     // Supplemental web facts should never hold up the questionnaire or the matched posts.
-    void fetchWebSearch(query).then(payload => {
+    if (!keepFacts) void fetchWebSearch(query).then(payload => {
       if (questionnaireFlow !== flow) return;
       applyWebSearchPayload(payload);
       renderWebFacts();
     });
   } catch (error) {
     if (questionnaireFlow !== flow) return;
-    // 跳过问卷时后端可能仍然只认 answered（老版本），这时退回官方检索，保证能打开结果页
-    if (fallbackToSearch) {
-      await fallbackToDirectResults(flow);
-      return;
+    if (flow.updating) showView("questionnaire");
+    if (error.code === "conflict" || error.code === "questionnaire_required") {
+      flow.failed = true;
+      questionnaireError(flow, error.message, () => void startQuestionnaire(query, flow.launch));
+    } else {
+      questionnaireError(flow, error.message, () => void showQuestionnaireResults(flow));
     }
-    questionnaireError(flow, error.message, () => void showQuestionnaireResults(flow));
   }
 }
 
 
-async function skipQuestionnaire() {
-  const flow = questionnaireFlow;
+async function skipQuestionnaire(note) {
+  const previous = questionnaireFlow;
   const button = $("questionnaire-skip");
-  const submit = $("questionnaire-submit");
-  if (!flow || button?.disabled) return;
-  if (flow.complete) {
+  if (!previous || button.disabled) return;
+  if (previous.complete) {
     showView("results");
     return;
   }
-  flow.wantsSkip = true;
-  if (button) button.disabled = true;
-  if (submit) submit.disabled = true;
+
+  // Detach pending generation or personalised retrieval before starting a plain search.
+  previous.controller?.abort();
+  const { query, launch } = previous;
+  const flow = { query, launch, controller: new AbortController(),
+    directNote: note || previous.directNote || "已跳过问卷，以下为原问题的知乎搜索结果。" };
+  questionnaireFlow = flow;
+  button.disabled = true;
+  $("questionnaire-form").hidden = true;
   $("questionnaire-retry").hidden = true;
-  setText($("questionnaire-status"), "已跳过问卷，正在查找知乎帖子…");
-  if (!flow.result) {
-    // 问卷还没生成完就点了跳过：别等模型，直接用检索结果落地
-    await fallbackToDirectResults(flow);
-    return;
+  setText($("questionnaire-status"), "正在按原问题查找知乎帖子…");
+
+  // Record a skip only for the version that was shown. A newer answer in another
+  // tab must survive, and saving this preference must not hold up the search.
+  const savedContext = previous.saved || previous.result?.context;
+  if (previous.result && savedContext.status !== "skipped") {
+    const { topic, questionnaire } = previous.result;
+    void questionnaireRequest("answers", "PUT", { topicKey: topic.key,
+      questionnaireVersion: questionnaire.version, expectedRevision: savedContext.revision,
+      status: "skipped", skipped: true, selections: {} }, flow).catch(error => {
+      if (!flow.controller.signal.aborted && error.code !== "conflict") console.warn("未记录本次跳过", error.message);
+    });
   }
+
   try {
-    const { topic, questionnaire, context } = flow.result;
-    flow.saved = await questionnaireRequest("answers", "PUT", {
-      topicKey: topic.key,
-      questionnaireVersion: questionnaire.version,
-      expectedRevision: context.revision,
-      status: "skipped",
-      answers: {},
-    }, flow);
-    // 跳过也给结果页：新版后端按无筛选条件返回，老后端回 409 时自动退回官方检索
-    if (questionnaireFlow === flow) await showQuestionnaireResults(flow, { fallbackToSearch: true });
-  } catch (error) {
-    // 连「跳过」都存不上（后端没起、接口不通）时同样退回检索结果
-    if (questionnaireFlow === flow) await fallbackToDirectResults(flow);
-  } finally {
-    if (questionnaireFlow === flow) {
-      if (button) button.disabled = false;
-      if (submit) submit.disabled = false;
+    const ok = await loadDirectPosts(query, flow);
+    if (questionnaireFlow !== flow) return;
+    if (!ok) {
+      flow.failed = true;
+      questionnaireError(flow, "知乎帖子检索暂不可用，点击重试可按原问题重新搜索。", () => void skipQuestionnaire());
+      return;
     }
+    flow.complete = true;
+    renderEntry();
+    state.sort = "default";
+    state.contrastDim = "timeline";
+    state.selectedTags.clear();
+    state.savedOnly = false;
+    renderResults();
+    if (note) setResultsNote(flow.directNote);
+    else $("results-scenario").hidden = true;
+    void attachWebSearch(query, flow);
+    await settleLaunchView(flow);
+  } finally {
+    if (questionnaireFlow === flow) button.disabled = false;
   }
 }
 
@@ -2353,12 +2302,12 @@ async function submitQuestionnaire(event) {
   if (!flow?.result || $("questionnaire-submit").disabled) return;
   $("questionnaire-submit").disabled = true;
   const { topic, questionnaire, context } = flow.result;
-  const answers = Object.fromEntries(new FormData(event.currentTarget));
+  const { selections, custom_angles } = flow;
   setText($("questionnaire-status"), "正在保存问卷…");
   try {
     flow.saved = await questionnaireRequest("answers", "PUT", {
       topicKey: topic.key, questionnaireVersion: questionnaire.version,
-      expectedRevision: context.revision, status: "answered", answers,
+      expectedRevision: context.revision, status: "answered", selections, custom_angles, skipped: false,
     }, flow);
     if (questionnaireFlow === flow) await showQuestionnaireResults(flow);
   } catch (error) {
@@ -2390,7 +2339,7 @@ function formatDate(iso) {
 }
 
 function postTime(post) {
-  return Date.parse(post.editTime || post.createTime || "") || 0;
+  return Date.parse(post.createTime || post.editTime || "") || 0;
 }
 
 
@@ -2485,6 +2434,15 @@ function setSurface(view) {
   if (tools) tools.hidden = !questionnaireFlow?.complete;
   document.documentElement.dataset.surface = surface;
   document.body.dataset.view = view;
+  const dock = $("results-assistant");
+  const assistant = $("pet");
+  if (view === "results" && assistant.parentElement !== dock) {
+    dock.open = false;
+    dock.dataset.serious = String(/坠|遇难|身亡|死亡|灾|伤亡|失踪|案件|事故|袭击|刑事|性侵|通报/.test(state.query));
+    dock.append(assistant);
+  } else if (view !== "results" && assistant.parentElement === dock) {
+    document.body.append(assistant);
+  }
   if (surface === "zhihu") {
     document.documentElement.setAttribute("data-theme", "warm");
     $("search-submit").textContent = "搜索";
@@ -3289,6 +3247,7 @@ function playAccountItemGlitch(delayMs) {
 
 
 function showView(name, opts) {
+  if (name !== "results" && kwDrag) finishKwSort(false);
   if ((name === "results" || name === "workbench") && !questionnaireFlow?.complete) {
     if (state.view !== "questionnaire") void startQuestionnaire(state.query);
     return;
@@ -3576,6 +3535,7 @@ function applyTopic(id, opts) {
   const topics = state.topics || [];
   const topic = topics.find((item) => item.id === id) || topics[0];
   if (!topic) return;
+  setStanceBatch(null);
   state.topicId = topic.id;
   state.topicKind = topic.kind || "";
   state.query = topic.query || state.query;
@@ -3625,24 +3585,50 @@ function normalizeTopics(data) {
 function visiblePosts() {
   let list = state.posts.slice();
   if (state.selectedTags.size) {
-    list = list.filter((post) => (post.tags || []).some((tag) => state.selectedTags.has(tag)));
+    list = list.filter(post => state.selectedTags.has(postCategory(post)));
   }
+  if (state.savedOnly) list = list.filter(post => savedComparisons.has(comparisonKey(post)));
   if (state.sort === "time") {
-    list.sort((a, b) => compareKeywordRank(a, b) || postTime(b) - postTime(a));
+    list.sort((a, b) => postTime(b) - postTime(a) || compareKeywordRank(a, b));
   } else if (state.sort === "votes") {
-    list.sort((a, b) => compareKeywordRank(a, b) || (b.voteUpCount || 0) - (a.voteUpCount || 0));
+    list.sort((a, b) => (b.voteUpCount || 0) - (a.voteUpCount || 0) || compareKeywordRank(a, b));
   } else {
-    list.sort((a, b) => (b.matching?.rating || 0) - (a.matching?.rating || 0)
+    list.sort((a, b) => (state.sort === "match" ? (b.matching?.match_score ?? (b.matching?.rating || 0) * 20) - (a.matching?.match_score ?? (a.matching?.rating || 0) * 20) : 0)
       || compareKeywordRank(a, b) || mixedScore(b) - mixedScore(a));
   }
   return list;
 }
 
+const contentCategories = ["事实经过", "原因分析", "责任讨论"];
+function postCategory(post) {
+  if (contentCategories.includes(post.category)) return post.category;
+  const text = (post.tags || []).join(" ") + " " + (post.summary || "");
+  if (/问责|追责|责任/.test(text)) return "责任讨论";
+  return /原因|因为|分析|因素/.test(text) ? "原因分析" : "事实经过";
+}
+function comparisonKey(post) { return sourceKeyFromUrl(post.url) || post.contentId; }
+const comparisonStore = "zhitan-result-comparisons-v1";
+function loadComparisons() {
+  try { const values = JSON.parse(localStorage.getItem(comparisonStore) || "[]"); return new Set(Array.isArray(values) ? values : []); }
+  catch { return new Set(); }
+}
+let savedComparisons = loadComparisons();
+window.addEventListener("storage", event => {
+  if (event.key !== comparisonStore) return;
+  savedComparisons = loadComparisons();
+  if (state.view === "results") renderResults();
+});
+function toggleComparison(post) {
+  const key = comparisonKey(post);
+  if (savedComparisons.has(key)) savedComparisons.delete(key);
+  else savedComparisons.add(key);
+  try { localStorage.setItem(comparisonStore, JSON.stringify([...savedComparisons])); } catch {}
+  renderResults();
+}
 function toggleTag(tag) {
-  const allowed = new Set(visibleFilterLayers().all);
-  if (!allowed.has(tag)) return;
-  if (state.selectedTags.has(tag)) state.selectedTags.delete(tag);
-  else state.selectedTags.add(tag);
+  const clear = !tag || state.selectedTags.has(tag);
+  state.selectedTags.clear();
+  if (!clear) state.selectedTags.add(tag);
   renderResults();
 }
 
@@ -3719,7 +3705,7 @@ function setFilterPopover(open) {
 function syncFilterEntry() {
   const btn = $("filter-entry");
   if (!btn) return;
-  const n = state.selectedTags.size + (state.preferLived ? 1 : 0);
+  const n = state.selectedTags.size + Number(state.savedOnly);
   btn.textContent = n ? "筛选 " + n : "筛选";
   btn.classList.toggle("is-active", n > 0);
   btn.setAttribute("aria-expanded", isFilterPopoverOpen() ? "true" : "false");
@@ -3727,7 +3713,6 @@ function syncFilterEntry() {
 
 function fillTagBox(tagBox) {
   if (!tagBox) return;
-  const layers = visibleFilterLayers();
   tagBox.replaceChildren();
   const appendLayer = (tags, layer) => {
     if (!tags.length) return;
@@ -3737,21 +3722,20 @@ function fillTagBox(tagBox) {
       const btn = makeEl("button", "bubble");
       btn.type = "button";
       btn.dataset.tag = tag;
-      btn.setAttribute("aria-pressed", state.selectedTags.has(tag) ? "true" : "false");
-      setText(btn, tag);
+      btn.setAttribute("aria-pressed", String(tag ? state.selectedTags.has(tag) : !state.selectedTags.size));
+      setText(btn, tag || "全部");
       btn.addEventListener("click", () => toggleTag(tag));
       row.append(btn);
     });
     tagBox.append(row);
   };
-  appendLayer(layers.general, "general");
-  appendLayer(layers.extra, "extra");
-  tagBox.classList.toggle("is-empty", !layers.all.length);
+  appendLayer(["", ...contentCategories], "category");
 }
 
 function fillSortBox(sortBox, short) {
   if (!sortBox) return;
-  sortBox.innerHTML = SORTS.map((item) => {
+  const sorts = questionnaireFlow?.personalized ? [{id: "match", label: "按视角匹配度", short: "匹配度"}, ...SORTS] : SORTS;
+  sortBox.innerHTML = sorts.map((item) => {
     const on = state.sort === item.id;
     const label = short ? (item.short || item.label) : item.label;
     return `<button type="button" class="chip" data-sort="${item.id}" aria-pressed="${on}">${label}</button>`;
@@ -3766,20 +3750,17 @@ function fillSortBox(sortBox, short) {
 
 function fillLivedBox(livedBox) {
   if (!livedBox) return;
-  if (topicHasLivedSignal()) {
-    livedBox.innerHTML = `<button type="button" class="chip" data-lived="1" aria-pressed="${state.preferLived}">更像真实经历</button>`;
-    livedBox.querySelector("button").addEventListener("click", () => {
-      state.preferLived = !state.preferLived;
-      renderResults();
-    });
-  } else {
-    livedBox.innerHTML = "";
-  }
+  const count = state.posts.filter(p => savedComparisons.has(comparisonKey(p))).length;
+  const button = makeEl("button", "chip");
+  button.type = "button";
+  button.textContent = "已收藏 (" + count + ")";
+  button.setAttribute("aria-pressed", String(state.savedOnly));
+  button.onclick = () => { state.savedOnly = !state.savedOnly; renderResults(); };
+  livedBox.replaceChildren(button);
 }
 
 function renderFilters() {
-  const layers = visibleFilterLayers();
-  const allowed = new Set(layers.all);
+  const allowed = new Set(contentCategories);
   [...state.selectedTags].forEach((tag) => {
     if (!allowed.has(tag)) state.selectedTags.delete(tag);
   });
@@ -6417,6 +6398,76 @@ function playWarmResultListMotion(list, firstRects, oldNodes) {
   playSoftEnterCards(entering, POST_ENTER_MOTION);
 }
 
+function resultFields(item) {
+  return Object.fromEntries(["category", "summary_title", "bullets", "excerpt", "source_question", "is_historical_case", "event_relation"]
+    .filter(key => item[key] !== undefined).map(key => [key, item[key]]));
+}
+
+function selectedAngles(flow) {
+  const choices = [];
+  for (const q of flow?.result?.questionnaire?.questions || []) {
+    for (const o of q.options) if (flow.selections?.[q.id]?.includes(o.id)) {
+      choices.push({ key: q.id, id: o.id, text: (q.title === "关注重点" ? "关注" : q.title || q.text) + "：" + o.label });
+    }
+  }
+  return [...choices, ...(flow?.custom_angles || []).map(text => ({ key: null, id: text, text: "补充：" + text }))];
+}
+
+function renderResultAngles() {
+  const box = $("result-angles");
+  const flow = questionnaireFlow;
+  const angles = selectedAngles(flow);
+  box.replaceChildren();
+  if (!angles.length) {
+    const hint = makeEl("span");
+    hint.textContent = flow?.saved ? "未选择视角条件，当前展示综合观点" : "已跳过视角定制，当前展示综合观点";
+    box.append(hint);
+  }
+  for (const angle of angles) {
+    const chip = makeEl("button", "bubble");
+    chip.type = "button";
+    chip.textContent = angle.text + " ×";
+    chip.setAttribute("aria-label", "移除" + angle.text);
+    chip.onclick = () => void removeResultAngle(flow, angle);
+    box.append(chip);
+  }
+  const edit = makeEl("button", "chip");
+  edit.type = "button";
+  edit.textContent = angles.length ? "调整视角" : "补充筛选条件";
+  edit.onclick = () => void startQuestionnaire(state.query, { view: "results" });
+  box.append(edit);
+  box.inert = Boolean(flow?.updating);
+}
+
+async function removeResultAngle(previous, angle) {
+  if (previous !== questionnaireFlow || previous.updating) return;
+  const selections = { ...previous.selections };
+  let custom_angles = previous.custom_angles || [];
+  if (angle.key) selections[angle.key] = selections[angle.key].filter(id => id !== angle.id);
+  else custom_angles = custom_angles.filter(a => a !== angle.id);
+  const flow = { ...previous, selections, custom_angles, updating: true, complete: false, launch: { view: "results" } };
+  questionnaireFlow = flow;
+  renderResultAngles();
+  setResultsNote("正在按新的视角重新筛选…");
+  try {
+    const { topic, questionnaire } = flow.result;
+    flow.saved = await questionnaireRequest("answers", "PUT", {
+      topicKey: topic.key, questionnaireVersion: questionnaire.version, expectedRevision: previous.saved.revision,
+      selections, custom_angles, skipped: false,
+    }, flow);
+    if (questionnaireFlow !== flow) return;
+    await showQuestionnaireResults(flow);
+  } catch (error) {
+    if (questionnaireFlow !== flow) return;
+    flow.failed = true;
+    showView("questionnaire");
+    questionnaireError(flow, error.message, () => void startQuestionnaire(flow.query, flow.launch));
+  } finally {
+    flow.updating = false;
+    if (questionnaireFlow === flow) renderResultAngles();
+  }
+}
+
 function renderCards() {
   clearArcadeBayerHovers();
   const list = $("result-list");
@@ -6430,77 +6481,87 @@ function renderCards() {
   }
   const warmMotion = captureWarmResultCards(list);
   list.replaceChildren();
-  const allowed = new Set(visibleFilterLayers().all);
   posts.forEach((post) => {
     const article = makeEl("article", "post-preview");
     article.id = `post-${post.contentId}`;
     article.dataset.id = String(post.contentId);
     const hi = extractHighlights(state.query, post);
+    const category = postCategory(post);
+    const index = state.posts.indexOf(post) + 1;
+    const info = makeEl("div", "result-card-info");
+    const meta = makeEl("span", "post-meta");
+    const when = formatDate(post.createTime || post.editTime);
+    meta.textContent = [post.authorName || "作者未提供", when, formatCount(post.voteUpCount) + " 赞同", formatCount(post.commentCount) + " 评论"].filter(Boolean).join(" · ");
+    const badges = makeEl("div", "post-tags");
+    const match = post.matching;
+    if (questionnaireFlow?.personalized && (match?.match_score != null || match?.rating)) {
+      const score = match.match_score ?? match.rating * 20;
+      const level = match.match_level || (score >= 75 ? "high" : score >= 35 ? "medium" : "reference");
+      const badge = makeEl("span", "match-badge match-" + level);
+      badge.textContent = {high: "高度契合", medium: "部分契合", reference: "延伸参考"}[level];
+      badge.title = "视角匹配度 " + score + "/100" + (match.rating ? " · " + match.rating + "/5 星" : "") + (match.matchMethod === "lexical" ? " · 根据原文词语命中计算" : "");
+      badge.tabIndex = 0;
+      badge.setAttribute("aria-label", badge.textContent + "，" + badge.title);
+      badges.append(badge);
+    }
+    const tag = makeEl("button", "bubble");
+    tag.type = "button";
+    tag.textContent = category;
+    tag.dataset.tag = category;
+    tag.setAttribute("aria-pressed", String(state.selectedTags.has(category)));
+    tag.onclick = e => { e.stopPropagation(); toggleTag(category); };
+    const rank = makeEl("small");
+    rank.textContent = "#" + index;
+    badges.append(tag, rank);
+    info.append(meta, badges);
     const title = makeEl("h3");
-    setHighlighted(title, post.title || "", hi.keywords);
-    const summary = makeEl("p", "summary snippet");
-    setHighlighted(summary, hi.snippet, hi.keywords);
-    article.append(title, summary);
-    if (post.matching?.rating) {
-      const { rating, matchedFactors, matchMethod } = post.matching;
-      const match = makeEl("details", "search-match");
-      const label = makeEl("summary");
-      setText(label, `${"★".repeat(rating)}${"☆".repeat(5 - rating)} · ${rating}/5 匹配度`);
-      match.append(label);
-      match.addEventListener("click", event => event.stopPropagation());
-      if (matchedFactors.length) {
-        const evidence = makeEl("ul");
-        for (const factor of matchedFactors) {
-          const line = makeEl("li");
-          setText(line, `${factor.value} · “${factor.evidenceQuote}”`);
-          evidence.append(line);
-        }
-        match.append(evidence);
-      } else {
-        const note = makeEl("p");
-        setText(note, "标题和摘要未确认已选条件。");
-        match.append(note);
-      }
-      if (matchMethod !== "model") {
-        const note = makeEl("p");
-        setText(note, "评分依据为标题和摘要中的词语线索。");
-        match.append(note);
-      }
-      article.append(match);
+    const excerpt = post.excerpt ?? post.summary ?? "";
+    const points = post.bullets || hi.points;
+    const heading = post.summary_title || match?.brief || points[0] || post.headline || "查看来源了解详情";
+    highlightField(title, heading);
+    article.append(info, title);
+    const listEl = makeEl("ul", "summary-points");
+    for (const point of points.filter(p => p !== heading).slice(0, 3)) {
+      const li = makeEl("li");
+      highlightField(li, point);
+      listEl.append(li);
     }
-    if (hi.points.length) {
-      const listEl = makeEl("ul", "summary-points");
-      hi.points.forEach((point) => {
-        const item = makeEl("li");
-        setHighlighted(item, point, hi.keywords);
-        listEl.append(item);
-      });
-      article.append(listEl);
+    if (listEl.childElementCount) article.append(listEl);
+    const hits = match?.matched_dimensions ?? (match?.matchedFactors || []).map(f => f.value);
+    if (questionnaireFlow?.personalized && hits.length) {
+      const evidence = makeEl("p", "result-hit");
+      evidence.textContent = "命中你的关注：" + hits.join(" · ");
+      evidence.title = (match.matchedFactors || []).map(f => f.evidenceQuote).filter(Boolean).join("\n");
+      article.append(evidence);
     }
-    const when = formatDate(post.editTime || post.createTime);
-    const meta = makeEl("p", "post-meta");
-    setText(
-      meta,
-      `${post.authorName || ""} · ${formatCount(post.voteUpCount)} 赞同 · ${formatCount(post.commentCount)} 评论${when ? ` · ${when}` : ""}`,
-    );
-    const tagRow = makeEl("p", "post-tags");
-    (post.tags || [])
-      .filter((tag) => allowed.has(tag))
-      .forEach((tag) => {
-        const btn = makeEl("button", "bubble");
-        btn.type = "button";
-        btn.dataset.tag = tag;
-        btn.setAttribute("aria-pressed", state.selectedTags.has(tag) ? "true" : "false");
-        setText(btn, tag);
-        btn.addEventListener("click", (event) => {
-          event.stopPropagation();
-          toggleTag(tag);
-        });
-        tagRow.append(btn);
-      });
-    article.append(meta, tagRow);
+    const foot = makeEl("div", "result-actions");
+    const source = makeEl("span", "result-source");
+    source.textContent = "来源：" + (post.source_question || post.title || "知乎");
+    source.title = source.textContent;
+    foot.append(source);
+    const original = makeEl("p", "result-excerpt");
+    original.hidden = true;
+    original.id = "excerpt-" + post.contentId;
+    highlightField(original, excerpt);
+    if (excerpt) {
+      const expand = makeEl("button", "chip");
+      expand.type = "button";
+      expand.textContent = "展开原文";
+      expand.setAttribute("aria-expanded", "false");
+      expand.setAttribute("aria-controls", original.id);
+      expand.onclick = e => { e.stopPropagation(); original.hidden = !original.hidden; expand.textContent = original.hidden ? "展开原文" : "收起原文"; expand.setAttribute("aria-expanded", String(!original.hidden)); };
+      foot.append(expand);
+    }
+    const save = makeEl("button", "chip open-origin-keep");
+    save.type = "button";
+    const kept = savedComparisons.has(comparisonKey(post));
+    save.setAttribute("aria-pressed", String(kept));
+    save.textContent = kept ? "已收藏对比" : "收藏对比";
+    save.onclick = e => { e.stopPropagation(); toggleComparison(post); };
+    foot.append(save);
     const href = safeHttpUrl(post.url);
-    if (href) appendOriginalActions(article, href);
+    if (href) appendOriginalActions(foot, href, "打开原帖", { keep: false });
+    article.append(foot, original);
     article.addEventListener("click", () => openWorkbench(post, article));
     list.append(article);
   });
@@ -6518,11 +6579,17 @@ function contrastSignature(box) {
   }).join("|");
 }
 
+function fillWideContrast() {
+  $("compare-dialog-title").textContent = "宽屏对照 · " + ($("contrast-dims").querySelector('[aria-pressed="true"]')?.textContent || "新旧对照");
+  const body = $("compare-wide-sides");
+  body.replaceChildren(...Array.from($("contrast-sides").children, side => side.cloneNode(true)));
+  if (!body.childElementCount) body.textContent = $("contrast-reason").textContent;
+}
 function renderContrast() {
   const box = $("contrast-sides");
   const tags = $("contrast-dims");
   const reasonEl = $("contrast-reason");
-  const posts = visiblePosts().length >= 2 ? visiblePosts() : state.posts || [];
+  const posts = state.posts || [];
   const dims = availableContrastDims(posts);
   const current = selectedContrastDim(dims);
   const byId = Object.fromEntries((state.posts || []).map((post) => [post.contentId, post]));
@@ -6537,6 +6604,8 @@ function renderContrast() {
       setText(btn, dim.label);
       btn.addEventListener("click", () => {
         state.contrastDim = dim.id;
+        if (questionnaireFlow) questionnaireFlow.manualTab = true;
+        if (dim.id === "stance") { if (stanceBatch?.data?.status === "unavailable") stanceBatch.data = null; void requestStance(); }
         renderContrast();
       });
       tags.append(btn);
@@ -6549,6 +6618,7 @@ function renderContrast() {
     setText(reasonEl, current ? current.reason : "这批结果里还没有足够清楚的对照点，所以没有硬切成两侧。");
   }
 
+  $("compare-default").hidden = !(questionnaireFlow?.personalized && !questionnaireFlow.manualTab);
   const prevSig = contrastSignature(box);
   box.replaceChildren();
   if (!current) return;
@@ -6570,28 +6640,32 @@ function renderContrast() {
       btn.type = "button";
       btn.dataset.id = post.contentId;
       const name = makeEl("span", "source-name");
-      setText(name, post.authorName || post.title || "");
+      setText(name, (post.authorName || "知乎来源") + " · 定位 #" + (posts.indexOf(post) + 1) + " ↗");
+      if (post.is_historical_case) { const badge = makeEl("span", "history-badge"); badge.textContent = "历史同类事件"; btn.append(badge); }
       btn.append(name);
-      const when = formatDate(post.editTime || post.createTime);
+      const when = formatDate(post.createTime || post.editTime);
       if (when) {
         const timeEl = makeEl("span", "source-date");
         setText(timeEl, when);
         btn.append(timeEl);
       }
       const small = makeEl("small");
-      setHighlighted(small, hi.snippet, hi.keywords);
+      const argument = side.items?.find(i => i.id === id);
+      small.textContent = argument ? argument.stance_reason + " · “" + argument.quote + "”" : hi.snippet;
       btn.append(small);
       btn.addEventListener("click", () => highlightPost(post.contentId));
       col.append(btn);
     });
     box.append(col);
   });
+  if ($("compare-dialog").open) fillWideContrast();
   if (resultsViewIsVisible() && contrastSignature(box) !== prevSig) playContrastCascade();
 }
 
 function highlightPost(contentId) {
   if (!$(`post-${contentId}`)) {
     state.selectedTags.clear();
+    state.savedOnly = false;
     renderResults();
   }
   const needEnter = state.view !== "results";
@@ -6628,10 +6702,11 @@ function renderResults() {
     note.textContent = state.note || SAMPLE_NOTE;
   }
   renderDemoTopics();
+  renderResultAngles();
   renderFilters();
   renderCards();
   renderContrast();
-  renderWebFacts();
+  renderWebFactsIfChanged();
   applyTheme(state.theme, false);
   syncArcadeDecor();
   window.requestAnimationFrame(() => syncColumnStick({ reclamp: true }));
@@ -9959,6 +10034,16 @@ function bindChrome() {
     const input = $("search-input");
     void startQuestionnaire(input ? input.value : state.query);
   });
+  const wide = $("compare-dialog");
+  $("compare-wide").onclick = () => {
+    fillWideContrast();
+    wide.showModal();
+  };
+  $("compare-close").onclick = () => wide.close();
+  $("compare-wide-sides").onclick = e => {
+    const btn = e.target.closest(".source-btn");
+    if (btn) { wide.close(); highlightPost(btn.dataset.id); }
+  };
   $("questionnaire-form").addEventListener("submit", submitQuestionnaire);
   $("questionnaire-skip").addEventListener("click", () => void skipQuestionnaire());
   $("enter-from-zhihu").addEventListener("click", () => {
@@ -10093,17 +10178,16 @@ function prepareLaunchView(view) {
 
 // 直接走官方检索接口取帖子，不经过问卷。
 // 问卷依赖模型配置，模型没配时这是唯一还能出知乎观点的路。
-async function loadDirectPosts(query) {
+async function loadDirectPosts(query, flow = questionnaireFlow) {
   const q = String(query || "").trim();
   if (!q) return false;
   try {
-    const res = await fetch(`${GATEWAY_ORIGIN}/api/posts/search?q=${encodeURIComponent(q)}&limit=12`);
-    if (!res.ok) return false;
-    const data = await res.json();
-    const posts = (Array.isArray(data.posts) ? data.posts : [])
+    const data = await gatewayGet(`/api/posts/search?q=${encodeURIComponent(q)}&limit=10&sort=default`);
+    if (questionnaireFlow !== flow || data.meta?.mode !== "official" || !Array.isArray(data.posts)) return false;
+    const posts = data.posts
       .filter(post => post && post.contentId && !post.isSample)
       .map(post => decoratePostTags(post));
-    if (!posts.length) return false;
+    setStanceBatch(data.stance_batch);
     state.posts = posts;
     state.dataMode = "official";
     state.topicId = "";
@@ -10269,14 +10353,7 @@ function attachWebSearch(query, flow) {
 async function degradeQuestionnaire(flow, message) {
   const raw = String(message || "");
   if (!/尚缺调用地址|模型名|model_not_configured|未配置/i.test(raw)) return false;
-  flow.complete = true;
-  flow.degraded = true;
-  await loadDirectPosts(flow.query);
-  renderEntry();
-  renderResults();
-  setResultsNote("问卷模型还没配置，已直接展示知乎检索结果。");
-  void attachWebSearch(flow.query, flow);
-  settleLaunchView(flow);
+  if (questionnaireFlow === flow) await skipQuestionnaire("问卷模型尚未配置，以下为原问题的知乎搜索结果。");
   return true;
 }
 

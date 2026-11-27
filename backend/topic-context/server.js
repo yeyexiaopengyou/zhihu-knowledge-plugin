@@ -24,7 +24,7 @@ async function body(req) {
   catch { throw new DomainError(400, 'invalid_json', 'JSON 格式错误'); }
 }
 
-function createContextHandler(service, retriever, modelClient = createChatModelClient()) {
+function createContextHandler(service, retriever, modelClient = createChatModelClient(), stance) {
   const manual = new ManualModelProvider(service);
   const automatic = new AutomaticQuestionnaireService({ manual, client: modelClient });
   return async (req, res) => {
@@ -106,7 +106,8 @@ function createContextHandler(service, retriever, modelClient = createChatModelC
             throw new DomainError(409, 'questionnaire_required', '请先提交本次问卷，再查看筛选结果');
           }
         }
-        json(res, 200, await retriever.search(token, input)); return;
+        const result = await retriever.search(token, input);
+        json(res, 200, { ...result, stance_batch: stance?.register(result.plan.base, result.items.map(i => i.post)) }); return;
       }
       if (req.method === 'GET' && /^\/api\/v1\/topic-context\/topic_[a-f0-9]{24}$/.test(route)) { json(res, 200, await service.get(token, route.split('/').at(-1))); return; }
       throw new DomainError(404, 'not_found', '接口不存在');
@@ -115,7 +116,7 @@ function createContextHandler(service, retriever, modelClient = createChatModelC
 }
 
 // A gateway listener owns its session store. Different listening ports can run independently.
-export function createQuestionnaireGateway({ accessSecret }) {
+export function createQuestionnaireGateway({ accessSecret, modelKey = accessSecret, stance }) {
   let initialized;
   async function initialize(socket) {
     const endpoint = (socket.localAddress || 'localhost').replace(/:/g, '_') + '-' + socket.localPort;
@@ -123,10 +124,10 @@ export function createQuestionnaireGateway({ accessSecret }) {
     await mkdir(dir, { recursive: true });
     const repository = await new Repository(path.join(dir, 'store.json')).open();
     const service = new TopicContextService({ repository });
-    const model = createChatModelClient({ config: readModelConfig(process.env, { readSecret: () => accessSecret }) });
+    const model = createChatModelClient({ config: readModelConfig(process.env, { readSecret: () => modelKey }) });
     const postsService = createFinalPostsService({ accessSecret });
     const retriever = new ContextPostRetriever({ contextService: service, postsService, reviewer: createPostReviewer(model) });
-    return createContextHandler(service, retriever, model);
+    return createContextHandler(service, retriever, model, stance);
   }
   return async (req, res) => {
     try {

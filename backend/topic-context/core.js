@@ -53,7 +53,7 @@ export function validateQuestionnaire(q) {
   if (!plain(q) || typeof q.version !== 'string' || !Array.isArray(q.questions) || q.questions.length < 2 || q.questions.length > 4) fail('invalid_questionnaire', '问卷结构不合法', 503);
   const ids = new Set();
   for (const item of q.questions) {
-    if (!plain(item) || typeof item.id !== 'string' || ids.has(item.id) || typeof item.text !== 'string' || !item.text.trim() || !Array.isArray(item.options) || item.options.length < 2 || item.options.length > 5) fail('invalid_questionnaire', '题目结构不合法', 503);
+    if (!plain(item) || typeof item.id !== 'string' || ids.has(item.id) || typeof item.text !== 'string' || !item.text.trim() || !Array.isArray(item.options) || (item.selection_mode !== undefined && !['single', 'multi'].includes(item.selection_mode)) || item.options.length < (item.selection_mode ? 1 : 2) || item.options.length > 5) fail('invalid_questionnaire', '题目结构不合法', 503);
     ids.add(item.id);
     const options = new Set();
     for (const option of item.options) {
@@ -148,16 +148,24 @@ export class TopicContextService {
   context(r) {
     const perspective = r.topic.perspective || { scope: 'unspecified', evidenceQuote: null, hasConcretePersonalPlan: false };
     const answerSemantics = ({ general: 'discussion_scope', hypothetical: 'hypothetical_condition', third_party: 'third_party_context', personal_interest: 'personal_background', personal_plan: 'personal_plan' })[perspective.scope] || 'unspecified';
-    const answers = r.status !== 'skipped' ? r.questionnaire.questions.filter(q => r.selections[q.id]).map(q => {
-      const option = q.options.find(o => o.id === r.selections[q.id]);
-      return { questionId: q.id, question: q.text, optionId: option.id, value: option.label, unknown: !!option.unknown, ...(option.searchTerms ? { searchTerms: option.searchTerms } : {}) };
-    }) : [];
+    const answers = r.status === 'skipped' ? [] : r.questionnaire.questions.flatMap(q => {
+      const selected = [r.selections[q.id]].flat();
+      return q.options.filter(o => selected.includes(o.id)).map(o => ({
+        questionId: q.id, question: q.text, optionId: o.id, value: o.label, unknown: !!o.unknown,
+        ...(q.source_comparison && { sourceComparison: true }), ...(o.searchTerms && { searchTerms: o.searchTerms })
+      }));
+    });
+    const custom_angles = r.custom_angles || [];
     const knownFacts = r.status === 'skipped' ? [] : (r.knownFacts || []);
     const attributes = r.status === 'answered' ? [...knownFacts, ...answers.filter(a => !a.unknown).map(a => ({ name: a.questionId, value: a.value, ...(a.searchTerms ? { searchTerms: a.searchTerms } : {}), source: { type: 'user_answer', questionId: a.questionId, optionId: a.optionId, questionnaireVersion: r.questionnaire.version } }))] : [];
-    return { schemaVersion: 'TopicContextV1', topic: r.topic, originalQuery: r.manualQuery || r.topic.label, perspective, answerSemantics, status: r.status, revision: r.revision, questionnaireVersion: r.questionnaire.version, knownFacts, answers, attributes, note: r.note || '', noteSource: r.note ? { type: 'user_text', trusted: false } : null, summary: attributes.map(a => `${a.source.type === 'question_text' ? '问题中已提供' : r.questionnaire.questions.find(q => q.id === a.name).text}：${a.value}`).join('；'), unknownFactors: r.questionnaire.questions.filter(q => !answers.some(a => a.questionId === q.id && !a.unknown)).map(q => q.text), updatedAt: r.updatedAt };
+    return { custom_angles, overview: r.status === 'skipped' || (r.status === 'answered' && !answers.some(a => !a.unknown) && !custom_angles.length), schemaVersion: 'TopicContextV1', topic: r.topic, originalQuery: r.manualQuery || r.topic.label, perspective, answerSemantics, status: r.status, revision: r.revision, questionnaireVersion: r.questionnaire.version, knownFacts, answers, attributes, note: r.note || '', noteSource: r.note ? { type: 'user_text', trusted: false } : null, summary: [...custom_angles, ...attributes.map(a => `${a.source.type === 'question_text' ? '问题中已提供' : r.questionnaire.questions.find(q => q.id === a.name).text}：${a.value}`)].join('；'), unknownFactors: r.questionnaire.questions.filter(q => !answers.some(a => a.questionId === q.id && !a.unknown)).map(q => q.text), updatedAt: r.updatedAt };
   }
   async get(token, key) { return this.repo.transaction(state => { const topics = this.session(state, token).topics; const r = Object.hasOwn(topics, key) && topics[key]; if (!r) fail('not_found', '当前会话没有该主题', 404); return this.context(r); }); }
   async update(token, body) {
+    if (plain(body) && (body.selections !== undefined || body.skipped !== undefined || body.custom_angles !== undefined || (body.status === undefined && body.answers === undefined))) {
+      if (body.skipped !== undefined && typeof body.skipped !== 'boolean') fail('invalid_answer', '跳过标记无效');
+      body = { ...body, status: body.skipped ? 'skipped' : body.status || 'answered' };
+    }
     if (!plain(body) || !['answered', 'skipped'].includes(body.status) || !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 0) fail('invalid_answer', '请提供状态和当前修订号');
     return this.repo.transaction(state => {
       const topics = this.session(state, token).topics;
@@ -165,7 +173,21 @@ export class TopicContextService {
       if (!r) fail('not_found', '当前会话没有该主题', 404);
       if (body.questionnaireVersion !== r.questionnaire.version || body.expectedRevision !== r.revision) fail('conflict', '问卷版本或答卷已改变，请重新读取后提交', 409);
       let selections = {}, note = '';
-      if (body.status === 'answered') {
+      let custom_angles = [];
+      if (body.status === 'answered' && (body.selections !== undefined || body.custom_angles !== undefined || body.skipped === false || (r.topic.intent === 'search' && body.answers === undefined))) {
+        const values = body.selections ?? {};
+        if (!plain(values) || Object.keys(values).some(id => !r.questionnaire.questions.some(q => q.id === id))) fail('invalid_answer', '筛选维度无效');
+        for (const q of r.questionnaire.questions) {
+          const ids = values[q.id] ?? [];
+          if (!Array.isArray(ids) || ids.some(id => !q.options.some(o => o.id === id && !o.unknown))) fail('invalid_answer', '筛选选项无效');
+          const unique = [...new Set(ids)];
+          if (q.selection_mode !== 'multi' && unique.length > 1) fail('invalid_answer', '单选维度最多选一项');
+          if (unique.length) selections[q.id] = unique;
+        }
+        const angles = body.custom_angles ?? [];
+        if (!Array.isArray(angles) || angles.some(a => typeof a !== 'string' || !a.trim() || [...a.trim()].length > 40)) fail('invalid_answer', '补充角度限 1–40 字');
+        custom_angles = [...new Set(angles.map(a => a.trim()))];
+      } else if (body.status === 'answered') {
         if (!plain(body.answers) || Object.keys(body.answers).length !== r.questionnaire.questions.length) fail('invalid_answer', '每题请选择一个选项，可选择不确定');
         for (const q of r.questionnaire.questions) {
           if (!Object.hasOwn(body.answers, q.id) || !q.options.some(o => o.id === body.answers[q.id])) fail('invalid_answer', '题目或选项不属于当前问卷');
@@ -174,7 +196,7 @@ export class TopicContextService {
         if (body.note !== undefined && (typeof body.note !== 'string' || [...body.note].length > r.questionnaire.maxNoteLength)) fail('invalid_note', '补充内容不能超过 300 字');
         note = body.note?.trim() || '';
       }
-      Object.assign(r, { selections, note, status: body.status, revision: r.revision+1, updatedAt: new Date(this.now()).toISOString() });
+      Object.assign(r, { selections, note, custom_angles, status: body.status, revision: r.revision+1, updatedAt: new Date(this.now()).toISOString() });
       return this.context(r);
     });
   }

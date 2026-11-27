@@ -61,10 +61,11 @@ export function createPostReviewer(client) {
       '只依据原问题、确定的问卷答案、提供的帖子标题和搜索摘要；不联网，不补写全文，不添加日期或实时事实。',
       'draftQuestion 已包含原问题与问卷条件，仅据此整理帖子。',
       '逐帖判断是否确实与核心主题有关；泛泛提及共同词并不代表匹配。offTopic=true仅用于与核心主题无关的帖子。',
-      '每帖返回一行：[index,类别,一句短摘要,匹配列表]。类别 D=主要讨论所选条件，C=对照或反例，B=主题背景，X=无关。摘要尽量在30字内，仅概括原文。',
+      '每帖返回一行：[index,类别,一句短摘要,匹配列表,事件归属,归属引文]。类别 D=主要讨论所选条件，C=对照或反例，B=主题背景，X=无关。摘要尽量在30字内，仅概括原文。',
       '匹配列表每项为 [条件id,"6至30字连续原文"]，可来自该帖标题或摘要。不能改写引文、补写事实或把不同帖子拼接在一起。每个 index 恰好一行，缺乏依据时匹配列表为空。',
       '严格区分“提到一个维度”与“支持选项的具体限定”：通用建议、相反条件下的风险提醒、遇到不适条件应停止等表述，不能当作已经确认所选条件；这类内容可保留为参考，但对应条件应留空。',
-      '只返回 {"rows":[[0,"D","摘要",[["条件id","此帖的连续原文"]]]]}，正文不要重复问题。',
+      '事件归属 T=主要讲本次事件或本话题，H=主要讲另一历史事件，U=不明；比较旧案的回答只有主要内容在讲旧案时才标 H。不能仅凭发帖年份判定。归属引文用能够辨认事件的6–80字标题或摘要原文，无依据用 U 和空串。',
+      '只返回 {"rows":[[0,"D","摘要",[["条件id","此帖的连续原文"]],"U",""]]}，正文不要重复问题。',
       `DATA=${JSON.stringify(data)}`,
     ].join('\n');
     const { output } = await client.generate(prompt, { reviewOnly: true });
@@ -76,7 +77,7 @@ export function createPostReviewer(client) {
       output.includedFactorIds = factors.map(f => f.id);
       const seen = new Set();
       output.items = output.rows.flatMap(row => {
-        if (!Array.isArray(row) || row.length !== 4) return [];
+        if (!Array.isArray(row) || (row.length < 4 || row.length > 6)) return [];
         const [index, kind, brief, pairs] = row;
         if (!Number.isInteger(index) || !items[index] || seen.has(index) || !Object.hasOwn(kinds, kind) ||
           typeof brief !== 'string' || !brief.trim() || brief.length > 120 || !Array.isArray(pairs)) return [];
@@ -85,7 +86,11 @@ export function createPostReviewer(client) {
           if (!Array.isArray(pair) || pair.length !== 2) return [];
           return [{ factorId: pair[0], evidenceQuote: pair[1] }];
         });
-        return [{ contentId: items[index].post.contentId, fit: kinds[kind], offTopic: kind === 'X', brief, matches: matches.slice(0, factors.length) }];
+        const [relation, evidence] = row.slice(4);
+        const verified = typeof evidence === 'string' && evidence.length >= 6 && evidence.length <= 80 &&
+          [data.posts[index].title, data.posts[index].excerpt].some(s => s.includes(evidence));
+        const eventRelation = verified && ({ T: 'topic', H: 'historical' })[relation];
+        return [{ eventRelation, contentId: items[index].post.contentId, fit: kinds[kind], offTopic: kind === 'X', brief, matches: matches.slice(0, factors.length) }];
       });
     }
     if (!output || typeof output.focusedQuestion !== 'string' || !output.focusedQuestion.trim() ||
@@ -116,7 +121,7 @@ export function createPostReviewer(client) {
       });
       const fit = row.fit === 'direct' && factors.length && !matchedFactors.length ? 'background' : row.fit;
       return {
-        ...item, brief: clean(row.brief), briefSource: 'model', matchMethod: 'model', offTopic: row.offTopic, fit,
+        ...item, ...(compact && row.eventRelation && {eventRelation: row.eventRelation}), brief: clean(row.brief), briefSource: 'model', matchMethod: 'model', offTopic: row.offTopic, fit,
         matchedFactors,
         unmatchedFactors: plan.factors.filter(f => !matchedIds.has(f.id)).map(f => ({ factorId: f.id, value: f.value })),
         relevance: ({ direct: 3000, comparison: 2000, background: 1000 })[fit] + matchedFactors.length * 100 + item.matchedQueries.filter(q => q !== plan.base).length,

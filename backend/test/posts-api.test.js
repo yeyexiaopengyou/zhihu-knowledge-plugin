@@ -86,6 +86,37 @@ test("questionnaire uses the gateway's configured Zhihu Access Secret", async (t
   }
 });
 
+test("questionnaire calls Zhida with the dedicated model key when both keys are set", async (t) => {
+  const localFetch = globalThis.fetch;
+  const modelKey = randomUUID();
+  const base = await startServer(t, undefined, { ...config, accessSecret: testSecret, zhidaKey: modelKey });
+  const upstream = t.mock.method(globalThis, "fetch", () => new Response(null, { status: 401 }));
+  const headers = { "X-Zhitan-Client": "questionnaire", "Content-Type": "application/json" };
+  const session = await localFetch(base + "/api/v1/topic-context/session", { method: "POST", headers, body: "{}" });
+  headers.Authorization = "Bearer " + (await session.json()).token;
+  await localFetch(base + "/api/v1/topic-context/model/resolve", {
+    method: "POST", headers, body: JSON.stringify({ query: "深圳午餐怎么选" }),
+  });
+  assert.equal(upstream.mock.callCount(), 1);
+  const [url, request] = upstream.mock.calls[0].arguments;
+  assert.equal(url, "https://developer.zhihu.com/v1/chat/completions");
+  assert.equal(request.headers.Authorization, "Bearer " + modelKey);
+});
+
+test("local app serves its HTML dependencies, cover, font and cursors", async (t) => {
+  const base = await startServer(t);
+  const page = await fetch(base + "/app/");
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  const assets = new Set(Array.from(html.matchAll(/(?:src|href)="(\.\/[^"]+)"/g), match => match[1]));
+  for (const asset of ["fonts/fusion-pixel-12px-zh_hans.woff2", "cursors/pointer.png", "cursors/zoom.png", "data/sample-posts.json"]) assets.add(asset);
+  for (const asset of assets) {
+    const response = await fetch(new URL(asset, page.url));
+    assert.equal(response.status, 200, asset);
+    await response.arrayBuffer();
+  }
+});
+
 test("the 14 fields match the unmodified shared contract and sample data", () => {
   const contract = readFileSync(new URL("../../docs/原帖数据包.md", import.meta.url), "utf8");
   const example = JSON.parse(contract.match(/```json\s*([\s\S]*?)```/)[1]);
@@ -321,6 +352,16 @@ test("HTTP search, related, detail and health share one API envelope and CORS", 
   assertSchema(detail.post, true);
   const health = await (await fetch(`${base}/api/health`)).json();
   assert.deepEqual(health, { status: "ok", mode: "sample", fallbackReason: "missing_credentials" });
+});
+
+test("results search extends the presentation while legacy detail stays on the post schema", async t => {
+  const base = await startServer(t, createPostsService({ hasCredentials: false }));
+  const { posts, sort, default_compare_tab } = await (await fetch(base + "/api/posts/search?q=" + encodeURIComponent("开店") + "&sort=votes")).json();
+  assert.equal(sort, "votes");
+  assert.equal(default_compare_tab, "timeline");
+  assert.ok(posts.length);
+  assert.ok(posts.every((p,i) => p.summary_title && p.excerpt === p.summary && !Object.hasOwn(p,"match_score") && (!i || posts[i-1].voteUpCount >= p.voteUpCount)));
+  assert.equal((await fetch(base + "/api/posts/search?q=test&sort=bad")).status, 400);
 });
 
 test("HTTP detail uses recent official search cache without additional upstream requests", async (t) => {
