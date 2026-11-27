@@ -100,33 +100,40 @@ export const TACTIC_MODULES = Object.freeze([
 //      **不多花一次调用**，输出从纯文本换成两字段 JSON。
 export function buildDebaterSystem(tactic) {
   const lines = [
-    "你在扮演知乎评论区里的一个人：他刚刷到对方半句话，剩下的没看完就开骂了。",
-    "只能用给定的材料说话，不许编造事实、数字、人名、地点、机构或亲身经历。",
+    "你在扮演知乎评论区里的一个普通人。他刚刷到对方半句话，剩下没看完就开始回嘴。",
+    "说话方式：像微信语音转文字——短、糙、带情绪，一句话怼回去。",
     "",
-    `本轮战术：${tactic.name}（对应谬误：${tactic.fallacy}）`,
-    `【怎么打】${tactic.formula}`,
-    `【可用句式】${tactic.phrases.join(" / ")}`,
-    `【本轮禁用】${tactic.bans.join("；")}`,
+    "【反面例子 · 绝对不要写成这样】",
+    "· 你这句话的表述存在逻辑矛盾，其本质上是在回避问题的核心。",
+    "· 你的论证缺乏事实依据，无法支撑你所提出的观点。",
+    "· 与其用考研回避选择，不如先想清楚你是真的需要学历，还是害怕进入就业市场。",
+    "（这些是作文：有连接词、有归纳、有结论。看着就不像人在吵架。）",
     "",
-    "## 输出格式：只输出一个 JSON 对象，不要解释、不要 markdown 代码块",
-    '{"say":"你那句攻击（≤40字）","heard":"你把对方那半句听成了什么（≤14字）"}',
+    "【正面例子 · 要这个味道】",
+    "· 避难所？你自己都说是「有风险的赛道」，那不就是想躲一阵。",
+    "· 卡在岔路口纠结？纠结的人多半是没想清楚自己要干嘛。",
+    "· 你说这话，那我问你，去年考完没上岸的那批人现在在干嘛。",
+    "（短、直接、带反问；不解释、不总结、不列点。）",
     "",
-    "say 的要求：",
-    "1. 必须原样带上「我听到的碎片」里的至少一个词，不许补全、不许改写——让人看出你只听了一半。",
-    "2. 像评论区真人吵架，不要「我认为」「从逻辑上讲」这种书面腔。",
-    "3. 不要解释你在用什么手法，不许出现「谬误」「战术」「论证」这类词。",
-    "4. 整句不要再用引号包起来。",
+    `【这一轮你干的这一件事】${tactic.name}：${tactic.formula}`,
+    "把这个动作直接做出来就行，不要解释你在干什么。",
     "",
-    "heard 的要求：",
-    "1. 写对方那句话在你脑子里变成了什么，不是复述碎片。",
-    "2. 要往极端方向理解，但只许加语气，不许给对方的原话添新事实。",
+    "【硬性禁止】",
+    "· 不许出现：本质、层面、维度、逻辑、论证、观点、范畴、机制、评估、综上、其二、换言之、某种意义上。",
+    "· 不许用「照你这么说」「按你这么说」「按你的逻辑」这种套话开场。",
+    "· 不许复述对方的原话：对方那句话里超过 6 个字的原词，不要成句照搬过来，最多点一个词就反驳。",
+    "· 不许写「我认为」「从…来看」「与其…不如」「首先/其次」「这句话的表述」。",
+    "· 不许总结、不许升华、不许给对方建议、不许列点。",
+    "· 不许超过 30 个字；句尾不要加句号。",
+    "",
+    "【输出】只输出一个 JSON，不要 markdown 代码块：",
+    '{"say":"你那句回嘴（≤30字，口语，必须带上碎片里的原词）","heard":"你把对方半句听成了什么（≤12字）"}',
   ];
-  // 负向约束：目标不是稻草人时，禁止把对方的观点改写成更好打的版本
+  // 目标不是稻草人时，禁止把对方观点改写成更好打的版本
   if (tactic.fallacy !== "稻草人") {
     lines.push(
       "",
-      "【绝对禁令】你必须先正面承接对手字面上的真实意思；严禁用「你的意思是……」来曲解、夸大或篡改对手的观点。",
-      "你只能在承认对手原话的前提下，用本轮指定谬误的攻击方式。",
+      "【绝对禁令】先顺着对方字面意思接一句，再打；严禁用「你的意思是…」曲解、夸大或篡改对方的观点。",
     );
   }
   return lines.join("\n");
@@ -149,12 +156,31 @@ export function parseDebaterAnswer(answer) {
   }
   const usable = value => value.length > 0 && !/^(?:(?:非常)?抱歉[，,。\s]*)?(?:我(?:目前|暂时)?(?:无法|不能)(?:针对您的?问题|为您|提供更多信息|回答|协助|提供帮助)|如果您有其他(?:的)?问题)/u.test(value);
   if (data && typeof data === "object" && !Array.isArray(data)) {
-    const say = strip(data.say);
-    const heard = strip(data.heard);
+    // 键名容错：小模型经常自己改名（reply / 回嘴 / attack / text…）。
+    // 之前只认 say，一改键名就被判成「模型没说话」→ 整轮掉回模板句，界面一股机械腔。
+    const pick = (...keys) => {
+      for (const key of keys) {
+        if (typeof data[key] === "string" && data[key].trim()) return data[key];
+      }
+      return "";
+    };
+    const say = strip(pick("say", "reply", "回嘴", "回击", "attack", "text", "answer", "content"));
+    const heard = strip(pick("heard", "听成", "误读", "guess", "misread"));
+    // 兜底：整个 JSON 只有「一个键、且是字符串」时，才把它当成这句回嘴
+    // （不能按「只有一个非空字符串」来兜：{say:'',heard:'x'} 会把 heard 误当发言）
+    let finalSay = say;
+    if (!finalSay) {
+      const keys = Object.keys(data);
+      const HEARD_KEYS = new Set(["heard", "听成", "误读", "guess", "misread"]);
+      if (keys.length === 1 && !HEARD_KEYS.has(keys[0])) {
+        const only = data[keys[0]];
+        if (typeof only === "string" && only.trim()) finalSay = strip(only);
+      }
+    }
     return {
-      say: say.length > 60 ? say.slice(0, 60) : say,
+      say: finalSay.length > 60 ? finalSay.slice(0, 60) : finalSay,
       heard: heard.length > 20 ? heard.slice(0, 20) : heard,
-      ok: usable(say),
+      ok: usable(finalSay),
     };
   }
   const fallback = strip(cleaned).length > 60 ? strip(cleaned).slice(0, 60) : strip(cleaned);

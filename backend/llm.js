@@ -37,7 +37,8 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
   const timeoutMs = positiveInt(env.LLM_TIMEOUT_MS, 8000);
   const maxTokens = positiveInt(env.LLM_MAX_TOKENS, 200);
   const maxPromptChars = positiveInt(env.LLM_MAX_PROMPT_CHARS, 4000);
-  const maxCallsPerMinute = positiveInt(env.LLM_MAX_CALLS_PER_MINUTE, 30);
+  // 官方接口实测有更紧的上游限流（连续几次就 429），默认自己先收一档，免得整轮降级成模板
+  const maxCallsPerMinute = positiveInt(env.LLM_MAX_CALLS_PER_MINUTE, official ? 10 : 30);
   const maxCalls = positiveInt(env.LLM_MAX_CALLS, 300);
   const recent = []; // 最近一分钟的调用时间戳，用于限流
 
@@ -80,7 +81,7 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
           ...(official && { redirect: "error" }),
           body: JSON.stringify({
             model,
-            ...(official ? { stream: false } : { temperature: 0.9, max_tokens: maxTokens }),
+            ...(official ? { stream: false, temperature: 1.05, top_p: 0.9 } : { temperature: 0.9, max_tokens: maxTokens }),
             messages: [
               { role: "system", content: safeSystem },
               { role: "user", content: safeUser },
@@ -91,7 +92,12 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
         if (!response.ok) {
           llmStats.lastStatus = `http_${response.status}`;
           await response.body?.cancel();
-          if (official && [401, 403, 429].includes(response.status)) return failClosed();
+          if (official && response.status === 429) {
+            // 上游限流是按分钟的：等 1.5s 再给一次机会，别让整轮直接掉回模板句
+            await new Promise((r) => setTimeout(r, 1500));
+            continue;
+          }
+          if (official && [401, 403].includes(response.status)) return failClosed();
           continue; // 4xx/5xx 重试一次
         }
         const payload = await response.json();

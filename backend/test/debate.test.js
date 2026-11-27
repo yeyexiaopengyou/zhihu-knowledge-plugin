@@ -540,15 +540,17 @@ test("用户参战：空发言要报错；用户发言不做判罚（不给自�
 });
 
 // ---------- 高频套话：从战术矩阵里拿掉 + 后处理兜底 ----------
-test("战术矩阵不再给固定开场白，并显式禁用它", () => {
+test("辩手 prompt 用正反例示范，并显式禁用套话开场", () => {
   const system = buildDebaterSystem(TACTIC_MODULES[0]);
   const lines = system.split("\n");
-  const phraseLine = lines.find((line) => line.startsWith("【可用句式】")) || "";
-  assert.ok(!phraseLine.includes("照你这么说"), "「建议句式」里不能再出现这句模板");
-  assert.ok(!phraseLine.includes("按你的逻辑"), "「建议句式」里不能再出现这句模板");
-  // 禁令里必须提到它（禁止就是要点名），但整段只该出现这一次
-  assert.ok(lines.some((line) => line.startsWith("【本轮禁用】") && line.includes("禁止以")), "要有显式禁令");
+  // 改造后不再给「可用句式」清单（那是套话的来源），改成正反例
+  assert.ok(!lines.some((line) => line.startsWith("【可用句式】")), "不该再有建议句式清单");
+  assert.ok(system.includes("【反面例子"), "要有机械腔反例");
+  assert.ok(system.includes("【正面例子"), "要有口语正面例");
+  // 套话开场：只在禁令里点名一次，不能出现在例子里
   assert.equal(system.split("照你这么说").length - 1, 1, "整段 prompt 只该在禁令里出现一次");
+  assert.ok(system.includes("不许用「照你这么说」"), "要有显式禁令");
+  assert.ok(system.includes("不许出现：本质"), "要列书面套话黑名单");
 });
 
 test("polishUtterance 会把「照你这么说」这类开场白削掉，且仍是原文子序列", () => {

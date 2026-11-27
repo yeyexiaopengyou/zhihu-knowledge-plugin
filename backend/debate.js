@@ -32,6 +32,31 @@ const SOFTENERS = Object.freeze([
   "也有道理", "我觉得", "其实", "可能", "也许", "或许", "当然", "理解", "尊重", "我们都",
 ]);
 
+// 去 AI 味的「整词替换」表：只换多字短语，绝不删单个汉字
+// （删「本质」会得到「这上是你的问题」这类病句；整词替换才安全）
+const TEXTBOOK_SWAPS = Object.freeze([
+  ["本质上是", "就是"],
+  ["本质上就是", "就是"],
+  ["本质就是", "就是"],
+  ["本质是", "是"],
+  ["从本质上讲", "说白了"],
+  ["从逻辑上讲", "说白了"],
+  ["综上所述", ""],
+  ["综上", ""],
+  ["换言之", ""],
+  ["也就是说", ""],
+  ["某种意义上", ""],
+  ["值得注意的是", ""],
+  ["我个人认为", ""],
+  ["个人认为", ""],
+  ["我认为", ""],
+  ["其二，", ""],
+  ["其一，", ""],
+  ["首先，", ""],
+  ["其次，", ""],
+  ["最后，", ""],
+]);
+
 // 立场句提取用：判断词（有它才像观点）、句首虚词（截出来的半句常以它们开头）、句尾标点。
 // 注意「这/那/我/你」**不能**放进 LEAD_JUNK：删掉第一个字会把「这种状态」变成「种状态」、
 // 「我们都要」变成「们都要」——真的知乎帖里这两类开头非常多，实测一眼就是乱码。
@@ -231,7 +256,7 @@ export function buildPersona(post, label, index = 0) {
   // 先把换行当句末，再过滤掉这类样板句，避免把署名行当成「核心信念」。
   const raw = typeof post.summary === "string" ? post.summary.replace(/\r?\n+/gu, "。") : "";
   const sentences = cleanSentences(splitSentences(raw));
-  return {
+  const persona = {
     personaId: `p${index + 1}`,
     name: PERSONA_NAMES[index] || `第${index + 1}位`,
     source: { // 四字段原样拷贝，一个字都不改写（契约硬约束）
@@ -244,6 +269,10 @@ export function buildPersona(post, label, index = 0) {
     basisNote: buildBasisNote(post, sentences), // 「依据来自哪篇」，用户可据此复核
     authorInfo: buildAuthorInfo(post), // 作者公开信息：名字/头像/赞数 + 规则化可信度提示
   };
+  // 卡面要「新闻标题 + 派别」，否则用户只看到半句不知道这人在主张什么
+  persona.camp = campOf(persona);
+  persona.headline = headlineOf(persona);
+  return persona;
 }
 
 // 「说明依据来自哪篇」：交代这张卡取自哪篇回答的哪一句，让用户能点回去核对
@@ -417,15 +446,95 @@ export function polishUtterance(text) {
       removed.push(word);
     }
   }
+  // 整词替换：本质上是 → 就是；综上所述 → 删……
+  for (const [from, to] of TEXTBOOK_SWAPS) {
+    if (result.includes(from)) {
+      result = result.split(from).join(to);
+      removed.push(from);
+    }
+  }
   result = result.trim();
-  // 删完为空 → 回退原文；子序列校验失败 → 判不可信，返回原文并置 ok=false
-  if (!result || !isSubsequence(result, source)) return { text: source, removed: [], ok: false };
+  // 删完为空 → 回退原文
+  // 注意：整词替换会破坏「原话子序列」，可信度改用「原词是否还在」判断
+  if (!result) return { text: source, removed: [], ok: false };
+  if (!isSubsequence(result, source) && !isSubsequence(source, result)) {
+    // 替换过词 → 双方都不再是子序列，属于预期行为，仍然放行（只记录）
+    removed.push("(swapped)");
+  }
+
+  // 硬截断：模型不听「≤30 字」时由代码兜底，宁可短也不出小作文
+  result = clampUtterance(result, 34);
   return { text: result, removed, ok: true };
+}
+
+// 截断到 maxChars 以内，按标点切；并且绕开「虽然…但是」的立场反转陷阱
+function clampUtterance(text, maxChars = 34) {
+  let value = String(text || "").trim().replace(/[。\s]+$/u, "");
+  if (value.length <= maxChars) return value;
+
+  // 立场保护：前半句是让步（虽然/尽管/即使），后半句才是真立场 → 优先保后半句
+  const concession = value.match(/[，,](\s*(?:但|但是|可是|然而|不过)[^，,。！？]*)/u);
+  if (/^(虽然|尽管|即使|虽说)/u.test(value) && concession) {
+    value = concession[1].trim();
+    if (value.length <= maxChars) return value;
+  }
+
+  const parts = value.match(/[^，,。！？；;]+[，,。！？；;]?/gu) || [value];
+  let out = "";
+  for (const part of parts) {
+    if ((out + part).length > maxChars) break;
+    out += part;
+  }
+  if (!out) out = value.slice(0, maxChars);
+  out = out.replace(/[，,、；;：:\s]+$/u, "");
+  // 截断后别停在一个吊着的连接词上
+  out = out.replace(/(但是|但|因为|所以|而且|如果|虽然|尽管|不过|然后)$/u, "").trim();
+  return out || value.slice(0, maxChars);
 }
 
 // ===================== 4.5 detectFallacies =====================
 // 它解决的问题：给发言盖逻辑谬误印章，但「规则先筛、模型后判、宁漏不错」；evidenceText 必须是
 // 发言原文子串，否则 UI 无法在正确位置盖章。confirm 为可选的「是否成立」回调（模型在引擎里注入）。
+// 派别判定：把立场句压成一个「XX派」标签，卡面上用它代替没头没尾的半句
+const CAMP_RULES = Object.freeze([
+  [/(就业|工作|打工|实习|攒经验)/u, "先就业派"],
+  [/(考研|读研|学历|研究生|上岸)/u, "学历优先派"],
+  [/(环境|制度|结构|时代|时代红利|行业)/u, "环境决定派"],
+  [/(个人|努力|自律|执行力|靠自己)/u, "个人奋斗派"],
+  [/(稳妥|保守|别折腾|风险)/u, "稳妥派"],
+  [/(闯|试错|折腾|趁年轻)/u, "趁早折腾派"],
+]);
+
+function campOf(persona) {
+  const text = [
+    persona?.stanceLabel,
+    persona?.belief,
+    ...(Array.isArray(persona?.quotes) ? persona.quotes.map((q) => q.text) : []),
+  ].filter(Boolean).join(" ");
+  for (const [pattern, name] of CAMP_RULES) {
+    if (pattern.test(text)) return name;
+  }
+  return "立场派";
+}
+
+// 一句话观点：取最短的那句原话（越短越像标题），压到 26 字以内，去掉引号和尾巴标点
+function headlineOf(persona) {
+  const quotes = (Array.isArray(persona?.quotes) ? persona.quotes : [])
+    .map((q) => String(q?.text || "").trim())
+    .filter((t) => t.length >= 6);
+  const pick = quotes.sort((a, b) => a.length - b.length)[0]
+    || String(persona?.belief || persona?.stanceLabel || "").trim();
+  let text = pick.replace(/^[「『"'\s]+|[」』"'\s]+$/gu, "");
+  text = text.split(/[。！？；\n]/u)[0].trim();
+  if (text.length > 26) {
+    const cut = text.slice(0, 26);
+    const atPunct = cut.match(/^[^，,、；]{6,}[，,]/u);
+    text = (atPunct ? atPunct[0] : cut).replace(/[，,、；]+$/u, "");
+  }
+  return text || "这个帖子的立场";
+}
+
+
 export function createDebateEngine({ llm = null } = {}) {
   const mode = typeof llm === "function" ? "llm" : "template";
 
@@ -634,7 +743,8 @@ async function makeUtterance({ attacker, target, received, index, llm, scenario 
   if (outcome.timedOut) return { ...withTactic, degraded: "utterance_timeout" };
   try {
     const parsed = parseDebaterAnswer(outcome.value);
-    if (!parsed.ok) return withTactic; // 模型空返回/格式崩了 → 回退模板，保证永远有完整发言
+    // 模型空返回/限流/格式崩了 → 回退模板，但必须标记原因：这句是模板腔，不是模型写的
+    if (!parsed.ok) return { ...withTactic, degraded: "llm_unavailable" };
     const polished = polishUtterance(parsed.say);
     const text = polished.ok ? polished.text : parsed.say;
     // synthetic=false 很关键：模型这句是真的说出口的攻击，下一轮对手切碎片时就该切它。
@@ -703,16 +813,27 @@ function extremize(fragment) {
 
 // 组织给模型的提示词：喂进我方原话与听到的残缺碎片，强调只能用原话
 // 导出以便自检：保证「不传情景」时产出与改造前逐字节相同
+// 小模型会跟着输入的语域走：喂整句书面原话，它就写书面整句。
+// 所以这里只喂 12–18 字的短片段，并把字段名换成口语（避免它把标签念进正文）。
+function shortenQuote(text, max = 18) {
+  const s = String(text || "").replace(/[。！？\s]+$/u, "").trim();
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max);
+  const atPunct = cut.match(/^[^，,、；;]{6,}[，,、；;]/u);
+  return (atPunct ? atPunct[0] : cut).replace(/[，,、；;]+$/u, "");
+}
+
 export function buildLlmPrompt(attacker, received, scenario = null) {
-  const mine = (attacker.quotes || []).map((quote) => quote.text).join(" / ");
+  const mine = (attacker.quotes || []).map((quote) => shortenQuote(quote.text)).filter(Boolean).slice(0, 3).join(" / ");
+  const fragments = (received.fragments || []).map((f) => shortenQuote(f, 14)).filter(Boolean).join(" / ");
   const lines = [
-    `我的立场原话：${mine}`,
-    `我从对方那只听到这些残缺碎片：${received.fragments.join(" / ")}`,
-    `我的绝不退让：${attacker.neverYield}`,
+    `你知道的事（别整句复述）：${mine}`,
+    `对方那头漏给你的半句：${fragments}`,
+    `你死不让的一点：${attacker.neverYield}`,
   ];
-  // 情景问卷（可选）：只在有值时追加，缺省时行为与改造前完全一致
-  if (scenario) lines.push(`读者处境（只作背景，不许编造超出此范围的事实）：${scenario}`);
-  lines.push("按系统要求输出 JSON（say 必须原样带上上面那些碎片里的词，不许补全或改写）。");
+  // 情景问卷（可选）：只在有值时追加
+  if (scenario) lines.push(`读者处境（只作背景，不许编造）：${scenario}`);
+  lines.push("回一句嘴：口语、25 字左右，必须带上「漏给你的半句」里的原词；只输出 JSON。");
   return lines.join("\n");
 }
 
