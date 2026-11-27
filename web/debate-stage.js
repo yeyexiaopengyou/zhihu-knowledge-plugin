@@ -344,7 +344,7 @@
     var dot = el("i", "ds-dot");
     var ch = text(el("span", "ds-ch"), "CH-" + pad(i + 1));
     var name = text(el("span", "ds-name"), persona.name || CH[i]);
-    var mini = text(el("span", "ds-stance-mini"), campOf(persona));
+    var mini = text(el("span", "ds-stance-mini"), campLabel(persona));
     mini.classList.add("ds-camp");
     var sig = text(el("span", "ds-sig"), "STABLE");
     bar.appendChild(dot);
@@ -356,7 +356,7 @@
     var stance = el("div", "ds-stance");
     stance.appendChild(chipEl());
     var stanceBody = el("div", "ds-stance-body");
-    stanceBody.appendChild(text(el("b"), campOf(persona) || "STANCE"));
+    stanceBody.appendChild(text(el("b"), campLabel(persona) || "STANCE"));
     stanceBody.appendChild(text(el("span"), stanceText(persona)));
     stance.appendChild(stanceBody);
 
