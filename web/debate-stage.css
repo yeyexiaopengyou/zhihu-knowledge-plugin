@@ -1368,3 +1368,54 @@
   color: #8E8A99;
   margin-top: 6px;
 }
+
+/* ---------- 辩驳弹层：内部可滚动，滚轮不漏到背后页面 ---------- */
+.dm-panel {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: 88vh;
+}
+.ds-stage {
+  overscroll-behavior: contain;
+}
+.ds-msgs {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* 弹层打开时锁住背后的知乎页（避免往上滚全滚到帖子） */
+body:has(.dm-panel) { overflow: hidden; }
+
+/* 派别 chip + 观点两行不省略 */
+.ds-bar .ds-camp {
+  padding: 1px 6px;
+  border: 1px solid var(--ds-id, #9C31FF);
+  color: var(--ds-id, #9C31FF);
+  border-radius: 999px;
+  font-size: 10px;
+  flex: none;
+}
+.ds-stance-body span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.5;
+}
+
+/* 「重新生成」按钮：跟收藏卡带按钮同一套主题色 */
+.dc-regen {
+  appearance: none;
+  margin-left: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--accent, #98E63C);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent, #98E63C);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.dc-regen:hover:not(:disabled) { background: var(--accent-soft, rgba(152, 230, 60, 0.12)); }
+.dc-regen:disabled { color: var(--muted, #5A557A); border-color: var(--line, #3A3366); cursor: default; }
+[data-theme="arcade"] .dc-regen { border-radius: 0; box-shadow: 3px 3px 0 #040014; }
+[data-theme="arcade"] .dc-regen:disabled { box-shadow: none; }

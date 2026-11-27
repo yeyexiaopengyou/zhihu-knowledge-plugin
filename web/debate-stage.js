@@ -45,9 +45,13 @@
     return String(n).padStart(2, "0");
   }
 
-  function shortChips(persona) {
-    var label = String(persona.stanceLabel || persona.belief || "").trim();
-    return label.length > 12 ? label.slice(0, 12) + "…" : label;
+  // 卡面不再截成半句：优先用「一句话观点」，没有就退回原标签
+  function stanceText(persona) {
+    return String(persona.headline || persona.stanceLabel || persona.belief || "").trim();
+  }
+
+  function campLabel(persona) {
+    return String(persona.camp || "").trim();
   }
 
   // 静态波形：完整度越低缺口越多（8/6/4/2 段）
@@ -340,7 +344,8 @@
     var dot = el("i", "ds-dot");
     var ch = text(el("span", "ds-ch"), "CH-" + pad(i + 1));
     var name = text(el("span", "ds-name"), persona.name || CH[i]);
-    var mini = text(el("span", "ds-stance-mini"), shortChips(persona));
+    var mini = text(el("span", "ds-stance-mini"), campOf(persona));
+    mini.classList.add("ds-camp");
     var sig = text(el("span", "ds-sig"), "STABLE");
     bar.appendChild(dot);
     bar.appendChild(ch);
@@ -351,8 +356,8 @@
     var stance = el("div", "ds-stance");
     stance.appendChild(chipEl());
     var stanceBody = el("div", "ds-stance-body");
-    stanceBody.appendChild(text(el("b"), "STANCE"));
-    stanceBody.appendChild(text(el("span"), persona.belief || persona.stanceLabel || ""));
+    stanceBody.appendChild(text(el("b"), campOf(persona) || "STANCE"));
+    stanceBody.appendChild(text(el("span"), stanceText(persona)));
     stance.appendChild(stanceBody);
 
     var msgs = el("div", "ds-msgs");

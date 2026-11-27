@@ -369,6 +369,27 @@
     });
   }
 
+  // 「重新生成」：同一篇帖子再点一次发起辩驳（服务端不记状态，等于重抽一轮战术）
+  function installRegenerate() {
+    var modal = document.getElementById("debate-modal");
+    if (!modal) return;
+    var ctl = modal.querySelector(".dm-ctl");
+    if (!ctl || ctl.querySelector(".dc-regen")) return;
+    var btn = text(el("button", "dc-regen"), "重新生成");
+    btn.type = "button";
+    btn.title = "换一批战术与顺序，重新辩一场";
+    btn.addEventListener("click", function () {
+      var start = document.querySelector("#debate-slot .debate-start") || document.querySelector(".debate-start");
+      if (!start) { btn.textContent = "暂不可用"; return; }
+      btn.disabled = true;
+      btn.textContent = "重开中…";
+      try { if (window.stage && typeof window.stage.waiting === "function") window.stage.waiting(true); } catch (e) {}
+      start.click();
+      setTimeout(function () { btn.disabled = false; btn.textContent = "重新生成"; }, 2500);
+    });
+    ctl.appendChild(btn);
+  }
+
   // 捕获阶段拦下「收藏卡带 / 保存辩驳片段」：拦下来就用自己的选择面板
   document.addEventListener("click", function (event) {
     var target = event.target;
@@ -378,6 +399,13 @@
     event.preventDefault();
     event.stopPropagation();
     open(btn);
+  }, true);
+
+  document.addEventListener("click", function (event) {
+    var target = event.target;
+    if (!target || typeof target.closest !== "function") return;
+    if (!target.closest(".debate-start")) return;
+    setTimeout(installRegenerate, 800);
   }, true);
 
   window.DebateCollect = {
