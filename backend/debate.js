@@ -538,7 +538,9 @@ export function createDebateEngine({ llm = null } = {}) {
       // 立场方案：ok=false 时前端走散场卡；camps 就是「阵营联盟」，persona.campId 指到自己的联盟
       stance: publicStance(stance, fromStance.length >= 2 ? "camps" : "legacy"),
       roundPlan,
-      roundTotal: roundPlan.length || null,
+      // 永远给前端一个确定的轮次总数：以前降级路径这里是 null，
+      // 前端只好退回兜底值（旧兜底是 8），界面上就出现「CROSS 08/08」这种旧版样子。
+      roundTotal: roundPlan.length || ROUND_TOTAL,
       // 血条初始值：每个阵营满血（前端直接拿这个画槽，不用自己猜）
       hp: Object.fromEntries((stance.camps || []).map((camp) => [camp.campId, CAMP_HP_MAX])),
       hpMax: CAMP_HP_MAX,
@@ -1216,6 +1218,8 @@ function publicStance(plan, mode) {
       campId: camp.campId,
       label: camp.label,
       headline: camp.headline,
+      // 这一派发言人的整句原话：只当证据展示（卡面/抽屉/共识页用），不当观点
+      quote: camp.quote || "",
       attitude: camp.attitude,
       kind: camp.kind,
       object: camp.object,

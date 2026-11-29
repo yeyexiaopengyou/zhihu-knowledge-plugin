@@ -6778,13 +6778,18 @@ function fillWorkbench(post) {
   if (typeof titleText !== "undefined") scheduleArcadeTitleType(titleText);
 }
 
-const DEBATE_ROUND_TOTAL = 8; // 兜底值：正常一局由后端 debate.roundTotal 决定（现在固定 16）
+// 兜底轮次：后端固定 16 轮（ROUND_TOTAL）。以前这里写 8，
+// 于是任何一次「后端没带 roundTotal」都会在界面上显示 CROSS 08/08 —— 用户反复看到的旧版界面。
+const DEBATE_ROUND_TOTAL = 16;
 const DEBATE_MAX_GROUPS = 4;
 
 // 一局多少轮由后端排期决定（混战按跨派对 + 加时算），别再写死 8
 function debateRoundTotal(debate) {
-  const n = Number(debate && debate.roundTotal);
-  return Number.isFinite(n) && n > 0 ? n : DEBATE_ROUND_TOTAL;
+  // 优先后端 roundTotal；没有就用排期长度；再没有才用兜底 16（绝不再退回 8）
+  const total = Number(debate && debate.roundTotal);
+  if (Number.isFinite(total) && total > 0) return total;
+  const plan = Array.isArray(debate && debate.roundPlan) ? debate.roundPlan.length : 0;
+  return plan > 0 ? plan : DEBATE_ROUND_TOTAL;
 }
 const DEBATE_AUTOPLAY_GAP = 900;
 const DEBATE_PERSONA_COLORS = {
@@ -7269,6 +7274,15 @@ function updateDebateChrome() {
 function scrollDebateLatest(el) {
   const stage = debateStageEl();
   if (!stage) return;
+  // 舞台挂载后：滚动完全交给舞台自己管（贴底才跟随；用户往上翻历史时绝不抢视角）。
+  // 这里以前还会 stage.scrollTop = scrollHeight + el.scrollIntoView()，
+  // 那两句会把整个弹窗往上顶，标题/轴条/血条就被滚出屏幕了（用户实测过）。
+  const dstage = stage.querySelector(".ds-stage");
+  const api = window.stage;
+  if (dstage && api && api.root === dstage && typeof api.updateJumpLatest === "function") {
+    api.updateJumpLatest();
+    return;
+  }
   stage.scrollTop = stage.scrollHeight;
   if (el && typeof el.scrollIntoView === "function") {
     el.scrollIntoView({ block: "end", inline: "nearest" });

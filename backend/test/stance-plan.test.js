@@ -45,15 +45,17 @@ test("普通考研争论拆成 3 派：支持 / 反对 / 具体方案", () => {
   assert.equal(plan.ok, true);
   assert.equal(plan.camps.length, 3, `应出 3 派，实际：${plan.camps.map((c) => c.label).join("/")}`);
   assert.deepEqual(plan.camps.map((c) => c.kind), ["support", "oppose", "plan"]);
-  // 标签 = 主张压出来的同一句话（≤7 字）：顶部轴条、卡片标签、主张三处必须同源
-  assert.deepEqual(plan.camps.map((c) => c.label), ["应该先考研", "别急着考研", "先工作再考"]);
-  assert.equal(plan.camps[0].label, plan.camps[0].headline, "标签就是那句主张本身，不再另起一套词");
+  // 标签必须**正面回答主问题**：支持X / 反对X / 方案名。
+  // 不再从原帖正文正则切分句（真实语料里切出来的是「万看起来是一个很庞大的数字」这类碎片）。
+  assert.deepEqual(plan.camps.map((c) => c.label), ["支持考研", "反对考研", "先上班攒底"]);
+  assert.equal(plan.camps[0].label, plan.camps[0].headline, "标签就是卡面主张，三处同源");
   assert.ok(plan.axis.includes(plan.camps[0].label), "轴条拼的就是标签");
   assert.ok(plan.axis.includes(plan.camps[1].label), "轴条拼的就是标签");
-  // 卡面那句要真的是这营的主张，而不是随便一句「像立场」的话
-  assert.equal(plan.camps[0].headline, "应该先考研");
-  assert.equal(plan.camps[1].headline, "别急着考研");
-  assert.equal(plan.camps[2].headline, "可以先工作两年再考");
+  for (const camp of plan.camps) {
+    assert.ok(camp.label.length <= 7, "标签太长：" + camp.label);
+    assert.ok(!/^万|你已经|第一章/u.test(camp.label), "标签里混进了原帖碎片：" + camp.label);
+  }
+  assert.ok(plan.camps[0].quote.includes("门槛"), "发言人原话要整句保留：" + plan.camps[0].quote);
 });
 
 test("「因人而异」不参战：只进观众席，并说明原因", () => {
@@ -189,11 +191,11 @@ test("卡面长度：标签 ≤7 字、主张 ≤20 字、锚点 ≤24 字", () 
   }
 });
 
-test("争议锚点用的是两句真实主张，不是「支持 vs 反对」", () => {
+test("争议锚点 = 阵营标签，且必须回答主问题（不再用原帖碎片）", () => {
   const plan = planStance({ posts: BASE, sourceContentId: "owner" });
-  assert.match(plan.axis, /应该先考研/u);
-  assert.match(plan.axis, /别急着考研/u);
-  assert.ok(!plan.axis.includes("支持考研"), `不该退回机械标签：${plan.axis}`);
+  assert.match(plan.axis, /支持考研/u);
+  assert.match(plan.axis, /反对考研/u);
+  assert.ok(!/应该先考研/u.test(plan.axis), "轴条不该再用正文切片：" + plan.axis);
 });
 
 test("营里记的是真实帖 id：发言人取最高赞，人数对得上（不再有「弹药库」）", () => {
@@ -254,9 +256,9 @@ test("对象识别：先命中先算，识别不出就是「这件事」", () =>
 });
 
 test("具体方案识别：先工作 / 边干边考 / 考不上再说 / 和稀泥", () => {
-  assert.equal(planSignature("可以先工作两年再考"), "先工作再考");
-  assert.equal(planSignature("边工作边考研也行"), "边干边考");
-  assert.equal(planSignature("考不上再去找工作也不迟"), "考不上再说");
+  assert.equal(planSignature("可以先工作两年再考"), "先上班攒底");
+  assert.equal(planSignature("边工作边考研也行"), "边干边准备");
+  assert.equal(planSignature("考不上再去找工作也不迟"), "先试试再说");
   assert.equal(planSignature("因人而异，没有标准答案"), "");
 });
 

@@ -42,9 +42,11 @@ const CONDITION_WORDS = /先.{0,12}再|再决定|再谈|如果|除非|等到|等
 // 折中营里的「具体方案」：用户拍板要把「先工作两年再考」这类独立成派，
 // 把纯「因人而异」踢进观众席。顺序即优先级（「先工作」要在「边干边考」前面）。
 const PLAN_RULES = Object.freeze([
-  [/(考不上再|没考上再|失败再|落榜再)/u, "考不上再说"],
-  [/(先工作|先上班|先就业|先干|先攒|工作两年|工作几年|工作一两年)/u, "先工作再考"],
-  [/(边工作边|边干边|一边工作一边|边上班边|在职)/u, "边干边考"],
+  // 标签必须是「什么问题都能读」的人话：原来写「先工作再考 / 边干边考」，
+  // 在「要不要辞职创业」这种题里就会冒出「考」，跟主问题对不上（真实跑出来过）。
+  [/(考不上再|没考上再|失败再|落榜再)/u, "先试试再说"],
+  [/(先工作|先上班|先就业|先干|先攒|工作两年|工作几年|工作一两年)/u, "先上班攒底"],
+  [/(边工作边|边干边|一边工作一边|边上班边|在职)/u, "边干边准备"],
   [/(先读|先考|先上学|先拿到|先上岸|先拿学历)/u, "先拿学历"],
   [/(验证|试水|小规模|小摊|快闪|兼职|副业|下班后|周末|摆摊|摊位|测客流|试营业)/u, "小规模试试"],
 ]);
@@ -441,21 +443,20 @@ function buildCamps(items, { maxCamps = MAX_CAMPS, topic = "" } = {}) {
   const camps = picked.map((bucket, index) => {
     const members = [...bucket.members].sort((a, b) => b.votes - a.votes || a.order - b.order);
     const speaker = members[0];
-    // 卡面主张：先按营打分挑一句（见 claimOf），挑不到退回立场句，再退回标签
-    const claim = claimOf(speaker.raw, {
-      object: bucket.object, attitude: bucket.attitude, kind: bucket.kind, plan: bucket.plan,
-    }) || speaker.clause || "";
-    // 标签和主张必须同源：以前标签写「支持考研」、主张写「应该先考研」、顶部轴条又取主张，
-    // 结果顶部和大牌说的是两件事（用户实测：「顶部说该趁早占位，卡片写支持开店」，看着像两个人）。
-    // 现在标签直接从这句主张里压出来（≤7 字），顶部轴条也只拼标签，三处永远是同一句话。
-    let label = bucket.kind === "plan"
-      ? bucket.plan
-      : (claimLabel(claim) || campLabelOf(bucket, speaker));
+    // ===== 阵营观点只允许两个来源 =====
+    //   ① 大模型归纳（refineCamps 会覆盖 label/headline，那才是「正面回答主问题」的那句）
+    //   ② 规则给出的「支持X / 反对X / 先小规模试试（方案名）」
+    // **绝不再从原帖正文里切分句当观点**：真实语料上切出来的是
+    //   「万看起来是一个很庞大的数字」「你已经斩获了不小的成绩」「第一章的时候没做任务」
+    // 这类既不回答主问题、也不成句的碎片（用户反复点名要清掉）。
+    // claimOf 只保留给「AI 帖主引用自己原话」用，不进阵营名。
+    const quote = String(speaker.quote || speaker.clause || "").trim();
+    let label = bucket.kind === "plan" ? bucket.plan : campLabelOf(bucket, speaker);
     label = clampText(label, LABEL_MAX) || "没站队";
-    // 标签如果只是一句描述（「读研是改命的机」「核心玩法从前作」），不能直接当阵营名。
-    // 先退回「支持X / 反对X」这种朴素标签；连对象都说不清（object = 这件事）就说明
-    // 这一派其实没有主张 → 整派不成立，丢给观众席。GTA6 细节帖就是这么翻车的：
-    // 「核心玩法从前作 vs 这算不算另一种」两派硬造出来，用户一句「莫名其妙」。
+    // 兜底标签本身也要「回答得了主问题」：连对象都说不清（object = 这件事）就不要硬凑这一派，
+    // 宁可把这些人放进观众席，也别造一派出「支持这件事」这种谁也读不懂的阵营。
+    // 方案营的标签是「先工作再考 / 先小规模试试」这种动作短语，本来就不带判断词，
+    // 不能拿 isClaimLike 去卡它（卡了就整派消失）。
     if (bucket.kind !== "plan" && !isClaimLike(label)) {
       const fallback = bucket.object === "这件事" ? "" : campLabelOf(bucket, speaker);
       if (!fallback || !isClaimLike(fallback)) {
@@ -472,9 +473,11 @@ function buildCamps(items, { maxCamps = MAX_CAMPS, topic = "" } = {}) {
     return {
       campId: `c${index + 1}`,
       label,
-      // 主张必须是「像一句话的立场」；claimOf 偶尔挑到描述句（「你要是真想创业」），
-      // 那就别当主张用，退回标签 —— 卡面和标签宁可是「反对创业」这种人话。
-      headline: isClaimLike(claim) ? (clampText(claim, HEADLINE_MAX) || label) : label,
+      // 卡面主张 = 标签本身（等大模型归纳回来再被替换）。三处（卡面 / 顶部轴条 / 抽屉）
+      // 永远同一个字符串，不会再出现「顶部一套词、下面另一套词」。
+      headline: label,
+      // 这一派发言人自己的原话（整句、未改写）：只当证据展示，不当观点用。
+      quote: clampText(quote, HEADLINE_MAX * 3),
       attitude: bucket.attitude,
       kind: bucket.kind,
       object: bucket.object,
@@ -522,7 +525,19 @@ function isClaimLike(text) {
 function topicPhrase(title, object) {
   const body = String(title || "").replace(/[？?！!。，,、；;：:]+$/u, "").trim();
   if (!body) return object;
-  const matched = body.match(/(?:要不要|该不该|应不应该|是不是|能不能|值不值得|还是)(.+)$/u);
+  // 「A 还是 B」这种二选一：话题必须取 **A**。
+  // 取 B 会把「支持考研」那一派标成「支持直接工作」——正好说反（真实语料里必踩）。
+  // 「30岁有50万存款，该辞职创业还是继续打工」→ 取「辞职创业」。
+  const either = body.match(/^(.*?)还是(.+)$/u);
+  if (either) {
+    const left = either[1].split(/[，,、]/u).pop() || "";
+    const cleanedLeft = left
+      .replace(/^(那|那么|该|要|应该|到底|究竟)/u, "")
+      .replace(/[的了吧呀啊呢]+$/u, "")
+      .trim();
+    if (cleanedLeft.length >= 2 && cleanedLeft.length <= 6) return cleanedLeft;
+  }
+  const matched = body.match(/(?:要不要|该不该|应不应该|是不是|能不能|值不值得)(.+)$/u);
   const tail = matched ? matched[1] : "";
   const cleaned = tail.replace(/^(去|该|要|还|就)/u, "").replace(/[的了吧呀啊呢]+$/u, "").trim();
   if (cleaned.length >= 2 && cleaned.length <= 6) return cleaned;

@@ -1,0 +1,253 @@
+﻿<!doctype html>
+<html lang="zh-CN" data-theme="warm">
+<head>
+<meta charset="utf-8">
+<title>辩驳舞台 · 滚动 / 划词 / 长对话验收</title>
+<!-- 覆盖 N=2/3/4 × 暖色/深色/街机 × 12 轮长对话，逐条验收：
+     ① 滚轮能翻历史、文字能划选（容器可滚、user-select: text）
+     ② 贴底才自动跟随；往上翻时新消息绝不抢视角
+     ③ 顶部（主问题/轴条/血条）固定，不被新消息顶出屏幕
+     ④ 浮标「↓ 回到底部（有新发言）」出现 → 点击回到最新
+     所有断言都轮询等 DOM 落定，不靠固定 sleep。 -->
+<link rel="stylesheet" href="./styles.css?v=20261129b">
+<link rel="stylesheet" href="./debate-stage.css?v=25">
+<link rel="stylesheet" href="./debate-stage-themes.css?v=6">
+<style>
+  html, body { margin: 0; padding: 0; background: #0b0a0e; }
+  body { font: 13px/1.7 ui-monospace, Consolas, monospace; color: #d8d2ee; padding: 16px 20px; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  .sub { color: #8c83a8; margin: 0 0 12px; font-size: 12px; }
+  #log { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 28px; }
+  #log li { break-inside: avoid; margin: 0 0 4px; font-size: 11.5px; }
+  .pass { color: #6ee7a8; }
+  .fail { color: #ff6b81; font-weight: 700; }
+  .err { color: #ff9db0; display: block; padding-left: 16px; white-space: pre-wrap; }
+  #summary { font-size: 15px; font-weight: 700; margin: 12px 0 0; }
+  #hosts { position: fixed; left: -6000px; top: 0; }
+  .host { width: 900px; height: 860px; }
+</style>
+</head>
+<body>
+<h1>辩驳舞台 · 滚动 / 划词 / 长对话验收</h1>
+<p class="sub">N=2 / N=3 / N=4 × 暖色 · 深色 · 街机 × 12 轮；滚轮翻历史、划词、新消息不抢视角、顶部不被顶出、浮标可用</p>
+<ul id="log"></ul>
+<div id="summary">跑起来了…</div>
+<div id="hosts"></div>
+<script src="./pixel-hero.js?v=4"></script>
+<script src="./debate-stage.js?v=29"></script>
+<script>
+(async function () {
+  var logEl = document.getElementById("log");
+  var summaryEl = document.getElementById("summary");
+  var hosts = document.getElementById("hosts");
+  var passed = 0;
+  var failed = 0;
+
+  function row(name, error) {
+    var li = document.createElement("li");
+    var tag = document.createElement("span");
+    if (error) {
+      failed += 1;
+      tag.className = "fail";
+      tag.textContent = "FAIL ";
+      li.appendChild(tag);
+      li.appendChild(document.createTextNode(name));
+      var detail = document.createElement("span");
+      detail.className = "err";
+      detail.textContent = String((error && error.message) || error);
+      li.appendChild(detail);
+    } else {
+      passed += 1;
+      tag.className = "pass";
+      tag.textContent = "PASS ";
+      li.appendChild(tag);
+      li.appendChild(document.createTextNode(name));
+    }
+    logEl.appendChild(li);
+  }
+
+  function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+
+  async function waitFor(fn, timeout, step) {
+    var waited = 0;
+    var gap = step || 60;
+    while (waited <= timeout) {
+      if (fn()) return true;
+      await sleep(gap);
+      waited += gap;
+    }
+    return false;
+  }
+
+  function assert(condition, message) {
+    if (!condition) throw new Error(message);
+  }
+
+  function nearBottom(node, gap) {
+    var limit = gap == null ? 50 : gap;
+    return node.scrollHeight - node.scrollTop - node.clientHeight <= limit;
+  }
+
+  function persona(id, name, campId, camp, text) {
+    return {
+      personaId: id, name: name, campId: campId, camp: camp,
+      headline: text, belief: text, neverYield: text,
+      quotes: [{ text: text, from: "summary" }],
+      source: { contentId: "src" + id, title: "手里有 50 万，要不要辞职去开店？", summary: text, url: "https://www.zhihu.com/" }
+    };
+  }
+
+  function makeDebate(n) {
+    var allCamps = [
+      { campId: "c1", label: "支持开店", headline: "支持开店", size: 0, memberIds: [], members: [] },
+      { campId: "c2", label: "反对开店", headline: "反对开店", size: 0, memberIds: [], members: [] },
+      { campId: "c3", label: "先小规模试试", headline: "先小规模试试", size: 0, memberIds: [], members: [] }
+    ];
+    var camps = n === 2 ? allCamps.slice(0, 2) : allCamps;
+    var personas = [];
+    for (var i = 0; i < n; i += 1) {
+      var camp = camps[i % camps.length];
+      var id = "p" + (i + 1);
+      personas.push(persona(id, ["甲", "乙", "丙", "丁"][i], camp.campId, camp.label, "第" + (i + 1) + "个人的立场：位置和现金流都要算清楚。"));
+      camp.size += 1;
+      camp.memberIds.push(id);
+    }
+    return {
+      debateId: "scroll_" + n,
+      topicQuery: "手里有 50 万，要不要辞职去开店？",
+      personas: personas,
+      rounds: [],
+      hp: camps.reduce(function (acc, camp) { acc[camp.campId] = 100; return acc; }, {}),
+      hpMax: 100,
+      stampDamage: 12,
+      roundTotal: 16,
+      stance: {
+        ok: true, mode: "camps", axis: "支持开店 vs 反对开店",
+        proposition: { object: "创业", question: "手里有 50 万，要不要辞职去开店？" },
+        camps: camps
+      }
+    };
+  }
+
+  function roundFor(index, debate) {
+    var attacker = debate.personas[(index - 1) % debate.personas.length];
+    var target = debate.personas[index % debate.personas.length];
+    return {
+      index: index,
+      attacker: attacker.personaId,
+      target: target.personaId,
+      received: { fragments: ["位置空着就是在等你"], completeness: 0.4 },
+      utterance: { text: "第" + index + "轮：你说位置比什么都值钱，那淡季四个月房租照付的时候怎么撑？", tactic: "正面立论" },
+      stamps: []
+    };
+  }
+
+  function totalMessages(stage) {
+    return stage.scrollContainers().reduce(function (sum, node) { return sum + node.children.length; }, 0);
+  }
+
+  async function runCase(n, theme) {
+    var html = document.documentElement;
+    var previous = html.getAttribute("data-theme");
+    html.setAttribute("data-theme", theme);
+    var host = document.createElement("div");
+    host.className = "host";
+    hosts.appendChild(host);
+    var tag = "N=" + n + " " + theme;
+    try {
+      var debate = makeDebate(n);
+      var stage = window.DebateStage.create(host, debate);
+      stage.enter();
+      stage.waiting(false);
+      for (var i = 1; i <= 16; i += 1) stage.push(roundFor(i, debate));
+
+      var landed = await waitFor(function () { return totalMessages(stage) >= 16; }, 20000, 100);
+      assert(landed, "16 轮没有全部落屏（当前 " + totalMessages(stage) + " 条）");
+
+      // 街机是「每个窗口各自滚」，所以取消息最多的那个窗口来验收
+      var container = stage.scrollContainers().slice().sort(function (a, b) {
+        var sa = a.scrollHeight - a.clientHeight;
+        var sb = b.scrollHeight - b.clientHeight;
+        if (sb !== sa) return sb - sa;
+        return b.children.length - a.children.length;
+      })[0];
+      assert(container, "找不到消息容器");
+
+      await sleep(150);
+      var style = window.getComputedStyle(container);
+      assert(/auto|scroll/.test(style.overflowY), "容器 overflow-y=" + style.overflowY + "，滚不动");
+      var scrollable = container.scrollHeight > container.clientHeight + 10;
+      if (!scrollable) {
+        assert(stage.chat, "街机窗口 16 轮之后仍然放得下 4 条（scrollHeight " + container.scrollHeight + " / clientHeight " + container.clientHeight + "）：没有溢出就无从验证滚动");
+      }
+      var msg = container.querySelector(".ds-msg, .ds-text, .ds-chat-bubble");
+      assert(msg, "找不到消息节点");
+      var msgStyle = window.getComputedStyle(msg);
+      var selectable = msgStyle.userSelect || msgStyle.webkitUserSelect || "";
+      assert(/text|auto/.test(selectable), "消息文字不可选：" + selectable);
+
+      container.scrollTop = container.scrollHeight;
+      container.dispatchEvent(new Event("scroll"));
+      await sleep(100);
+      stage.push(roundFor(17, debate));
+      var followed = await waitFor(function () { return nearBottom(container, 60); }, 5000, 80);
+      assert(followed, "贴底时新消息没有自动跟随（gap=" + Math.round(container.scrollHeight - container.scrollTop - container.clientHeight) + "）");
+
+      // 按容器自己的可滚高度按比例往上挪：街机窗口只有 138px 高，不能用固定 260px
+      var maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+      var target = Math.max(1, Math.floor(maxScroll * 0.4));
+      if (scrollable) {
+        container.scrollTop = target;
+        container.dispatchEvent(new Event("scroll"));
+      }
+      await sleep(150);
+      var before = container.scrollTop;
+      if (scrollable) assert(before >= 1, "没能把视点挪到上面（scrollTop=" + before + " / 可滚 " + maxScroll + "px）");
+      stage.push(roundFor(18, debate));
+      await sleep(1000);
+      var moved = Math.abs(container.scrollTop - before);
+      assert(moved <= 6, "往上翻的时候被强行拽走 " + Math.round(moved) + "px（" + Math.round(before) + " → " + Math.round(container.scrollTop) + "）");
+
+      assert(stage.jumpEl && !stage.jumpEl.hidden, "往上翻之后浮标没有出现");
+      var labelOk = await waitFor(function () { return /新发言/.test(stage.jumpLabel.textContent); }, 2500, 80);
+      assert(labelOk, "浮标没提示有新发言：" + stage.jumpLabel.textContent + "（pendingNew=" + stage.pendingNew + "）");
+      stage.jumpEl.click();
+      var back = await waitFor(function () { return nearBottom(container, 8); }, 5000, 80);
+      assert(back, "点了浮标没有回到最新（gap=" + Math.round(container.scrollHeight - container.scrollTop - container.clientHeight) + "）");
+      await waitFor(function () { return stage.jumpEl.hidden; }, 2500, 80);
+      assert(stage.jumpEl.hidden, "回到底部后浮标没有收起");
+
+      var stageRect = stage.root.getBoundingClientRect();
+      var fixedNodes = [
+        stage.root.querySelector(".ds-axis"),
+        stage.root.querySelector(".ds-chat-head"),
+        stage.root.querySelector(".ds-hp-row")
+      ].filter(Boolean);
+      assert(fixedNodes.length > 0, "找不到顶部固定元素");
+      fixedNodes.forEach(function (node) {
+        var rect = node.getBoundingClientRect();
+        assert(rect.top >= stageRect.top - 1 && rect.bottom <= stageRect.bottom + 1,
+          "顶部元素被顶出可视区：" + node.className + " top=" + Math.round(rect.top) + " / stageTop=" + Math.round(stageRect.top));
+      });
+      row(tag, null);
+    } catch (error) {
+      row(tag, error);
+    } finally {
+      html.setAttribute("data-theme", previous || "warm");
+      if (host.parentNode) host.parentNode.removeChild(host);
+    }
+  }
+
+  var combos = [];
+  [2, 3, 4].forEach(function (n) { ["warm", "dark", "arcade"].forEach(function (theme) { combos.push([n, theme]); }); });
+  for (var c = 0; c < combos.length; c += 1) {
+    await runCase(combos[c][0], combos[c][1]);
+  }
+  summaryEl.textContent = failed
+    ? failed + " 项失败 / " + passed + " 项通过 — 看上面红色"
+    : "全部通过：" + passed + " 项（N=2/3/4 × 三套主题，12 轮长对话）";
+  summaryEl.className = failed ? "fail" : "pass";
+})();
+</script>
+</body>
+</html>

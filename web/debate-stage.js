@@ -41,6 +41,44 @@
     return node;
   }
 
+  // ===================== 滚动：智能自动跟随 =====================
+  // 用户要求：鼠标滚轮能往上翻历史；用户往上翻的时候**绝对不许**把视角拽回底部；
+  // 只有「贴着底部（50px 内）」时才跟随新消息。所有消息容器都走这一套。
+  var SCROLL_PIN_GAP = 50;
+  function nearBottom(node, gap) {
+    if (!node) return true;
+    var limit = gap == null ? SCROLL_PIN_GAP : gap;
+    return node.scrollHeight - node.scrollTop - node.clientHeight <= limit;
+  }
+  function bindAutoScroll(node, stage) {
+    if (!node || node.dataset.scrollBound === "1") return node;
+    node.dataset.scrollBound = "1";
+    node.dataset.pinned = "1";
+    node.addEventListener("scroll", function () {
+      var pinned = nearBottom(node) ? "1" : "0";
+      if (node.dataset.pinned !== pinned) {
+        node.dataset.pinned = pinned;
+        // 用户自己滑回底部 → 清掉「有新发言」标记
+        if (pinned === "1" && stage) stage.pendingNew = false;
+        if (stage) stage.updateJumpLatest();
+      }
+    }, { passive: true });
+    return node;
+  }
+  // 贴底就跟随（平滑），用户往上翻过就一动不动
+  function stickToLatest(node, smooth) {
+    if (!node) return;
+    // 用户主动往上翻（离底超过 50px）→ 一动不动，这是「不抢视角」的核心
+    if (node.dataset.pinned === "0" && !nearBottom(node)) return;
+    node.dataset.pinned = "1";
+    // 自动跟随用瞬时贴底：平滑滚动会让「到底了没有」有几百毫秒不确定，
+    // 真机上还会和用户滚轮抢；只有点「回到底部」按钮才走平滑。
+    if (smooth) {
+      try { node.scrollTo({ top: node.scrollHeight, behavior: "smooth" }); return; } catch (err) { /* 退回瞬时 */ }
+    }
+    node.scrollTop = node.scrollHeight;
+  }
+
   function pad(n) {
     return String(n).padStart(2, "0");
   }
@@ -234,6 +272,7 @@
       this.root.appendChild(this.youBar);
       this.waitEl = this.buildWaitBar();
       this.root.appendChild(this.waitEl);
+    this.root.appendChild(this.buildJumpLatest());
       return this;
     }
 
@@ -254,6 +293,7 @@
     this.root.appendChild(this.youBar);
     this.waitEl = this.buildWaitBar();
     this.root.appendChild(this.waitEl);
+    this.root.appendChild(this.buildJumpLatest());
     this.svg = svg;
 
     personas.forEach(function (persona, i) {
@@ -549,6 +589,76 @@
     return box;
   };
 
+  // ---------- 回到底部浮标（用户往上翻历史时出现） ----------
+  DebateStage.prototype.scrollContainers = function () {
+    if (this.chat && this.chatLog) return [this.chatLog];
+    var out = [];
+    if (this.wins && this.wins.children) {
+      Array.prototype.forEach.call(this.wins.children, function (win) {
+        var box = win.querySelector && win.querySelector(".ds-msgs");
+        if (box) out.push(box);
+      });
+    }
+    return out;
+  };
+
+  DebateStage.prototype.buildJumpLatest = function () {
+    var self = this;
+    var btn = el("button", "ds-jump-latest");
+    btn.type = "button";
+    btn.hidden = true;
+    this.jumpLabel = text(el("span", "ds-jump-text"), "↓ 回到底部");
+    btn.appendChild(this.jumpLabel);
+    btn.addEventListener("click", function () { self.jumpToLatest(); });
+    this.jumpEl = btn;
+    return btn;
+  };
+
+  // 只要有任意一个消息框被翻上去，新消息就算「用户还没看到」
+  DebateStage.prototype.hasScrolledUp = function () {
+    return this.scrollContainers().some(function (node) {
+      return node.dataset.pinned === "0" && !nearBottom(node);
+    });
+  };
+
+  // 老轮次里逐条 call（街机是每个窗口各自滚，所以不能只看当前那个窗口）
+  DebateStage.prototype.markPendingNew = function () {
+    if (!this.hasScrolledUp()) return false;
+    this.pendingNew = true;
+    this.updateJumpLatest();
+    return true;
+  };
+
+  DebateStage.prototype.updateJumpLatest = function () {
+    if (!this.jumpEl) return this;
+    var lists = this.scrollContainers();
+    var anyUp = lists.some(function (node) { return node.dataset.pinned === "0" && !nearBottom(node); });
+    this.jumpEl.hidden = !anyUp;
+    if (this.jumpLabel) {
+      this.jumpLabel.textContent = this.pendingNew ? "↓ 回到底部（有新发言）" : "↓ 回到底部";
+    }
+    this.jumpEl.classList.toggle("has-new", Boolean(this.pendingNew));
+    return this;
+  };
+
+  DebateStage.prototype.jumpToLatest = function () {
+    this.scrollContainers().forEach(function (node) {
+      node.dataset.pinned = "1";
+      try { node.scrollTo({ top: node.scrollHeight, behavior: "smooth" }); }
+      catch (err) { node.scrollTop = node.scrollHeight; }
+      // 平滑滚动在部分环境（无头截图 / 减少动效）不推进，兜一层：400ms 后仍没到底就直接跳
+      window.setTimeout(function () {
+        if (!nearBottom(node, 4)) node.scrollTop = node.scrollHeight;
+      }, 400);
+    });
+    this.pendingNew = false;
+    this.updateJumpLatest();
+    // 平滑滚动结束/兜底跳转之后的状态再刷一次（避免浮标卡住不收起）
+    var self = this;
+    window.setTimeout(function () { self.updateJumpLatest(); }, 460);
+    return this;
+  };
+
   DebateStage.prototype.buildFuse = function (stance) {
     this.root.classList.add("ds-fuse-stage");
     // 街机主题下把舞台的网格/扫描线一起铺上：一张卡浮在纯黑里，看着像没做完
@@ -741,7 +851,7 @@
     });
     if (this.chat && this.chatLog) {
       this.chatLog.appendChild(systemNote("KO · " + label + " 出局"));
-      this.chatLog.scrollTop = this.chatLog.scrollHeight;
+      stickToLatest(this.chatLog);
       return this;
     }
     this.ko(label + " 出局");
@@ -764,7 +874,7 @@
     });
     if (this.chat && this.chatLog) {
       this.chatLog.appendChild(systemNote("这局结束：" + label + " 赢"));
-      this.chatLog.scrollTop = this.chatLog.scrollHeight;
+      stickToLatest(this.chatLog);
       return this;
     }
     this.later(900, function () { self.ko("胜方 · " + label, "win"); });
@@ -846,7 +956,7 @@
     this.campDrawer.hidden = true;
     wrap.append(head, members, hpRow, this.campDrawer, log);
     this.root.appendChild(wrap);
-    this.chatLog = log;
+    this.chatLog = bindAutoScroll(log, this);
     this.wins = log; // play() 里把它当一条容器用
 
     // 左右站队：第一派靠左、第二派靠右、第三派居中（看起来就是两军对垒，不用读小字）
@@ -953,7 +1063,9 @@
     if (stamp) this.chatLog.appendChild(stampNote(stamp, round.index));
     // 主持人抛新弹药（第 5/9/13 轮）：居中一张小卡，说明这条原话还没人接
     if (round.moderator) this.chatLog.appendChild(moderatorCard(round.moderator));
-    this.chatLog.scrollTop = this.chatLog.scrollHeight;
+    // 用户正在上面读历史（离底超过 50px）→ 只亮浮标，绝不把视角拽回底部
+    if (!this.markPendingNew()) stickToLatest(this.chatLog);
+    this.updateJumpLatest();
     void self;
     return this;
   };
@@ -1201,6 +1313,7 @@
     stance.appendChild(stanceBody);
 
     var msgs = el("div", "ds-msgs");
+    bindAutoScroll(msgs, this);
     var slot = el("div", "ds-stamp-slot");
 
     if (isArcade()) {
@@ -1579,8 +1692,13 @@
     void self2;
 
     var box = speaker.el.querySelector(".ds-msgs");
+    // 以前这里 while (children.length > 4) removeChild(第一条)——历史被直接删掉，
+    // 滚轮再怎么滚也翻不到前面。现在全部保留，靠容器滚动看历史。
     box.appendChild(msg);
-    while (box.children.length > 4) box.removeChild(box.firstChild);
+    // 新消息落在哪个窗口是轮流的：只要用户此刻有任何一个窗口翻上去了，
+    // 就算「有新发言」，别因为「刚好不是他正在看的那个框」就不提示。
+    if (!this.markPendingNew()) stickToLatest(box);
+    this.updateJumpLatest();
 
     if (stamp) {
       this.later(T.stampDelay, function () { self.drop(speaker, stamp); });
@@ -1915,7 +2033,7 @@
       main.appendChild(bubble);
       me.appendChild(main);
       this.chatLog.appendChild(me);
-      this.chatLog.scrollTop = this.chatLog.scrollHeight;
+      stickToLatest(this.chatLog);
     } else if (this.youLog && userRound) {
       var line = el("p", "ds-you-line");
       line.appendChild(text(el("b"), "你 "));
