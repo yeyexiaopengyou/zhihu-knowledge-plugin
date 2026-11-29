@@ -970,7 +970,6 @@ export function createDebateEngine({ llm = null } = {}) {
       personas: [...others, challenger],
       rounds: [],
       challengerClaim: body,
-      challengerIndex: others.length + 1,
       stance: {
         ok: true,
         mode: "challenge",

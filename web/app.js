@@ -7756,13 +7756,17 @@ function resetDebateSlot() {
   setText(slot, "AI 辩驳");
 }
 
-function fillDebateSlot(posts, sourcePost, seq) {
+function fillDebateSlot(posts, sourcePost, seq, options) {
   const slot = $("debate-slot");
   if (!slot) return;
   const currentSeq = seq == null ? workbenchSeq : seq;
   debateCtl.seq = currentSeq;
   const source = sourcePost || (state.posts || []).find((item) => String(item.contentId) === String(state.activePostId || "")) || null;
-  const pool = collectDebatePosts(source, posts);
+  // exclusive：只用这一批（「换个话题」就是这样），否则会把工作台上一盘的帖子也拼进来，
+  // 混着两个话题的回答又会被判「跨题」，换个话题等于白换。
+  const pool = options && options.exclusive
+    ? (posts || []).map(packDebatePost).filter(Boolean)
+    : collectDebatePosts(source, posts);
   debateCtl.posts = pool;
   debateCtl.sourceContentId = String((source && source.contentId) || (pool[0] && pool[0].contentId) || "");
   debateCtl.debate = null;
@@ -10600,7 +10604,7 @@ init();
       if (reason) { lastError = "知乎检索被限流了（" + reason + "）"; continue; }
       if (posts.length < 3) continue;
       // 走标准流程：填池子 → 开局 → 名字归纳（和用户自己发起辩驳是同一条路）
-      fillDebateSlot(posts, null, workbenchSeq);
+      fillDebateSlot(posts, posts[0], workbenchSeq, { exclusive: true });
       return { ok: true };
     }
     return { ok: false, message: lastError || "没搜到能吵起来的题，等一下再试。" };

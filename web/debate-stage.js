@@ -431,7 +431,7 @@
   // 底部两个行动按钮：一个让人自己下场开战，一个换一盘更辣的。
   // 两个都只在宿主（app.js）提供了回调时才可点，否则明确告诉用户「预览页没有这个能力」，
   // 不做「点了没反应」的假按钮。
-  DebateStage.prototype.buildFuseActions = function (stance, claim) {
+  DebateStage.prototype.buildFuseActions = function (stance) {
     var self = this;
     var box = el("div", "ds-cactions");
 
@@ -462,7 +462,7 @@
     form.appendChild(label);
     form.appendChild(input);
     var row = el("div", "ds-cform-row");
-    var submit = text(el("button", "owner-btn"), "开战");
+    var submit = text(el("button", "ds-cbtn"), "开战");
     submit.type = "submit";
     var cancel = text(el("button", "ds-cform-cancel"), "算了");
     cancel.type = "button";
@@ -586,8 +586,10 @@
     head.appendChild(text(el("p", "ds-verdict"), copy.verdict(ctx)));
     wrap.appendChild(head);
 
-    // ③ 共识度进度条（只有真跟立场有关的两型才画）
-    if (copy.bar && ctx.pct > 0) {
+    // ③ 共识度进度条（只有真跟立场有关的两型才画；后端没给占比就不画，
+    // 缺了这条 bar 也不能让整页只剩印章和判词）
+    const hasBar = Boolean(copy.bar) && ctx.pct > 0;
+    if (hasBar) {
       wrap.appendChild(this.buildConsensusBar(ctx.pct, copy.caption));
     } else if (kind === "lopsided") {
       wrap.appendChild(text(el("p", "ds-fuse-caption"), copy.caption));
@@ -599,7 +601,7 @@
 
     // ⑤ 后端原始理由（保留一句，人话、可核对）
     var messages = ((stance.fuse && stance.fuse.messages) || []).filter(Boolean);
-    if (messages.length && !copy.bar) {
+    if (messages.length && !hasBar) {
       var reasons = el("ul", "ds-fuse-reasons");
       messages.slice(0, 1).forEach(function (msg) {
         reasons.appendChild(text(el("li"), msg));
@@ -608,7 +610,7 @@
     }
 
     // ⑥ 两个行动按钮
-    wrap.appendChild(this.buildFuseActions(stance, ""));
+    wrap.appendChild(this.buildFuseActions(stance));
     if (!copy.bar) {
       wrap.appendChild(text(el("p", "ds-fuse-foot"), copy.caption));
     }
@@ -1443,11 +1445,17 @@
     }
   };
 
+  // 舞台容器：共识页只有一张宣判卡，没有 .ds-wins。所以 wins 相关的地方一律走这个。
+  DebateStage.prototype.winList = function () {
+    if (!this.wins || !this.wins.children) return [];
+    return Array.prototype.slice.call(this.wins.children);
+  };
+
   DebateStage.prototype.enter = function () {
     if (this.entered) return this;
     this.entered = true;
     var self = this;
-    var wins = Array.prototype.slice.call(this.wins.children);
+    var wins = this.winList();
     wins.forEach(function (win, i) {
       self.later(i * T.winIn, function () { win.classList.add("is-in"); });
     });
@@ -1455,6 +1463,9 @@
     this.enterAt = Date.now();
     // 街机：先 CRT 开机（一条白线拉开），四框在它后面依次上屏
     this.crtOn();
+    // 共识页（没有窗口、也没有等待条）：开完机就结束，别预约「等第一句」——
+    // 那一句永远不会来，提示条会一直亮着。
+    if (!wins.length) return this;
     // 四框上屏完成后开始等第一句（换模型后一轮 2–3 秒，不提示会以为卡死）
     var waitAt = (wins.length - 1) * T.winIn + 200;
     this.later(waitAt, function () { self.waiting(true); });
@@ -1499,7 +1510,7 @@
       this.later(gap, function () { self.playing = false; });
       return this;
     }
-    var wins = Array.prototype.slice.call(this.wins.children);
+    var wins = this.winList();
     // 阶段 A：四框依次上屏
     wins.forEach(function (win, i) {
       self.later(i * T.winIn, function () { win.classList.add("is-in"); });
@@ -1560,7 +1571,7 @@
 
     // 正在发言：这个窗口才点亮高饱和撞色
     var self2 = this;
-    Array.prototype.forEach.call(this.wins.children, function (w) { w.classList.remove("is-active"); });
+    this.winList().forEach(function (w) { w.classList.remove("is-active"); });
     speaker.el.classList.add("is-active");
     this.later(Math.max(600, T.betweenMsgs - 200), function () {
       if (speaker.el) speaker.el.classList.remove("is-active");

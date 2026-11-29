@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="warm">
+<head>
+<meta charset="utf-8">
+<title>辩驳舞台 · 冒烟测试</title>
+<!-- 这是一页「跑给眼睛看」的冒烟测试：把三种状态各建一次舞台，跑真实生命周期方法，
+     任何一步抛错都打在页面上。无头浏览器截个图就能确认（app.js 里那些 try/catch
+     会把错误吞掉，光看产品界面根本发现不了 —— 共识页就因此被静默降级过）。 -->
+<link rel="stylesheet" href="./styles.css?v=20261129a">
+<link rel="stylesheet" href="./debate-stage.css?v=24">
+<link rel="stylesheet" href="./debate-stage-themes.css?v=6">
+<style>
+  html, body { margin: 0; padding: 0; background: #0b0a0e; }
+  body { font: 13px/1.7 ui-monospace, Consolas, monospace; color: #d8d2ee; padding: 18px 22px; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  .sub { color: #8c83a8; margin: 0 0 14px; font-size: 12px; }
+  ol { margin: 0; padding-left: 22px; }
+  li { margin: 3px 0; }
+  .pass { color: #6ee7a8; }
+  .fail { color: #ff6b81; font-weight: 700; }
+  .err { display: block; color: #ff9db0; padding-left: 18px; white-space: pre-wrap; }
+  #summary { font-size: 15px; font-weight: 700; margin: 12px 0 6px; }
+  /* 舞台真跑起来会占地方，把它们放到屏幕外，只留结果 */
+  #hosts { position: fixed; left: -4000px; top: 0; width: 900px; height: 860px; }
+  .host { width: 900px; height: 860px; }
+</style>
+</head>
+<body>
+<h1>辩驳舞台 · 冒烟测试</h1>
+<p class="sub">正常局 / 共识局（5 种原因）/ 强行开战 · 三套主题都建一次，跑 enter → waiting → push → reset → pushUserTurn</p>
+<ol id="log"></ol>
+<div id="summary">跑起来了…</div>
+<div id="hosts"></div>
+<script src="./pixel-hero.js?v=4"></script>
+<script src="./debate-stage.js?v=28"></script>
+<script>
+(function () {
+  var logEl = document.getElementById("log");
+  var summaryEl = document.getElementById("summary");
+  var hosts = document.getElementById("hosts");
+  var passed = 0;
+  var failed = 0;
+
+  function row(name, error) {
+    var li = document.createElement("li");
+    var tag = document.createElement("span");
+    if (error) {
+      failed += 1;
+      tag.className = "fail";
+      tag.textContent = "FAIL ";
+      li.appendChild(tag);
+      li.appendChild(document.createTextNode(name));
+      var detail = document.createElement("span");
+      detail.className = "err";
+      detail.textContent = String((error && error.stack) || error);
+      li.appendChild(detail);
+    } else {
+      passed += 1;
+      tag.className = "pass";
+      tag.textContent = "PASS ";
+      li.appendChild(tag);
+      li.appendChild(document.createTextNode(name));
+    }
+    logEl.appendChild(li);
+  }
+
+  function persona(id, name, campId, camp, text) {
+    return {
+      personaId: id, name: name, campId: campId, camp: camp,
+      headline: text, belief: text, neverYield: text,
+      quotes: [{ text: text, from: "summary" }],
+      source: { contentId: "p" + id, title: "手里有 50 万，要不要辞职去开店？", summary: text, url: "https://www.zhihu.com/" }
+    };
+  }
+
+  function normalDebate() {
+    return {
+      debateId: "d_smoke_normal",
+      topicQuery: "手里有 50 万，要不要辞职去开店？",
+      personas: [
+        persona("p1", "甲", "c1", "支持开店", "位置空着就是在等你，明年租金还得涨"),
+        persona("p2", "乙", "c2", "先测客流再签", "先摆摊测客流，别上来就签三年"),
+        persona("p3", "丙", "c1", "支持开店", "我表姐在巷口开店，旺季一天流水八千"),
+        persona("p4", "丁", "c2", "先测客流再签", "旺季流水不等于能活，淡季房租照付")
+      ],
+      rounds: [],
+      hp: { c1: 100, c2: 100 },
+      hpMax: 100,
+      stampDamage: 12,
+      roundTotal: 16,
+      stance: {
+        ok: true, mode: "camps", axis: "支持开店 vs 先测客流再签",
+        proposition: { object: "创业", question: "手里有 50 万，要不要辞职去开店？" },
+        camps: [
+          { campId: "c1", label: "支持开店", headline: "位置空着就是在等你", size: 2, memberIds: ["p1", "p3"], members: [] },
+          { campId: "c2", label: "先测客流再签", headline: "先摆摊测客流", size: 2, memberIds: ["p2", "p4"], members: [] }
+        ]
+      }
+    };
+  }
+
+  function fuseDebate(reason) {
+    var camps = [];
+    var stats = { total: 10, others: 9, usable: 9, decisive: 9, directionShare: 0.88 };
+    if (reason === "one_sided") {
+      camps = [{ campId: "c1", label: "先小规模试试", headline: "把开店理解成一次小规模验证", size: 8, memberIds: ["a"], members: [
+        { contentId: "a", authorName: "匿名用户一", text: "真正决定能不能辞职的，是开业后 6 个月的现金流。", url: "https://www.zhihu.com/", votes: 120 }
+      ] }];
+    } else if (reason === "lopsided") {
+      camps = [
+        { campId: "c1", label: "支持开店", headline: "位置空着就是在等你", size: 3, memberIds: ["a"], members: [] },
+        { campId: "c2", label: "先测客流再签", headline: "旺季流水不等于能活", size: 1, memberIds: ["b"], members: [] }
+      ];
+      stats.directionShare = 0.75;
+    }
+    return {
+      debateId: "d_smoke_fuse_" + reason,
+      topicQuery: "手里有 50 万，要不要辞职去开店？",
+      personas: [persona("p1", "甲", "c1", "支持开店", "位置空着就是在等你")],
+      rounds: [], hp: {}, hpMax: 100, stampDamage: 12,
+      stance: {
+        ok: false, mode: "legacy", axis: "",
+        proposition: { object: "创业", question: "手里有 50 万，要不要辞职去开店？" },
+        camps: camps,
+        fuse: { codes: [reason], messages: ["这些回答站在同一边，找不出真正反对的人。"] },
+        stats: stats,
+        sidelines: [{ contentId: "x", authorName: "匿名用户二", text: "我表姐在巷口开店，旺季一天流水八千，但她从没算过淡季。", url: "https://www.zhihu.com/" }]
+      }
+    };
+  }
+
+  function challengeDebate() {
+    var base = normalDebate();
+    base.stance = {
+      ok: true, mode: "challenge", axis: "共识派 vs 你",
+      proposition: base.stance.proposition,
+      camps: [
+        { campId: "consensus", label: "共识派", headline: "先测客流再签", size: 3, memberIds: ["p1", "p2", "p3"], members: [] },
+        { campId: "you", label: "你（孤胆反方）", headline: "我有独家货源", size: 1, memberIds: ["challenger"], members: [] }
+      ]
+    };
+    base.personas = [
+      persona("p1", "甲", "consensus", "共识派", "位置空着就是在等你"),
+      persona("p2", "乙", "consensus", "共识派", "先摆摊测客流"),
+      persona("p3", "丙", "consensus", "共识派", "旺季一天流水八千"),
+      persona("challenger", "你", "you", "你（孤胆反方）", "我有独家低成本货源，房租还能谈到七折。")
+    ];
+    base.challengerClaim = "我有独家低成本货源，房租还能谈到七折。";
+    base.hp = { consensus: 100, you: 100 };
+    base.roundPlan = [{ attacker: "p1", target: "challenger" }, { attacker: "p2", target: "challenger" }];
+    return base;
+  }
+
+  var sampleRound = {
+    index: 1, attacker: "p1", target: "p2",
+    received: { fragments: ["先摆摊测客流"], completeness: 0.4 },
+    utterance: { text: "空着说明客流没起来，你压下来的租金也撑不过三个月。", tactic: "正面立论" },
+    stamps: [],
+    hp: { c1: 88, c2: 100 },
+    hpDelta: [{ campId: "c1", personaId: "p1", index: 1, delta: -12, fallacy: "以偏概全" }]
+  };
+
+  // 每一轮：真建舞台 → 跑生命周期 → 记结果
+  function runCase(name, theme, debate, options) {
+    var html = document.documentElement;
+    var previous = html.getAttribute("data-theme");
+    html.setAttribute("data-theme", theme);
+    var host = document.createElement("div");
+    host.className = "host";
+    hosts.appendChild(host);
+    try {
+      var stage = window.DebateStage.create(host, debate, options || {});
+      stage.enter();
+      if (stage.waiting) stage.waiting(false);
+      if (debate.stance && debate.stance.ok !== false) {
+        if (stage.push) stage.push(sampleRound);
+        if (stage.applyStamps) stage.applyStamps([{ index: 1, fallacy: "以偏概全", targetPersonaId: "p1" }]);
+        if (stage.markCampOut) stage.markCampOut("c1");
+        if (stage.markWinner) stage.markWinner("c2");
+        if (stage.pushUserTurn) stage.pushUserTurn({ index: 2, attacker: "user", target: "p1", utterance: { text: "我只有 50 万。" } }, null);
+      }
+      if (stage.reset) stage.reset();
+      if (stage.toggleCampDrawer) stage.toggleCampDrawer("c1", null);
+      row(name + "（" + theme + "）", null);
+    } catch (error) {
+      row(name + "（" + theme + "）", error);
+    } finally {
+      html.setAttribute("data-theme", previous || "warm");
+      hosts.removeChild(host);
+    }
+  }
+
+  var themes = ["warm", "dark", "arcade"];
+  themes.forEach(function (theme) {
+    runCase("正常局 4 人 2 派", theme, normalDebate(), {});
+    runCase("共识局 · 一致通过", theme, fuseDebate("one_sided"), {});
+    runCase("共识局 · 碾压局", theme, fuseDebate("lopsided"), {});
+    runCase("共识局 · 样本太少", theme, fuseDebate("too_few"), {});
+    runCase("共识局 · 跨题", theme, fuseDebate("mixed_topic"), {});
+    runCase("共识局 · 纯经历", theme, fuseDebate("experience_only"), {});
+    runCase("强行开战 1v3", theme, challengeDebate(), {
+      onChallenge: function () { return Promise.resolve({ ok: true }); },
+      onSwitchTopic: function () { return Promise.resolve({ ok: true }); }
+    });
+  });
+
+  summaryEl.textContent = failed
+    ? failed + " 项失败 / " + passed + " 项通过 — 有 bug，看上面红色的"
+    : "全部通过：" + passed + " 项（三套主题 × 七种局面）";
+  summaryEl.className = failed ? "fail" : "pass";
+})();
+</script>
+</body>
+</html>

@@ -1921,6 +1921,7 @@ body:has(.dm-panel) { overflow: hidden; }
 .ds-quote-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ds-quote-text { margin: 0; font-size: 13px; line-height: 1.65; color: var(--text, var(--ds-text)); }
 .ds-quote-foot { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted, var(--ds-muted)); }
+.ds-quote-author { color: color-mix(in srgb, var(--text, var(--ds-text)) 72%, var(--muted, var(--ds-muted))); }
 .ds-quote-votes { font-variant-numeric: tabular-nums; }
 .ds-fuse-link { color: var(--accent); text-decoration: none; border-bottom: 1px solid currentColor; white-space: nowrap; }
 
@@ -1979,6 +1980,18 @@ body:has(.dm-panel) { overflow: hidden; }
 }
 .ds-cform-input:focus { outline: none; border-color: var(--accent); }
 .ds-cform-row { display: flex; align-items: center; gap: 8px; }
+.ds-cbtn {
+  padding: 7px 16px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.ds-cbtn:disabled { opacity: 0.55; cursor: default; }
 .ds-cform-cancel {
   padding: 7px 12px;
   font: inherit;
@@ -2034,6 +2047,8 @@ body:has(.dm-panel) { overflow: hidden; }
 [data-theme="arcade"] .ds-cta.is-primary { background: #f0b429; border-color: #f0b429; color: #1a1408; }
 [data-theme="arcade"] .ds-cactions-note { color: #8c83a8; }
 [data-theme="arcade"] .ds-cform-input { background: #100d18; border-color: #3a3354; color: #d6cff0; border-radius: 3px; }
+[data-theme="arcade"] .ds-cbtn { background: #f0b429; border-color: #f0b429; color: #1a1408; border-radius: 3px; }
+[data-theme="arcade"] .ds-quote-author { color: #b6accf; }
 [data-theme="arcade"] .ds-cform-cancel { border-color: #3a3354; color: #8c83a8; border-radius: 3px; }
 [data-theme="arcade"] .ds-fuse-reasons { background: #1a1725; color: #8c83a8; border: 1px solid #2a2440; border-radius: 3px; }
 [data-theme="arcade"] .ds-fuse-caption, [data-theme="arcade"] .ds-fuse-foot { color: #8c83a8; border-top-color: #2a2440; }

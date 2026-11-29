@@ -5,7 +5,7 @@
 <title>像素街机辩驳舞台 · 预览</title>
 <!-- 只是给截图/对照用的静态页：?n=2|3|4&theme=warm|dark|arcade -->
 <link rel="stylesheet" href="./styles.css">
-<link rel="stylesheet" href="./debate-stage.css?v=23">
+<link rel="stylesheet" href="./debate-stage.css?v=24">
 <link rel="stylesheet" href="./debate-stage-themes.css?v=6">
 <style>
   html, body { margin: 0; padding: 0; background: #0b0a0e; }
@@ -53,7 +53,7 @@
   })();
 </script>
 <script src="./pixel-hero.js?v=4"></script>
-<script src="./debate-stage.js?v=27"></script>
+<script src="./debate-stage.js?v=28"></script>
 <script>
 (function () {
   var params = new URLSearchParams(location.search);
@@ -171,7 +171,20 @@
     // 卡区（.dm-cards）在 .dm.is-stage 下是隐藏的，不用复刻。
     var counter = document.querySelector(".dm-counter");
     if (counter) { counter.textContent = "共识局"; counter.classList.add("is-consensus"); }
-    window.DebateStage.create(document.querySelector(".ds-host"), debate);
+    // ?stub=1：给两个按钮接上假回调，只为看清「输入框/开战成功」这条交互链；
+    // 默认不给回调，用来看「没接上时会不会老实说」（那就是真实预览的默认样子）。
+    var stub = params.get("stub") === "1" ? {
+      onChallenge: function () { return Promise.resolve({ ok: true }); },
+      onSwitchTopic: function () { return Promise.resolve({ ok: true }); }
+    } : undefined;
+    window.DebateStage.create(document.querySelector(".ds-host"), debate, stub);
+    // ?open=1：把主按钮点一下，展开「你的反驳」输入框（只为截图，真实交互是用户点）
+    if (params.get("open") === "1") {
+      setTimeout(function () {
+        var cta = document.querySelector(".ds-cta.is-primary");
+        if (cta) cta.click();
+      }, 600);
+    }
     return;
   }
 
