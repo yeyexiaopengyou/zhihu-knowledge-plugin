@@ -499,6 +499,7 @@
     input.className = "ds-cform-input";
     input.rows = 2;
     input.maxLength = 120;
+    input.placeholder = "写下你的反驳（至少 4 个字）";
     form.appendChild(label);
     form.appendChild(input);
     var row = el("div", "ds-cform-row");
@@ -510,8 +511,6 @@
     row.appendChild(cancel);
     form.appendChild(row);
     box.appendChild(form);
-
-    var example = (this.options && this.options.challengeExample) || "如果我有独家低成本货源、房租也能谈到七折呢？";
 
     var setNote = function (message, isError) {
       text(note, message || "");
@@ -525,7 +524,8 @@
         return;
       }
       form.hidden = false;
-      if (!input.value.trim()) input.value = example;
+      // 不预填任何示例句：示例一旦和当前主问题无关（比如讲经历的题），
+      // 用户照着发出去就是一句毫无逻辑的反驳。留空让人自己写。
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
       setNote("AI 找不到反对派，那就你来当：这句说完，共识派会轮番回你。");
