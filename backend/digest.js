@@ -83,6 +83,20 @@ export function buildDigest(debate) {
   }
   takeaways.push("以上只是把话说清楚后的原样并列，谁对谁错仍需你自己判断");
 
+  // 终局比分：血条这一层的结果也要进收藏记录，否则卡带上只剩「谁说了什么」，没有「这场谁赢了」
+  const stance = debate?.stance || null;
+  const score = {
+    hpMax: Number(debate?.hpMax) > 0 ? Number(debate.hpMax) : null,
+    hp: debate?.hp || null,
+    out: Array.isArray(debate?.hpOut) ? debate.hpOut : [],
+    winner: debate?.hpWinner || null,
+    camps: ((stance && stance.camps) || []).map((camp) => ({
+      campId: camp.campId,
+      label: camp.label,
+      size: camp.size || (camp.memberIds || []).length || 0,
+    })),
+  };
+
   return {
     debateId: debate?.debateId || "",
     topicQuery: debate?.topicQuery || "",
@@ -93,6 +107,7 @@ export function buildDigest(debate) {
     sources,
     stamps,
     standpoints,
+    score,
     takeaways,
   };
 }

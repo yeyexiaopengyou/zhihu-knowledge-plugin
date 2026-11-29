@@ -794,3 +794,24 @@
 [data-theme="warm"] #tape-dialog .btn-primary,
 [data-theme="dark"] #tape-dialog .btn-primary,
 [data-theme="arcade"] #tape-dialog .btn-primary { margin-right: 8px; }
+
+/* ==========================================================================
+   阶段 4：两个人时（N=2）单独摆位
+   四框那套坐标是给 4 个人排的，2 个人时乙会和甲挤在同一行、下面空一大片。
+   这里只把乙挪到第二行（y=336），甲保持左上；3 人/4 人的坐标不动。
+   ========================================================================== */
+[data-theme="warm"] .ds-stage[data-n="2"] .ds-win[data-ch="乙"],
+[data-theme="dark"] .ds-stage[data-n="2"] .ds-win[data-ch="乙"] {
+  top: 336px;
+  right: 14px;
+  left: auto;
+}
+
+/* N=3 的丙在基础样式里用 margin-left 做水平居中（街机三角构图）；
+   简约/深色主题的丙仍在第二行左侧，必须把那个负 margin 清掉，否则整张卡会被推出左边界。 */
+[data-theme="warm"] .ds-stage[data-n="3"] .ds-win[data-ch="丙"],
+[data-theme="dark"] .ds-stage[data-n="3"] .ds-win[data-ch="丙"] {
+  margin-left: 0;
+  left: 14px;
+  right: auto;
+}

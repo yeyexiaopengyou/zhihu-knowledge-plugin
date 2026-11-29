@@ -390,7 +390,17 @@
     btn.title = "换一批战术与顺序，重新辩一场";
     btn.addEventListener("click", function () {
       var start = document.querySelector("#debate-slot .debate-start") || document.querySelector(".debate-start");
-      if (!start) { btn.textContent = "暂不可用"; return; }
+      if (!start) { btn.textContent = "先发起一次辩驳"; setTimeout(function () { btn.textContent = "重新生成"; }, 1800); return; }
+      // 关键：清掉轮次状态，否则重开后会直接从第 2 轮开始
+      try {
+        if (typeof debateCtl !== "undefined" && debateCtl) {
+          debateCtl.debate = null;
+          debateCtl.nextIndex = 1;
+          debateCtl.finished = false;
+          debateCtl.playing = false;
+        }
+      } catch (e) { /* 内部状态拿不到就算了 */ }
+      start.disabled = false;
       btn.disabled = true;
       btn.textContent = "重开中…";
       try { if (window.stage && typeof window.stage.waiting === "function") window.stage.waiting(true); } catch (e) {}
@@ -401,6 +411,14 @@
   }
 
   // 捕获阶段拦下「收藏卡带 / 保存辩驳片段」：拦下来就用自己的选择面板
+  // 弹层里任何一次点击之后都补一次「重新生成」按钮（不依赖队友的 hook）
+  document.addEventListener("click", function (event) {
+    var t2 = event.target;
+    if (t2 && typeof t2.closest === "function" && t2.closest("#debate-modal, .debate-root, .dm-ctl")) {
+      setTimeout(installRegenerate, 300);
+    }
+  }, true);
+
   document.addEventListener("click", function (event) {
     var target = event.target;
     if (!target || typeof target.closest !== "function") return;

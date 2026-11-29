@@ -388,6 +388,19 @@
     }
     var actionsRow = null;
 
+    // 明确立场：一句主张 + 态度标签（用户要求：帖主要有自己的立场，不是摘要机）
+    var stanceClaim = persona.stance && persona.stance.claim ? String(persona.stance.claim) : "";
+    if (stanceClaim) {
+      var stanceBox = section("帖主的立场");
+      var stanceLine = el("p", "owner-item");
+      var tag = text(el("b", "owner-item-name"),
+        persona.stance.attitude && persona.stance.attitude !== "看情况" ? persona.stance.attitude + " · " : "");
+      stanceLine.appendChild(tag);
+      stanceLine.appendChild(text(el("span"), stanceClaim));
+      stanceBox.appendChild(stanceLine);
+      root.appendChild(stanceBox);
+    }
+
     if (persona.knowledge.quotes.length) {
       var quoteBox = section("帖主原话 · 点「原文」定位");
       persona.knowledge.quotes.forEach(function (row) {

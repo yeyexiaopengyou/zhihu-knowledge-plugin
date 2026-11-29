@@ -6778,8 +6778,14 @@ function fillWorkbench(post) {
   if (typeof titleText !== "undefined") scheduleArcadeTitleType(titleText);
 }
 
-const DEBATE_ROUND_TOTAL = 8;
+const DEBATE_ROUND_TOTAL = 8; // 兜底值：正常一局由后端 debate.roundTotal 决定（现在固定 16）
 const DEBATE_MAX_GROUPS = 4;
+
+// 一局多少轮由后端排期决定（混战按跨派对 + 加时算），别再写死 8
+function debateRoundTotal(debate) {
+  const n = Number(debate && debate.roundTotal);
+  return Number.isFinite(n) && n > 0 ? n : DEBATE_ROUND_TOTAL;
+}
 const DEBATE_AUTOPLAY_GAP = 900;
 const DEBATE_PERSONA_COLORS = {
   p1: "#9C31FF",
@@ -6981,6 +6987,12 @@ function debateExpectedAttacker(debate, index) {
   const personas = ((debate && debate.personas) || []).filter(Boolean);
   const count = personas.length;
   if (!count) return null;
+  // 有混战排期就按排期来（同派不互打，跨派轮着上），别再自己推环
+  const plan = debate && Array.isArray(debate.roundPlan) ? debate.roundPlan : null;
+  if (plan && plan.length) {
+    const slot = plan[(Math.max(1, Number(index) || 1) - 1) % plan.length];
+    return personas.find((persona) => persona.personaId === slot.attacker) || null;
+  }
   if (count === 1) return personas[0];
   const n = Math.max(1, Number(index) || 1);
   const pairIndex = Math.floor((n - 1) / 2);
@@ -7472,7 +7484,7 @@ function ensureDebateModal() {
     clock.dataset.role = "debate-clock";
     setText(clock, debateNowClock());
     const counter = makeEl("span", "dm-counter");
-    setText(counter, `CROSS ${padDebateIndex(0)}/${padDebateIndex(DEBATE_ROUND_TOTAL)}`);
+    setText(counter, `CROSS ${padDebateIndex(0)}/${padDebateIndex(debateCtl.total || DEBATE_ROUND_TOTAL)}`);
     const close = makeEl("button", "dm-close");
     close.type = "button";
     close.setAttribute("aria-label", "关闭");
@@ -7540,8 +7552,16 @@ function openDebateModal() {
   if (debateCtl.debate) renderDebatePersonas(debateCtl.debate);
   updateDebateChrome();
   const stage = debateStageEl();
-  if (stage && !stage.querySelector(".dm-bubble, .dm-error, .dm-offline, .debate-round")) {
+  // 舞台已经渲染出东西了（新舞台的散场卡/群聊/街机四框都算），就别再挂「信号接入中」——
+  // 散场卡永远不会产生对话气泡，旧判断会让提示一直卡在弹窗里（用户实测就是卡在这里）。
+  const mountedStage = stage && !!stage.querySelector(".ds-stage");
+  const hasContent = stage && stage.querySelector(".dm-bubble, .dm-error, .dm-offline, .debate-round, .ds-stage");
+  if (stage && hasContent && (mountedStage || stage.querySelector(".dm-bubble, .debate-round"))) {
+    clearDebateStageHint();
+  } else if (stage && !hasContent) {
     showDebateStageHint("信号接入中");
+  } else if (stage && hasContent) {
+    clearDebateStageHint();
   }
   const close = modal.querySelector(".dm-close");
   if (close) close.focus();
@@ -7594,10 +7614,36 @@ function scheduleDebateAutoplay(seq) {
   }, DEBATE_AUTOPLAY_GAP);
 }
 
+function maybeRefineCamps(debate, seq) {
+  const stance = debate && debate.stance;
+  if (!stance || !stance.ok || stance.refined) return;
+  if ((stance.camps || []).length < 2) return;
+  if (debate.refineTried) return;
+  debate.refineTried = true;
+  // 异步打磨：模型给每派起一句人类一眼看懂的口号（「趁早辞职搏一把」这种）。
+  // 失败/超时就保持规则标签，绝不阻塞开局。
+  gatewayPost("/api/debate/refine", { debate }).then((res) => {
+    if (!res || !res.ok || !res.data || !res.data.refined) return;
+    if (!debateIsCurrent(seq) || !debateCtl.debate) return;
+    if ((debateCtl.debate.rounds || []).length > 0) return; // 已经开打就别换名字
+    const fresh = res.data.debate;
+    debateCtl.debate = Object.assign({}, debateCtl.debate, {
+      stance: fresh.stance,
+      personas: fresh.personas,
+    });
+    renderDebatePersonas(debateCtl.debate); // 舞台 key 会因 refined 变化而重建
+    updateDebateChrome();
+    syncDebateControls();
+  }).catch(() => { /* 打磨失败不影响任何东西 */ });
+}
+
 function syncDebateControls() {
   const busy = !!debateCtl.busy;
   const finished = !!debateCtl.finished;
   const ready = !!debateCtl.debate;
+  // 散场（数据不支持开打）：没有轮次可打，直接把「下一轮 / 自动播放」按住，
+  // 否则用户点下去接口还会真的跑一轮，白烧一次模型调用。
+  const fused = !!(ready && debateCtl.debate.stance && debateCtl.debate.stance.ok === false);
   const root = debateRoot();
   if (root) {
     const start = root.querySelector(".debate-start");
@@ -7612,11 +7658,11 @@ function syncDebateControls() {
   const auto = modal.querySelector(".dm-auto");
   const digest = modal.querySelector(".dm-digest");
   if (next) {
-    next.disabled = busy || finished || !ready;
-    setText(next, busy ? "推理中" : "下一轮");
+    next.disabled = busy || finished || !ready || fused;
+    setText(next, fused ? "这场吵不起来" : (busy ? "推理中" : "下一轮"));
   }
   if (auto) {
-    auto.disabled = (!ready || finished) && !debateCtl.autoplay;
+    auto.disabled = ((!ready || finished) && !debateCtl.autoplay) || fused;
     setText(auto, debateCtl.autoplay ? "暂停" : "自动播放");
   }
   if (digest) {
@@ -7796,12 +7842,21 @@ async function requestDebateStart(seq) {
   debateCtl.debate = debate;
   debateCtl.nextIndex = 1;
   debateCtl.finished = false;
+  debateCtl.total = debateRoundTotal(debate);
   debateCtl.sides = {};
   debateCtl.prefetch = null;
   assignDebateSides(debate);
   if (debate.hint) console.log("[debate hint]", debate.hint);
+  // 散场：数据没形成对立面 → 舞台会渲染散场卡，这里同步把轮次控件按住并说明原因
+  if (debate.stance && debate.stance.ok === false) {
+    debateCtl.finished = true;
+    const reason = ((debate.stance.fuse && debate.stance.fuse.messages) || []).join(" ");
+    setDebateStatus(reason || "这几篇回答没形成对立面，这场吵不起来。");
+  }
   renderDebatePersonas(debate);
   updateDebateChrome();
+  syncDebateControls();
+  maybeRefineCamps(debate, seq);
   return true;
 }
 
@@ -10491,15 +10546,15 @@ init();
     var host = stageHost();
     if (!host) return null;
     var modal = document.getElementById("debate-modal");
-    var key = String(debate.debateId || "") + "|" + debate.personas.length;
+    var key = String(debate.debateId || "") + "|" + debate.personas.length
+      + (debate.stance && debate.stance.refined ? "|R" : "");
     if (!mounted || mounted.key !== key) {
       mounted = {
         key: key,
-        stage: window.DebateStage.create(host, {
-          topicQuery: debate.topicQuery || "",
-          personas: debate.personas,
-          rounds: [],
-        }),
+        // 必须把整个 debate 传进去：舞台要用 stance（阵营/轴条/散场卡）、hp（血条）、
+        // roundPlan/roundTotal（混战排期）。之前只传了 topicQuery+personas，
+        // 于是正式界面里永远是「1 派 / 两拨人各说各的」、也没有血条和散场卡。
+        stage: window.DebateStage.create(host, debate),
       };
       mounted.stage.enter();
       // 用户插话：用当前 debate，调 user-turn（用户那句 + 对方切碎后的回击）
@@ -10528,7 +10583,10 @@ init();
       var out = origPersonas.apply(this, arguments);
       try {
         var list = (debate && debate.rounds) || [];
-        mount(debate, list);
+        var stage = mount(debate, list);
+        // 舞台挂上了就把「信号接入中」摘掉：散场卡/群聊都没有旧式消息气泡，
+        // 以前那句提示会永远留在弹窗里（用户实测就是卡在这儿）。
+        if (stage) clearDebateStageHint();
       } catch {
         showClassicDebate();
       }
@@ -10541,7 +10599,29 @@ init();
     window.appendDebateRound = function (round) {
       var out = origAppend.apply(this, arguments);
       try {
-        if (mounted && round) mounted.stage.push(round);
+        if (mounted && round) {
+          mounted.stage.push(round);
+          // 裁判是每 4 轮打包审一次，前 3 句的章会晚到：
+          // 这批结果回来时把章补盖到已经播过的那几句上
+          if (Array.isArray(round.retroStamps) && round.retroStamps.length
+            && typeof mounted.stage.applyStamps === "function") {
+            mounted.stage.applyStamps(round.retroStamps);
+          }
+          // 终局：按住轮次控件、写一句结果，并把「AI 帖主总结」自动点一次
+          if (round.hpOver) {
+            debateCtl.finished = true;
+            const winner = round.hpWinner && debateCtl.debate
+              ? ((debateCtl.debate.stance?.camps || []).find((c) => c.campId === round.hpWinner) || {}).label
+              : "";
+            setDebateStatus(winner ? `终局：${winner} 赢下这一局。` : "终局：场上只剩一派。");
+            syncDebateControls();
+            if (!debateCtl.ownerAuto) {
+              debateCtl.ownerAuto = true;
+              const ownerBtn = document.querySelector(".owner-answer-btn");
+              if (ownerBtn && !ownerBtn.disabled) ownerBtn.click();
+            }
+          }
+        }
       } catch {
         showClassicDebate();
       }
@@ -10554,6 +10634,25 @@ init();
     window.resetDebateSlot = function () {
       showClassicDebate();
       return origReset.apply(this, arguments);
+    };
+  }
+
+  // 自检钩子：只在 ?selftest=1 时暴露，用来在无头浏览器里验证「真实入口」到底挂没挂上舞台。
+  // 产品环境不会暴露任何东西。
+  if (new URLSearchParams(location.search).get("selftest") === "1") {
+    window.__debateDebug = {
+      ctl: debateCtl,
+      prepareDebate: prepareDebate,
+      openDebateModal: openDebateModal,
+      playDebateRound: typeof playDebateRound === "function" ? playDebateRound : null,
+      renderDebatePersonas: renderDebatePersonas,
+      mount: mount,
+      stageHost: stageHost,
+      showClassicDebate: showClassicDebate,
+      setPosts: function (posts, sourceContentId) {
+        debateCtl.posts = posts;
+        debateCtl.sourceContentId = sourceContentId;
+      },
     };
   }
 })();

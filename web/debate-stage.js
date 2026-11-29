@@ -135,6 +135,23 @@
     return document.documentElement.getAttribute("data-theme") === "arcade";
   }
 
+  // 简约 / 深色 = 微信群聊（头像 + 左右气泡 + 自己靠右）；街机 = 像素舞台。
+  // 两条路共用同一套数据（personas / rounds / extras / retroStamps），只换呈现方式。
+  function isChatTheme() {
+    var theme = document.documentElement.getAttribute("data-theme");
+    return theme === "warm" || theme === "dark";
+  }
+
+  // 群聊头像：取名字首字，背景色按甲乙丙丁的身份色来
+  function avatarNode(persona, index) {
+    var node = el("span", "ds-chat-avatar");
+    node.dataset.ch = CH[index] || "甲";
+    node.dataset.tone = String((index % 4) + 1);
+    var initial = String((persona && (persona.name || "")) || CH[index] || "?").trim().slice(0, 1);
+    text(node, initial || "?");
+    return node;
+  }
+
   function reducedMotion() {
     try {
       return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -192,13 +209,45 @@
     this.entered = false;
     this.pushed = false;
     this.enteredAt = 0;
+    // 血条状态：后端每轮把 hp 一起带回来，前端只负责画
+    this.hp = Object.assign({}, this.debate.hp || {});
+    this.hpMax = Number(this.debate.hpMax) > 0 ? Number(this.debate.hpMax) : 100;
+    this.hpEls = {};
 
+    var personas = (this.debate.personas || []).slice(0, 4);
+    // 舞台按「几个人」切布局：2/3 人各有一套摆位，4 人沿用原来那套（一个字都没动）
+    this.root.dataset.n = String(personas.length || 0);
+
+    // ---------- 阶段 5：数据不支持开打 → 散场卡（不再显示一个空舞台） ----------
+    var stance = this.debate.stance || null;
+    if (stance && stance.ok === false) {
+      this.chat = isChatTheme();
+      this.buildFuse(stance);
+      return this;
+    }
+
+    // ---------- 简约 / 深色：微信群聊 ----------
+    if (isChatTheme()) {
+      this.chat = true;
+      this.buildChat(personas);
+      this.youBar = this.buildYouBar();
+      this.root.appendChild(this.youBar);
+      this.waitEl = this.buildWaitBar();
+      this.root.appendChild(this.waitEl);
+      return this;
+    }
+
+    // ---------- 街机：像素舞台 ----------
+    this.chat = false;
     var wins = el("div", "ds-wins");
     var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("class", "ds-lines");
     this.root.appendChild(wins);
     this.root.appendChild(this.petEl());
     this.root.appendChild(svg);
+    // 顶部轴条：命题 + 争点 + 阵营人数（几个人的场子一抬头就看清）
+    this.axisEl = this.buildAxis();
+    this.root.appendChild(this.axisEl);
     // 蒸汽波叠加层：透视网格 / 扫描线 / VHS 带（只在街机主题展开）
     this.mountFxLayer();
     this.youBar = this.buildYouBar();
@@ -207,7 +256,6 @@
     this.root.appendChild(this.waitEl);
     this.svg = svg;
 
-    var personas = (this.debate.personas || []).slice(0, 4);
     personas.forEach(function (persona, i) {
       var win = self.winEl(persona, i);
       wins.appendChild(win);
@@ -215,6 +263,489 @@
     });
     this.wins = wins;
     return this;
+  };
+
+  // ===================== 散场卡（阶段 5） =====================
+  // 一边倒 / 纯经历 / 话题不一致时不开打，直接把「为什么吵不起来」摆出来：
+  // 命题 + 理由 + 观众席（那些没说出口的人的原话）。比硬演两派互喷诚实。
+  DebateStage.prototype.buildFuse = function (stance) {
+    this.root.classList.add("ds-fuse-stage");
+    var wrap = el("div", "ds-fuse");
+    var head = el("div", "ds-fuse-head");
+    head.appendChild(text(el("span", "ds-fuse-kicker"), "这场吵不起来"));
+    var question = (stance.proposition && stance.proposition.question) || this.debate.topicQuery || "";
+    head.appendChild(text(el("h2", "ds-fuse-title"), question));
+    wrap.appendChild(head);
+
+    var reasons = el("ul", "ds-fuse-reasons");
+    ((stance.fuse && stance.fuse.messages) || ["这几篇没形成对立面"]).forEach(function (msg) {
+      reasons.appendChild(text(el("li"), msg));
+    });
+    wrap.appendChild(reasons);
+
+    var camp = (stance.camps || [])[0];
+    if (camp) {
+      var one = el("div", "ds-fuse-one");
+      one.appendChild(text(el("b"), camp.label));
+      one.appendChild(text(el("span"), camp.headline || ""));
+      one.appendChild(text(el("em"), (camp.memberIds || []).length + " 人"));
+      wrap.appendChild(one);
+    }
+
+    var seats = (stance.sidelines || []).slice(0, 3);
+    if (seats.length > 0) {
+      var box = el("div", "ds-fuse-seats");
+      box.appendChild(text(el("h3"), "观众席"));
+      seats.forEach(function (seat) {
+        var row = el("p", "ds-fuse-seat");
+        row.appendChild(text(el("b"), seat.authorName || "匿名"));
+        row.appendChild(text(el("span"), seat.text || seat.title || ""));
+        if (seat.url) {
+          var link = el("a", "ds-fuse-link");
+          link.href = seat.url;
+          link.target = "_blank";
+          link.rel = "noreferrer";
+          text(link, "看原帖");
+          row.appendChild(link);
+        }
+        box.appendChild(row);
+      });
+      wrap.appendChild(box);
+    }
+    wrap.appendChild(text(el("p", "ds-fuse-foot"), "换一批回答再试：同一件事上得有人真反对，才值得开一局。"));
+    this.root.appendChild(wrap);
+    return this;
+  };
+
+  // ===================== 血条（阶段 6） =====================
+  // 每阵营一条：被抓到逻辑谬误 = 暴击扣血，血条旁边飘「-12 逻辑漏洞」。
+  DebateStage.prototype.buildHpRow = function (camps) {
+    var self = this;
+    var row = el("div", "ds-hp-row");
+    this.hpEls = {};
+    camps.forEach(function (camp) {
+      var item = el("div", "ds-hp-item");
+      item.dataset.camp = camp.campId;
+      item.appendChild(text(el("b"), camp.label));
+      var track = el("div", "ds-hp-track");
+      var fill = el("i", "ds-hp-fill");
+      track.appendChild(fill);
+      item.appendChild(track);
+      var num = text(el("span", "ds-hp-num"), String(self.hpValue(camp.campId)));
+      item.appendChild(num);
+      row.appendChild(item);
+      self.hpEls[camp.campId] = { item: item, fill: fill, num: num };
+    });
+    return row;
+  };
+
+  DebateStage.prototype.hpValue = function (campId) {
+    var value = this.hp && Number.isFinite(this.hp[campId]) ? this.hp[campId] : this.hpMax;
+    return Math.max(0, Math.round(value));
+  };
+
+  // 把某一派的血条画成当前值（宽高比 + 数字 + 出局态）
+  DebateStage.prototype.paintHp = function (campId) {
+    var slot = this.hpEls && this.hpEls[campId];
+    if (!slot) return;
+    var value = this.hpValue(campId);
+    var pct = Math.max(0, Math.min(100, (value / this.hpMax) * 100));
+    slot.fill.style.width = pct + "%";
+    slot.num.textContent = value + "/" + this.hpMax;
+    slot.item.classList.toggle("is-out", value <= 0);
+    slot.item.classList.toggle("is-low", value > 0 && pct <= 30);
+  };
+
+  // 飘字：抓到谬误 = 暴击。飘在对应阵营的血条边上，2 秒后自己消失。
+  DebateStage.prototype.floatDamage = function (hit) {
+    var slot = this.hpEls && this.hpEls[hit.campId];
+    if (!slot || !slot.item) return;
+    var pop = el("span", "ds-hp-pop");
+    pop.textContent = (hit.delta || -12) + " 逻辑漏洞";
+    slot.item.appendChild(pop);
+    requestAnimationFrame(function () { pop.classList.add("is-on"); });
+    this.later(1800, function () {
+      if (pop.parentNode) pop.parentNode.removeChild(pop);
+    });
+  };
+
+  // 每轮进来先结算血条，再照常播这一句
+  DebateStage.prototype.applyHp = function (round) {
+    if (!round) return this;
+    if (round.hp) {
+      this.hp = round.hp;
+      var self = this;
+      Object.keys(this.hp).forEach(function (campId) { self.paintHp(campId); });
+      // 街机：每张卡标题下的血量槽跟着自己那一派走
+      if (this.sideMap) {
+        Object.keys(this.sideMap).forEach(function (personaId) {
+          var side = self.sideMap[personaId];
+          var persona = (self.debate.personas || []).filter(function (p) { return p.personaId === personaId; })[0];
+          var campId = persona && persona.campId;
+          var fill = side.el && side.el.querySelector && side.el.querySelector(".ds-hp-fill");
+          if (!campId || !fill) return;
+          var value = self.hpValue(campId);
+          fill.style.width = Math.max(0, Math.min(100, (value / self.hpMax) * 100)) + "%";
+          if (value <= 0 && side.el) side.el.classList.add("is-out");
+        });
+      }
+    }
+    var self2 = this;
+    (round.hpDelta || []).forEach(function (hit) {
+      if (self2.chat) { self2.floatDamage(hit); return; }
+      // 街机：等章砸下来的那一帧再飘「-12 逻辑漏洞」，让「抓到谬误 = 暴击」是同一瞬间的事
+      self2.later(T.stampDelay, function () {
+        var side = self2.sideMap[hit.personaId];
+        if (!side || !side.el || !self2.root.getBoundingClientRect) return;
+        var box = self2.root.getBoundingClientRect();
+        var rect = side.el.getBoundingClientRect();
+        self2.popNumber(
+          rect.left - box.left + rect.width / 2,
+          rect.top - box.top + 10,
+          (hit.delta || -12) + " 逻辑漏洞",
+          "crit",
+          true,
+        );
+      });
+    });
+    // 被打空 / 终局：卡灰掉 + KO 大字 + 胜方高亮
+    (round.hpOut || []).forEach(function (campId) { self2.markCampOut(campId); });
+    if (round.hpWinner) self2.markWinner(round.hpWinner);
+    return this;
+  };
+
+  DebateStage.prototype.campLabelOf = function (campId) {
+    var camps = (this.debate.stance && this.debate.stance.camps) || [];
+    var camp = camps.filter(function (item) { return item.campId === campId; })[0];
+    return camp ? (camp.label || "这一派") : "这一派";
+  };
+
+  // 某个阵营被打空：卡灰掉、盖 OUT 标、街机再来一个 KO 大字
+  DebateStage.prototype.markCampOut = function (campId) {
+    if (!campId) return this;
+    this.outSeen = this.outSeen || {};
+    if (this.outSeen[campId]) return this;
+    this.outSeen[campId] = true;
+    var self = this;
+    var label = this.campLabelOf(campId);
+    Object.keys(this.sideMap || {}).forEach(function (personaId) {
+      var side = self.sideMap[personaId];
+      var persona = (self.debate.personas || []).filter(function (p) { return p.personaId === personaId; })[0];
+      if (!persona || persona.campId !== campId || !side || !side.el) return;
+      side.el.classList.add("is-out");
+      if (!side.el.querySelector(".ds-out-tag")) {
+        side.el.appendChild(text(el("span", "ds-out-tag"), "OUT"));
+      }
+    });
+    if (this.chat && this.chatLog) {
+      this.chatLog.appendChild(systemNote("KO · " + label + " 出局"));
+      this.chatLog.scrollTop = this.chatLog.scrollHeight;
+      return this;
+    }
+    this.ko(label + " 出局");
+    return this;
+  };
+
+  // 只剩一派：胜方高亮 + 第二个大字
+  DebateStage.prototype.markWinner = function (campId) {
+    if (!campId) return this;
+    this.winnerSeen = this.winnerSeen || {};
+    if (this.winnerSeen[campId]) return this;
+    this.winnerSeen[campId] = true;
+    var self = this;
+    var label = this.campLabelOf(campId);
+    Object.keys(this.sideMap || {}).forEach(function (personaId) {
+      var side = self.sideMap[personaId];
+      var persona = (self.debate.personas || []).filter(function (p) { return p.personaId === personaId; })[0];
+      if (!persona || persona.campId !== campId || !side || !side.el) return;
+      side.el.classList.add("is-winner");
+    });
+    if (this.chat && this.chatLog) {
+      this.chatLog.appendChild(systemNote("这局结束：" + label + " 赢"));
+      this.chatLog.scrollTop = this.chatLog.scrollHeight;
+      return this;
+    }
+    this.later(900, function () { self.ko("胜方 · " + label, "win"); });
+    return this;
+  };
+
+  // 街机 KO 大字：整块盖在舞台上，steps 动画砸下来再淡出
+  DebateStage.prototype.ko = function (label, tone) {
+    var self = this;
+    var wrap = el("div", "ds-ko");
+    if (tone) wrap.dataset.tone = tone;
+    wrap.appendChild(text(el("b", "ds-ko-text"), "KO"));
+    if (label) wrap.appendChild(text(el("span", "ds-ko-label"), label));
+    this.root.appendChild(wrap);
+    requestAnimationFrame(function () { wrap.classList.add("is-on"); });
+    this.later(tone === "win" ? 2400 : 1900, function () {
+      if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+    });
+    void self;
+  };
+
+  // 街机：主持人横幅（顶部压一条，4.2s 后自己收起来）
+  DebateStage.prototype.showModerator = function (drop) {
+    if (!drop || !drop.text) return this;
+    var bar = el("div", "ds-moderator");
+    bar.appendChild(text(el("b"), "主持人"));
+    bar.appendChild(text(el("span"), drop.text));
+    if (drop.url) {
+      var link = el("a", "ds-moderator-link");
+      link.href = drop.url;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      text(link, "看原话");
+      bar.appendChild(link);
+    }
+    this.root.appendChild(bar);
+    requestAnimationFrame(function () { bar.classList.add("is-on"); });
+    this.later(4200, function () { if (bar.parentNode) bar.parentNode.removeChild(bar); });
+    return this;
+  };
+
+  // 结构：群名 + 成员横条 + 消息流（头像 / 名字 / 气泡）+ 底部输入
+  DebateStage.prototype.buildChat = function (personas) {
+    var self = this;
+    var stance = (this.debate && this.debate.stance) || {};
+    this.root.classList.add("ds-stage-chat");
+
+    var wrap = el("div", "ds-chat");
+    var head = el("header", "ds-chat-head");
+    var title = (stance.proposition && stance.proposition.question) || this.debate.topicQuery || "辩驳群聊";
+    head.appendChild(text(el("h2", "ds-chat-title"), title));
+    var sub = el("p", "ds-chat-sub");
+    sub.appendChild(text(el("span", "ds-chat-count"),
+      `${personas.length} 人 · ${(stance.camps || []).length || 1} 派`));
+    sub.appendChild(text(el("span", "ds-chat-axis"), stance.axis || "两拨人各说各的"));
+    head.appendChild(sub);
+
+    var members = el("div", "ds-chat-members");
+    personas.forEach(function (persona, i) {
+      var chip = el("button", "ds-chat-member");
+      chip.type = "button";
+      chip.dataset.camp = persona.campId || "";
+      chip.appendChild(avatarNode(persona, i));
+      chip.appendChild(text(el("b"), persona.name || CH[i]));
+      chip.appendChild(text(el("i"), persona.camp || ""));
+      // 点成员 = 展开这一派的完整名单（含没上场的那些人），纯前端、零调用
+      chip.addEventListener("click", function () {
+        self.toggleCampDrawer(persona.campId, chip);
+      });
+      members.appendChild(chip);
+      self.sideMap[persona.personaId] = { index: i, ch: CH[i], color: ID[i], el: null, count: 0 };
+    });
+
+    var log = el("div", "ds-chat-log");
+    log.dataset.role = "chat-log";
+    // 阵营血条：群聊里挂在成员条下面，一眼看出哪边快被打空了
+    var hpRow = this.buildHpRow(stance.camps || []);
+    this.campDrawer = el("div", "ds-camp-drawer");
+    this.campDrawer.hidden = true;
+    wrap.append(head, members, hpRow, this.campDrawer, log);
+    this.root.appendChild(wrap);
+    this.chatLog = log;
+    this.wins = log; // play() 里把它当一条容器用
+
+    // 左右站队：第一派靠左、第二派靠右、第三派居中（看起来就是两军对垒，不用读小字）
+    this.chatSide = {};
+    (stance.camps || []).forEach(function (camp, i) {
+      self.chatSide[camp.campId] = i === 0 ? "left" : (i === 1 ? "right" : "center");
+    });
+    var firstRound = (this.debate.rounds || [])[0];
+    this.firstRoundIndex = firstRound && firstRound.index ? firstRound.index : 1;
+    return this;
+  };
+
+  // 阵营抽屉：列出这一派的全部成员（含没上场的），点同一个头像再点一次收起
+  DebateStage.prototype.toggleCampDrawer = function (campId, chip) {
+    var drawer = this.campDrawer;
+    if (!drawer || !campId) return this;
+    var camps = (this.debate.stance && this.debate.stance.camps) || [];
+    var camp = camps.filter(function (item) { return item.campId === campId; })[0];
+    if (!camp) return this;
+    var same = drawer.dataset.camp === campId && !drawer.hidden;
+    Array.prototype.forEach.call(this.root.querySelectorAll(".ds-chat-member"), function (node) {
+      node.classList.remove("is-open");
+    });
+    if (same) {
+      drawer.hidden = true;
+      drawer.replaceChildren();
+      return this;
+    }
+    if (chip) chip.classList.add("is-open");
+    drawer.dataset.camp = campId;
+    drawer.hidden = false;
+    drawer.replaceChildren();
+    var head = el("div", "ds-camp-drawer-head");
+    head.appendChild(text(el("b"), camp.label || "这一派"));
+    head.appendChild(text(el("span"), (camp.members || []).length + " 人"));
+    drawer.appendChild(head);
+    (camp.members || []).forEach(function (member) {
+      var row = el("p", "ds-camp-drawer-row");
+      row.appendChild(text(el("b"), member.authorName || "匿名"));
+      row.appendChild(text(el("span"), member.text || ""));
+      if (member.url) {
+        var link = el("a", "ds-moderator-link");
+        link.href = member.url;
+        link.target = "_blank";
+        link.rel = "noreferrer";
+        text(link, "看原帖");
+        row.appendChild(link);
+      }
+      drawer.appendChild(row);
+    });
+    return this;
+  };
+
+  // 群聊里一条消息：左/右按阵营站队，头部只留「名字 · 阵营」，被反驳的那句用引用条挂在气泡上方
+  DebateStage.prototype.sayChat = function (round) {
+    var self = this;
+    var meta = this.sideMap[round.attacker];
+    if (!meta || !this.chatLog) return this;
+    var persona = (this.debate.personas || []).filter(function (p) { return p.personaId === round.attacker; })[0] || {};
+    meta.count += 1;
+
+    var msg = el("article", "ds-msg is-chat");
+    if (round.index) msg.dataset.round = String(round.index);
+    msg.dataset.tone = String((meta.index % 4) + 1);
+    msg.dataset.side = (this.chatSide && this.chatSide[persona.campId]) || "left";
+    var side = msg.dataset.side;
+    // 右阵营镜像：头像放右边
+    if (side !== "right") msg.appendChild(avatarNode(persona, meta.index));
+
+    var main = el("div", "ds-chat-main");
+    var who = el("div", "ds-chat-name");
+    who.appendChild(text(el("b"), persona.name || meta.ch));
+    if (persona.camp) who.appendChild(text(el("span", "ds-chat-camp"), persona.camp));
+    // 第一轮没人可回：明确写「开篇立论」，不要出现「回击」
+    if (this.firstRoundIndex === round.index) who.appendChild(text(el("span", "ds-chat-opening"), "开篇立论"));
+    main.appendChild(who);
+
+    // 引用条：被反驳的那半句挂在上方，像微信的引用回复
+    var quoted = (round.received && round.received.fragments || []).filter(Boolean).join("，");
+    var targetIsUser = round.target === "user";
+    var targetName = "";
+    if (targetIsUser) targetName = "你";
+    else if (round.target) {
+      var targetPersona = (this.debate.personas || []).filter(function (p) { return p.personaId === round.target; })[0];
+      if (targetPersona) targetName = targetPersona.name || "";
+    }
+    if (quoted && targetName && this.firstRoundIndex !== round.index) {
+      var quote = el("div", "ds-chat-quote");
+      quote.appendChild(text(el("b"), "回复 " + targetName));
+      quote.appendChild(text(el("span"), quoted));
+      main.appendChild(quote);
+    }
+
+    var bubble = el("div", "ds-chat-bubble");
+    var utterance = String(round.utterance && round.utterance.text || "");
+    var stamp = (round.stamps || [])[0];
+    paintChatBubble(bubble, utterance, stamp);
+    main.appendChild(bubble);
+    if (side === "right") msg.appendChild(avatarNode(persona, meta.index));
+    msg.appendChild(main);
+
+    this.chatLog.appendChild(msg);
+    // 谬误不进气泡：抛一条居中的灰色系统提示，像微信里「XX 撤回了一条消息」那种位置。
+    if (stamp) this.chatLog.appendChild(stampNote(stamp, round.index));
+    // 主持人抛新弹药（第 5/9/13 轮）：居中一张小卡，说明这条原话还没人接
+    if (round.moderator) this.chatLog.appendChild(moderatorCard(round.moderator));
+    this.chatLog.scrollTop = this.chatLog.scrollHeight;
+    void self;
+    return this;
+  };
+
+  // 主持人卡片：群聊里居中，像群主点名；街机走顶部横幅
+  function moderatorCard(drop) {
+    var card = el("article", "ds-msg is-moderator");
+    var main = el("div", "ds-chat-main");
+    var who = el("div", "ds-chat-name");
+    who.appendChild(text(el("b"), "主持人"));
+    if (drop.authorName) who.appendChild(text(el("span", "ds-chat-camp"), drop.authorName));
+    main.appendChild(who);
+    var bubble = el("div", "ds-chat-bubble");
+    bubble.textContent = drop.text || "";
+    main.appendChild(bubble);
+    if (drop.url) {
+      var link = el("a", "ds-moderator-link");
+      link.href = drop.url;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      text(link, "看那条原话");
+      main.appendChild(link);
+    }
+    card.appendChild(main);
+    return card;
+  }
+
+  // 气泡正文：印章证据片段用 <mark> 划出来（找不到证据就整段纯文本）
+  function paintChatBubble(bubble, utterance, stamp) {
+    bubble.replaceChildren();
+    var evidence = stamp && stamp.evidenceText ? String(stamp.evidenceText) : "";
+    var at = evidence ? utterance.indexOf(evidence) : -1;
+    if (at < 0) {
+      bubble.textContent = utterance;
+      return;
+    }
+    bubble.appendChild(document.createTextNode(utterance.slice(0, at)));
+    bubble.appendChild(text(el("mark", "ds-chat-mark"), evidence));
+    bubble.appendChild(document.createTextNode(utterance.slice(at + evidence.length)));
+  }
+
+  // 八个谬误各配一句人话，聊天里直接说人话，不甩术语
+  var FALLACY_HINT = {
+    人身攻击: "没反驳观点，只说这个人不行",
+    稻草人: "把对方的观点说极端了再打",
+    虚假两难: "逼人在两个坏选项里挑一个",
+    滑坡: "一路推演到最坏的结局",
+    以偏概全: "拿一个例子代表所有人",
+    诉诸情感: "用情绪代替理由",
+    红鲱鱼: "把话题拽到别处去了",
+    聚类错觉: "从少量样本里看出整体规律",
+  };
+
+  // 系统提示行：居中、灰色、无边框（微信系统消息的写法）
+  // 系统提示行：居中、灰色、无边框（微信系统消息的写法）
+  function systemNote(label) {
+    var note = el("p", "ds-chat-note is-ko");
+    text(note, label);
+    return note;
+  }
+
+  function stampNote(stamp, index) {
+    var note = el("p", "ds-chat-note");
+    if (index) note.dataset.round = String(index);
+    note.dataset.kind = HARD[stamp.fallacy] ? "hard" : "soft";
+    note.appendChild(text(el("span", "ds-chat-note-name"), stamp.fallacy || "谬误"));
+    var hint = FALLACY_HINT[stamp.fallacy];
+    if (hint) note.appendChild(text(el("span", "ds-chat-note-hint"), hint));
+    return note;
+  }
+
+  // 顶部轴条：命题（在吵哪句话）+ 争点（两派到底分歧在哪）+ 阵营人数徽标
+  DebateStage.prototype.buildAxis = function () {
+    var stance = (this.debate && this.debate.stance) || {};
+    var bar = el("div", "ds-axis");
+    var topic = (stance.proposition && stance.proposition.question) || this.debate.topicQuery || "";
+    var q = el("div", "ds-axis-q");
+    q.appendChild(text(el("b"), "命题"));
+    q.appendChild(text(el("span"), topic));
+    var x = el("div", "ds-axis-x");
+    x.appendChild(text(el("b"), "争点"));
+    x.appendChild(text(el("span"), stance.axis || "两拨人各说各的"));
+    var chips = el("div", "ds-camp-chips");
+    (stance.camps || []).forEach(function (camp, i) {
+      var chip = el("span", "ds-camp-chip");
+      chip.dataset.tone = String((i % 4) + 1);
+      chip.appendChild(text(el("b"), camp.label || ""));
+      chip.appendChild(text(el("i"), String(camp.size || (camp.memberIds || []).length || 0)));
+      chips.appendChild(chip);
+    });
+    bar.appendChild(q);
+    bar.appendChild(x);
+    bar.appendChild(chips);
+    return bar;
   };
 
   DebateStage.prototype.petEl = function () {
@@ -356,8 +887,15 @@
     var stance = el("div", "ds-stance");
     stance.appendChild(chipEl());
     var stanceBody = el("div", "ds-stance-body");
-    stanceBody.appendChild(text(el("b"), campLabel(persona) || "STANCE"));
-    stanceBody.appendChild(text(el("span"), stanceText(persona)));
+    var stanceLabel = campLabel(persona) || "STANCE";
+    var stanceLine = stanceText(persona);
+    stanceBody.appendChild(text(el("b"), stanceLabel));
+    // 模型只给了一句「直接回答主问题」的观点时，标签和这句话是同一个串（label === headline）。
+    // 主标题已经写了一遍，下面再原样重复一遍，观感就是「卡住了、复读机」。
+    // 只有两句话不一样时才写第二行；一样就只留主标题。
+    if (stanceLine && stanceLine !== stanceLabel) {
+      stanceBody.appendChild(text(el("span"), stanceLine));
+    }
     stance.appendChild(stanceBody);
 
     var msgs = el("div", "ds-msgs");
@@ -369,6 +907,10 @@
       bar.appendChild(fighter);
     }
     win.appendChild(bar);
+    // 血量槽：阶段 6 做「扣血出局」时直接往这条 8px 槽里填，现在先留位（不显示数字）
+    var hp = el("div", "ds-hp");
+    hp.appendChild(el("i", "ds-hp-fill"));
+    win.appendChild(hp);
     // 挂耳染：左侧内衬一条极窄身份色
     win.appendChild(el("i", "ds-dye"));
     // 复古说明书装饰：频谱 / 电量格 / CAUTION / 条形码
@@ -624,9 +1166,17 @@
     var self = this;
     this.waiting(false);
     if (!this.entered) this.enter();
+    // 一轮里可能有多条声音：主回合 + 挨打那一派的盟友当场插话（后端放在 round.extras）
+    var extras = Array.isArray(round.extras) ? round.extras : [];
+    var sayAll = function () {
+      self.say(round);
+      extras.forEach(function (extra, i) {
+        self.later((i + 1) * T.betweenMsgs, function () { self.say(extra); });
+      });
+    };
     var remain = Math.max(0, (this.enterAt || 0) + (this.enteredAt || 0) - Date.now());
-    if (remain > 0) this.later(remain, function () { self.say(round); });
-    else this.say(round);
+    if (remain > 0) this.later(remain, sayAll);
+    else sayAll();
     return this;
   };
 
@@ -634,17 +1184,35 @@
     var self = this;
     if (this.playing) return;
     this.playing = true;
+    var rounds = (this.debate.rounds || []).slice();
+    // 群聊：没有四框入场，直接按句往下刷
+    if (this.chat) {
+      var gap = 0;
+      rounds.forEach(function (round) {
+        self.later(gap, function () { self.say(round); });
+        gap += T.betweenMsgs;
+        (Array.isArray(round.extras) ? round.extras : []).forEach(function (extra) {
+          self.later(gap, function () { self.say(extra); });
+          gap += T.betweenMsgs;
+        });
+      });
+      this.later(gap, function () { self.playing = false; });
+      return this;
+    }
     var wins = Array.prototype.slice.call(this.wins.children);
     // 阶段 A：四框依次上屏
     wins.forEach(function (win, i) {
       self.later(i * T.winIn, function () { win.classList.add("is-in"); });
     });
     var delay = (wins.length - 1) * T.winIn + T.afterWindows;
-    var rounds = (this.debate.rounds || []).slice();
-    // 阶段 B：按句轮流
+    // 阶段 B：按句轮流（含盟友插话）
     rounds.forEach(function (round) {
       self.later(delay, function () { self.say(round); });
       delay += T.betweenMsgs;
+      (Array.isArray(round.extras) ? round.extras : []).forEach(function (extra) {
+        self.later(delay, function () { self.say(extra); });
+        delay += T.betweenMsgs;
+      });
     });
     this.later(delay, function () { self.playing = false; });
     return this;
@@ -652,6 +1220,9 @@
 
   DebateStage.prototype.say = function (round) {
     var self = this;
+    this.applyHp(round);
+    if (this.chat) return this.sayChat(round);
+    if (round.moderator) this.showModerator(round.moderator);
     var speaker = this.sideMap[round.attacker];
     if (!speaker) return;
     var targetIsUser = round.target === "user";
@@ -659,6 +1230,7 @@
 
     speaker.count += 1;
     var msg = el("article", "ds-msg");
+    if (round.index) msg.dataset.round = String(round.index);
     msg.appendChild(text(el("span", "ds-idx"), pad(speaker.count)));
 
     var body = el("p", "ds-text");
@@ -704,8 +1276,46 @@
     }
   };
 
-  DebateStage.prototype.hit = function (target, speaker) {
-    // 街机模式：出招的小人飞到目标窗口上，命中处炸像素碎屑，被打的一方一顿再还手
+  // 批量裁判的「迟到印章」：裁判每 4 轮打一次包，前 3 句的判定会晚 1–3 轮才回来，
+  // 这里把章补盖到已经播过的那条消息上（连高亮一起重画，观感跟当轮盖的一样）
+  DebateStage.prototype.applyStamps = function (items) {
+    var self = this;
+    if (!Array.isArray(items)) return this;
+    items.forEach(function (item) {
+      var stamp = (item.stamps || [])[0];
+      if (!stamp || !stamp.evidenceText) return;
+      // 群聊：消息都挂在同一个消息流里，按 round 号找那一条，重画气泡 + 补一条系统提示
+      if (self.chat && self.chatLog) {
+        var hit = self.chatLog.querySelector('.ds-msg[data-round="' + String(item.index) + '"]');
+        if (!hit) return;
+        var bub = hit.querySelector(".ds-chat-bubble");
+        if (bub && !bub.querySelector(".ds-chat-mark")) paintChatBubble(bub, bub.textContent || "", stamp);
+        var hasNote = self.chatLog.querySelector('.ds-chat-note[data-round="' + String(item.index) + '"]');
+        if (!hasNote && hit.insertAdjacentElement) {
+          hit.insertAdjacentElement("afterend", stampNote(stamp, item.index));
+        }
+        return;
+      }
+      var win = self.sideMap[item.attacker];
+      if (!win || !win.el) return;
+      var msgs = win.el.querySelectorAll('.ds-msg[data-round="' + String(item.index) + '"]');
+      if (!msgs.length) return;
+      var msg = msgs[msgs.length - 1];
+      var body = msg.querySelector(".ds-text");
+      if (!body || body.querySelector(".ds-mark")) return;
+      var utterance = body.textContent || "";
+      var at = utterance.indexOf(stamp.evidenceText);
+      if (at < 0) return;
+      body.replaceChildren();
+      body.appendChild(document.createTextNode(utterance.slice(0, at)));
+      body.appendChild(text(el("span", "ds-mark"), stamp.evidenceText));
+      body.appendChild(document.createTextNode(utterance.slice(at + stamp.evidenceText.length)));
+      self.later(120, function () { self.drop(win, stamp); });
+    });
+    return this;
+  };
+
+  DebateStage.prototype.hit = function (target, speaker) {    // 街机模式：出招的小人飞到目标窗口上，命中处炸像素碎屑，被打的一方一顿再还手
     if (isArcade()) this.fight(speaker, target);
     target.el.classList.add("is-hit");
     this.line(speaker.el, target.el, speaker.color);
@@ -823,8 +1433,10 @@
   };
 
   // 命中/判据的像素数字（pixelfx ui/damage-number、ui/crit-number 的做法）
-  DebateStage.prototype.popNumber = function (x, y, label, tone) {
-    if (!fxOn()) return;
+  // force：信息类飘字（如「-12 逻辑漏洞」）不受动效总开关影响——关了特效也得让人看见这下降血，
+  // 否则血条会凭空变短。
+  DebateStage.prototype.popNumber = function (x, y, label, tone, force) {
+    if (!force && !fxOn()) return;
     var node = el("div", "ds-num");
     if (tone) node.dataset.tone = tone;
     node.style.left = x.toFixed(1) + "px";
@@ -978,14 +1590,35 @@
 
   // 用户那一来一回：自己说的 + 对方回击
   DebateStage.prototype.pushUserTurn = function (userRound, aiRound) {
-    if (this.youLog && userRound) {
+    var self = this;
+    // 群聊：真人插话做成一张居中的「主持人」卡片（不再和自己/对手混在一列里）
+    if (this.chat && this.chatLog && userRound) {
+      var me = el("article", "ds-msg is-chat is-me");
+      var main = el("div", "ds-chat-main");
+      var who = el("div", "ds-chat-name");
+      who.appendChild(text(el("b"), "你"));
+      who.appendChild(text(el("span", "ds-chat-camp"), "提问"));
+      main.appendChild(who);
+      var bubble = el("div", "ds-chat-bubble");
+      bubble.textContent = String(userRound.utterance && userRound.utterance.text || "");
+      main.appendChild(bubble);
+      me.appendChild(main);
+      this.chatLog.appendChild(me);
+      this.chatLog.scrollTop = this.chatLog.scrollHeight;
+    } else if (this.youLog && userRound) {
       var line = el("p", "ds-you-line");
       line.appendChild(text(el("b"), "你 "));
       line.appendChild(text(el("span"), userRound.utterance.text));
       this.youLog.appendChild(line);
       while (this.youLog.children.length > 2) this.youLog.removeChild(this.youLog.firstChild);
     }
-    if (aiRound) this.say(aiRound);
+    if (!aiRound) return this;
+    this.say(aiRound);
+    // 用户参战后：其余还活着的立场依次各回一句（后端塞在 aiRound.extras 里）
+    var extras = Array.isArray(aiRound.extras) ? aiRound.extras : [];
+    extras.forEach(function (extra, i) {
+      self.later((i + 1) * T.betweenMsgs, function () { self.say(extra); });
+    });
     return this;
   };
 

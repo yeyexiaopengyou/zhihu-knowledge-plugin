@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="warm" data-surface="zhihu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>知探</title>
+  <script src="./boot.js?v=20261121a"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=20261127e" />
+  <link rel="stylesheet" href="./cardtape.css?v=20261126d" />
+  <link rel="stylesheet" href="./cover.css?v=20261121e" />
+  <link rel="stylesheet" href="./debate-stage.css?v=21" />
+  <link rel="stylesheet" href="./debate-stage-themes.css?v=6" />
+  <link rel="stylesheet" href="./debate-collect.css?v=1" />
+  <link rel="stylesheet" href="./owner-card.css?v=2" />
+</head>
+<body data-view="entry">
+  <header class="chrome">
+    <a href="#results" id="brand" class="brand">知探</a>
+    <form id="search-form" class="search-form" role="search">
+      <label class="sr-only" for="search-input">搜索问题</label>
+      <input id="search-input" type="search" value="手里有 50 万，要不要辞职去开店？" autocomplete="off" />
+      <button type="submit" id="search-submit" class="search-submit">搜索</button>
+    </form>
+    <nav class="chrome-nav">
+      <div id="arcade-hud" class="arcade-hud" hidden role="button" tabindex="0" aria-label="阅历等级，打开账户">
+        <div class="arcade-hud-lv">LV <strong id="hud-level">1</strong></div>
+        <div class="arcade-hud-meter">
+          <span class="arcade-hud-meter-label">阅历</span>
+          <div class="arcade-hud-bar" id="hud-xp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0" aria-label="阅历进度">
+            <i id="hud-xp-fill"></i>
+          </div>
+        </div>
+        <div class="arcade-hud-coins" title="金币">
+          <span class="arcade-hud-coin" aria-hidden="true"></span>
+          <span id="hud-coins">0</span>
+        </div>
+        <span id="hud-levelup" class="arcade-hud-levelup" hidden>LEVEL UP</span>
+      </div>
+      <div class="chrome-filter" id="chrome-filter">
+        <div id="chrome-sort" class="chrome-sort chip-row" role="group" aria-label="排序"></div>
+        <button type="button" id="filter-entry" class="filter-entry" aria-expanded="false" aria-controls="filter-popover">筛选</button>
+        <div id="filter-popover" class="filter-popover hidden" hidden role="dialog" aria-label="筛选和排序">
+          <div class="tag-row">
+            <div id="filter-popover-tags"></div>
+          </div>
+          <div class="sort-row" role="group" aria-label="排序">
+            <span class="toolbar-label">排序</span>
+            <div id="filter-popover-sort" class="chip-row"></div>
+            <div id="filter-popover-lived" class="chip-row"></div>
+          </div>
+        </div>
+      </div>
+      <button type="button" id="nav-account" class="account-entry">账户</button>
+    </nav>
+  </header>
+
+  <main id="stage" class="stage">
+    <section id="view-entry" class="view is-active" data-view="entry">
+      <div class="zhihu-page">
+        <div class="zhihu-tabs" aria-hidden="true">
+          <span class="is-on">综合</span>
+          <span>讨论</span>
+          <span>用户</span>
+          <span>话题</span>
+        </div>
+        <h1 class="zhihu-question" id="entry-query">手里有 50 万，要不要辞职去开店？</h1>
+        <p class="zhihu-follow" id="entry-follow">6 个示意回答 · 未请求到官方结果</p>
+
+        <div class="entry-cta" id="entry-cta">
+          <div class="zhtan-magnet entry-magnet" id="enter-from-zhihu-magnet">
+            <div class="zhtan-magnet__inner">
+              <button type="button" id="enter-from-zhihu" class="entry-cta-btn">用知探筛选这批结果</button>
+            </div>
+          </div>
+          <p class="entry-cta-sub">先帮你过滤和对照，再决定点进哪一条</p>
+        </div>
+
+        <div id="entry-hits" class="zhihu-hits"></div>
+        <p id="entry-note" class="entry-note hidden"></p>
+      </div>
+    </section>
+
+    <section id="view-questionnaire" class="view" data-view="questionnaire" aria-labelledby="questionnaire-title">
+      <div class="search-questionnaire">
+        <header class="angle-header">
+          <div class="angle-heading"><h1 id="questionnaire-title">定制事件梳理视角</h1><span class="angle-badge"><span aria-hidden="true">☷</span> 按需筛选</span></div>
+          <p>勾选你最关心的信息维度；如果不确定，可直接跳过查看综合概览。</p>
+          <div class="angle-topic"><b>当前话题</b><span id="questionnaire-query"></span></div>
+        </header>
+        <p id="questionnaire-status" role="status"></p>
+        <form id="questionnaire-form" hidden>
+          <div id="questionnaire-questions"></div>
+          <details id="angle-extra"><summary>补充其他想了解的角度</summary>
+            <div class="angle-editor"><input id="angle-input" aria-label="补充角度" placeholder="输入角度，回车添加（限 40 字）"><button type="button" id="angle-add">添加</button></div>
+          </details>
+          <div id="angle-custom" class="angle-chips"></div>
+        </form>
+        <footer class="angle-footer">
+          <div class="angle-count"><span id="angle-count" aria-live="polite"></span><button id="angle-clear" type="button" hidden>清空</button></div>
+          <div class="angle-actions">
+            <button id="questionnaire-skip" type="button">跳过，直接查看</button>
+            <button id="questionnaire-retry" type="button" hidden>重试</button>
+            <button id="questionnaire-submit" type="submit" form="questionnaire-form">查看综合概览</button>
+          </div>
+        </footer>
+      </div>
+    </section>
+
+    <section id="view-results" class="view" data-view="results">
+      <div class="query-block">
+        <p class="query-label">当前问题</p>
+        <h1 id="results-query" class="query-title"></h1>
+        <div id="result-angles" class="result-angles" aria-label="已生效视角"></div>
+        <p id="results-scenario" hidden></p>
+        <div id="kw-bar" class="kw-bar" hidden>
+          <div id="kw-list" class="kw-list" role="list" aria-label="关键词，从左到右重要程度逐渐降低，可拖动调整"></div>
+          <div class="kw-note">拖动调整权重，越靠左越重要
+            <button type="button" id="kw-reset" hidden>恢复默认顺序</button>
+          </div>
+        </div>
+        <details id="results-assistant"><summary>知探助手</summary></details>
+        <div id="demo-topics" class="demo-topics hidden" hidden></div>
+        <p id="sample-note" class="sample-note"></p>
+      </div>
+
+      <div class="results-layout">
+        <aside class="user-rail" aria-labelledby="user-rail-title">
+          <h2 id="user-rail-title" class="rail-title">用户</h2>
+          <p class="user-name">演示访客</p>
+          <p class="user-status">示意账户 · 未连接知乎</p>
+          <button type="button" class="btn-secondary js-connect-zhihu">连接知乎账户</button>
+          <p class="user-hint">正式版需用户授权后才能读取知乎账户信息。演示不会收集密码。</p>
+          <p class="mode-now">显示：<strong id="rail-mode-label">简约温馨</strong></p>
+          <button type="button" id="replay-entry" class="text-link">重看进入动效</button>
+        </aside>
+
+        <div class="results-main">
+          <div class="results-feed" id="results-feed">
+            <h2 id="zhihu-views-title" class="feed-title">知乎观点</h2>
+            <div class="toolbar result-toolbar">
+              <div class="tag-row" role="group" aria-label="内容类型"><span class="toolbar-label">内容类型</span><div id="tag-filters"></div></div>
+              <div class="sort-row" role="group" aria-label="排序"><span class="toolbar-label">排序</span><div id="sort-options" class="chip-row"></div></div>
+              <div id="lived-toggle" class="chip-row"></div>
+            </div>
+            <div id="result-list" class="result-list"></div>
+            <p id="empty-filter" class="empty-filter hidden">没有符合当前筛选的示意问答。</p>
+            <section id="web-facts" class="web-facts" aria-labelledby="web-facts-title">
+            <h2 id="web-facts-title">事实补充</h2>
+            <p class="web-facts-lead">以下是站外检索摘要，接在知乎结果后面作背景补充，不进入对照说法、工作台或辩论。</p>
+            <p id="zhihu-thin-note" class="web-facts-thin" hidden></p>
+            <p id="web-facts-note" class="web-facts-note"></p>
+            <div id="web-facts-list" class="web-facts-list"></div>
+          </section>
+          </div>
+
+          <section id="contrast" class="contrast" aria-labelledby="contrast-title">
+            <div class="compare-heading"><h2 id="contrast-title">对照说法</h2><button id="compare-wide" class="chip" type="button">宽屏对照</button></div>
+            <p id="compare-default" class="contrast-lead" hidden>已按你的视角默认展开</p>
+            <dialog id="compare-dialog" aria-labelledby="compare-dialog-title"><div class="compare-heading"><h2 id="compare-dialog-title">宽屏对照</h2><button type="button" class="chip" id="compare-close">关闭</button></div><div id="compare-wide-sides" class="contrast-sides"></div></dialog>
+            <div id="contrast-dims" class="bubble-row contrast-dims" hidden></div>
+            <p id="contrast-reason" class="contrast-reason"></p>
+            <div id="contrast-sides" class="contrast-sides"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-workbench" class="view" data-view="workbench">
+      <div class="page-bar" id="workbench-page-bar">
+        <button type="button" class="page-back js-back-results" aria-label="返回结果页">
+          <svg class="page-back-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path d="M10.2 3.2 4.8 8l5.4 4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>返回结果页</span>
+        </button>
+        <button id="tape-open-account" class="text-link" type="button">查看我的卡带</button>
+      </div>
+      <p class="hint">工作台：左边是原帖卡片，右边是 AI 帖主、AI 辩驳和收藏卡带。</p>
+      <div class="workbench">
+        <div class="workbench-main">
+          <article id="post-card" class="pane"></article>
+          <section id="workbench-facts" class="web-facts workbench-facts" aria-labelledby="workbench-facts-title">
+            <h2 id="workbench-facts-title">本题事实补充</h2>
+            <p class="web-facts-lead">来自本次搜索的站外检索摘要，只作背景阅读，不进入 AI 帖主或辩驳。</p>
+            <p id="workbench-facts-note" class="web-facts-note"></p>
+            <div id="workbench-facts-list" class="web-facts-list"></div>
+          </section>
+        </div>
+        <aside class="pane">
+          <div id="pet-slot" class="slot">刘看山在右下角，可点、可拖。</div>
+          <div id="author-slot" class="slot">AI 帖主</div>
+          <div id="debate-slot" class="slot">AI 辩驳</div>
+          <section id="fav-slot" class="slot">
+            <h3>收藏卡带</h3>
+            <button id="tape-debate" class="btn-secondary" type="button">保存辩驳片段</button>
+            <button id="tape-author" class="btn-secondary" type="button" hidden>保存帖主对话</button>
+            <button id="tape-open-layer" class="btn-secondary" type="button" data-open-tape="auto">打开收藏卡带</button>
+            <p id="tape-status" role="status">开始讨论后，可选择要保存的片段。</p>
+          </section>
+        </aside>
+      </div>
+    </section>
+
+    <section id="view-account" class="view" data-view="account">
+      <div class="page-bar">
+        <button type="button" class="page-back js-back-results" aria-label="返回结果页">
+          <svg class="page-back-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path d="M10.2 3.2 4.8 8l5.4 4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>返回结果页</span>
+        </button>
+      </div>
+      <h1 class="account-title">账户</h1>
+      <section class="account-card" id="tape-collection" aria-labelledby="tape-collection-title">
+        <h2 id="tape-collection-title">我的收藏卡带</h2>
+        <p class="tape-lead">卡片由系统按官方 Title / Summary 自动总结，你可以自己改。目前共 <span id="tape-total">0</span> 张。</p>
+        <div class="tape-entries">
+          <button type="button" class="tape-entry" data-tape-entry="owner" data-open-tape="owner">
+            <span class="tape-entry-head">
+              <span class="tape-entry-name">AI 帖主</span>
+              <span class="tape-entry-count" data-tape-count="owner">0 张</span>
+            </span>
+            <span class="tape-entry-last" data-tape-last="owner">还没有卡片</span>
+            <span class="tape-entry-go">打开卡带 →</span>
+          </button>
+          <button type="button" class="tape-entry" data-tape-entry="debate" data-open-tape="debate">
+            <span class="tape-entry-head">
+              <span class="tape-entry-name">AI 辩驳</span>
+              <span class="tape-entry-count" data-tape-count="debate">0 张</span>
+            </span>
+            <span class="tape-entry-last" data-tape-last="debate">还没有卡片</span>
+            <span class="tape-entry-go">打开卡带 →</span>
+          </button>
+        </div>
+      </section>
+      <div class="account-grid">
+        <article class="account-card">
+          <h2>用户</h2>
+          <p class="user-name">演示访客</p>
+          <p class="user-status">示意账户 · 未连接知乎</p>
+          <p id="account-arcade-stats" class="account-arcade-stats" hidden></p>
+          <button type="button" class="btn-primary js-connect-zhihu">连接知乎账户</button>
+          <p class="user-hint">正式版需要你在知乎开放平台完成授权后，才能读取公开账户信息。本演示不会打开真实授权页，也不会收集账号或密码。</p>
+        </article>
+        <article class="account-card">
+          <h2>显示模式</h2>
+          <p class="mode-lead">选择后立即应用到结果页、工作台和账户页，并保存在本机。起始的知乎示意页保持浅色。</p>
+          <div class="mode-picks" role="radiogroup" aria-label="显示模式">
+            <button type="button" class="mode-pick" data-mode="warm" aria-pressed="true">
+              <span class="mode-name">简约温馨</span>
+              <span class="mode-desc">米黄纸感底、深青绿文字，适合阅读。</span>
+            </button>
+            <button type="button" class="mode-pick" data-mode="dark" aria-pressed="false">
+              <span class="mode-name">深色</span>
+              <span class="mode-desc">深灰底、暖白文字，夜里看不刺眼。</span>
+            </button>
+            <button type="button" class="mode-pick" data-mode="arcade" aria-pressed="false">
+              <span class="mode-name">街机复古</span>
+              <span class="mode-desc">像素风与霓虹描边，正式阅读界面。</span>
+            </button>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <div class="arcade-fx" aria-hidden="true">
+    <div class="arcade-scan"></div>
+    <div class="arcade-vignette"></div>
+    <div class="arcade-noise"></div>
+  </div>
+  <div class="arcade-ticker" aria-hidden="true">
+    <div class="arcade-ticker-track" id="arcade-ticker-track"></div>
+  </div>
+
+  <aside id="pet" class="pet" role="group" aria-label="桌宠刘看山">
+    <button type="button" id="pet-bubble" class="pet-bubble">要用知探筛选这批结果吗？</button>
+    <div id="pet-mood" class="pet-mood hidden" role="dialog" aria-label="看山功能和表情">
+      <p class="pet-mood-kicker">功能</p>
+      <div class="pet-mood-tools" role="group" aria-label="工作台功能">
+        <button type="button" data-slot="author">AI 帖主</button>
+        <button type="button" data-slot="debate">AI 辩驳</button>
+        <button type="button" data-slot="fav">收藏卡带</button>
+      </div>
+      <p class="pet-mood-kicker">表情</p>
+      <div class="pet-mood-grid" role="group" aria-label="表情">
+        <button type="button" data-mood="happy" title="开心"><canvas width="32" height="32" aria-hidden="true"></canvas><span>开心</span></button>
+        <button type="button" data-mood="sad" title="委屈"><canvas width="32" height="32" aria-hidden="true"></canvas><span>委屈</span></button>
+        <button type="button" data-mood="curious" title="好奇"><canvas width="32" height="32" aria-hidden="true"></canvas><span>好奇</span></button>
+        <button type="button" data-mood="sleep" title="睡觉"><canvas width="32" height="32" aria-hidden="true"></canvas><span>睡觉</span></button>
+        <button type="button" data-mood="angry" title="生气"><canvas width="32" height="32" aria-hidden="true"></canvas><span>生气</span></button>
+      </div>
+    </div>
+    <div class="pet-body" id="pet-body">
+      <canvas id="pet-canvas" width="120" height="120" aria-hidden="true"></canvas>
+      <span class="pet-fallback" aria-hidden="true"></span>
+    </div>
+    <ul id="pet-menu" class="pet-menu hidden" role="menu">
+      <li><button type="button" role="menuitem" data-act="enter">用知探筛选</button></li>
+      <li><button type="button" role="menuitem" data-act="replay">重看进入动效</button></li>
+      <li><button type="button" role="menuitem" data-act="account">去账户切换显示模式</button></li>
+      <li><button type="button" role="menuitem" data-act="follow" id="pet-menu-follow">跟着我</button></li>
+      <li><button type="button" role="menuitem" data-act="idle">先待着</button></li>
+    </ul>
+  </aside>
+
+  <div id="arcade-read" class="arcade-read hidden" hidden role="dialog" aria-modal="true" aria-labelledby="arcade-read-label">
+    <div class="arcade-read-snow" aria-hidden="true"></div>
+    <div class="arcade-read-panel">
+      <p id="arcade-read-label" class="arcade-read-label">知探 · 正在读取原帖</p>
+      <div class="arcade-read-bar" aria-hidden="true"><span class="arcade-read-fill"></span></div>
+    </div>
+  </div>
+
+  <div id="connect-dialog" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="connect-dialog-title">
+    <div class="dialog-card">
+      <h2 id="connect-dialog-title">连接知乎账户</h2>
+      <p>正式版需用户授权后才能读取知乎账户信息。演示阶段不会进行真实 OAuth，也不会收集密码。</p>
+      <button type="button" id="connect-dialog-close" class="btn-primary">知道了</button>
+    </div>
+  </div>
+
+  <div id="debate-modal" class="dm" hidden></div>
+
+  <div id="zhtan-blackout" class="zhtan-cover-layer" aria-hidden="true"></div>
+  <div id="zhtan-bloom" class="zhtan-cover-layer" aria-hidden="true"></div>
+  <div id="zhtan-cover" class="zhtan-cover-layer" hidden>
+    <div class="zhtan-cover-track" id="zhtan-cover-track">
+      <div class="zhtan-cover-stage" id="zhtan-cover-stage">
+        <div class="zhtan-cover-frame" id="zhtan-cover-frame">
+          <img id="zhtan-cover-media" class="zhtan-cover-media" src="./cover/lanterns.jpg"
+            srcset="./cover/lanterns.jpg 1280w, ./cover/lanterns@2x.jpg 2560w" sizes="100vw"
+            alt="" draggable="false" fetchpriority="high" />
+          <div id="zhtan-cover-scrim" class="zhtan-cover-scrim"></div>
+          <div id="zhtan-cover-overlay" class="zhtan-cover-overlay">
+            <div class="zhtan-cover-copy">
+              <p class="l1">众里寻他千百度。</p>
+              <p class="l2">不是没有看见，是看见的太多。</p>
+              <p class="l3">知探把对照摊开，<br />让事实被看见。</p>
+              <div class="zhtan-magnet go-magnet" id="zhtan-cover-go-wrap">
+                <div class="zhtan-magnet__inner">
+                  <button type="button" id="zhtan-cover-go" class="zhtan-cover-go">进入知探</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <h1 id="zhtan-cover-title" class="zhtan-cover-title">知探</h1>
+        <p id="zhtan-cover-hint" class="zhtan-cover-hint">向下滚动进入</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="./pixel-hero.js?v=4"></script>
+  <script src="./debate-stage.js?v=24"></script>
+  <script src="./cover.js?v=20261125b"></script>
+  <script src="./app.js?v=20261129m"></script>
+  <script src="./debate-collect.js?v=3"></script>
+  <dialog id="tape-dialog" class="pane" aria-labelledby="tape-title">
+    <h2 id="tape-title">选择要保存的片段</h2>
+    <form id="tape-form">
+      <div id="tape-options"></div>
+      <section id="tape-preview" aria-labelledby="tape-preview-title" hidden>
+        <h3 id="tape-preview-title">所选片段小结</h3>
+        <ul id="tape-preview-points"></ul>
+      </section>
+      <p id="tape-dialog-status" role="status"></p>
+      <button id="tape-save" class="btn-primary" type="submit">预览卡带</button>
+      <button id="tape-close" class="btn-secondary" type="button">取消</button>
+    </form>
+  </dialog>
+
+  <!-- 收藏卡带：全屏旋转木马（warm / dark / arcade 共用结构，样式由 cardtape.css 按主题切换） -->
+  <div id="ct-layer" class="ct-layer" role="dialog" aria-modal="true" aria-label="收藏卡带">
+    <div class="ct-bg"></div>
+
+    <div class="ct-picker" id="ct-picker">
+      <span class="ct-name" id="ct-name">收藏卡带</span>
+      <button class="ct-toggle" type="button" id="ct-toggle" aria-label="切换卡带" aria-expanded="false" aria-controls="ct-menu"></button>
+      <div class="ct-menu" id="ct-menu">
+        <button type="button" class="ct-cell is-active" data-tape="owner" aria-pressed="true">
+          <span>AI 帖主</span>
+          <small>0 张</small>
+        </button>
+        <button type="button" class="ct-cell" data-tape="debate" aria-pressed="false">
+          <span>AI 辩驳</span>
+          <small>0 张</small>
+        </button>
+      </div>
+    </div>
+
+    <div class="ct-search">
+      <input type="text" id="ct-search-input" placeholder="搜标题、总结、冲突点、备注" aria-label="搜索卡片" />
+      <button class="ct-go" type="button" id="ct-go" disabled>跳转</button>
+    </div>
+
+    <p class="ct-hit" id="ct-hit" role="status"></p>
+
+    <button class="ct-arrow is-prev" type="button" id="ct-arrow-prev" aria-label="上一张">‹</button>
+    <button class="ct-arrow is-next" type="button" id="ct-arrow-next" aria-label="下一张">›</button>
+
+    <div class="ct-stage">
+      <div class="ct-ring" id="ct-ring"></div>
+    </div>
+
+    <div class="ct-empty" id="ct-empty">
+      <h3>这张卡带还是空的</h3>
+      <p>在工作台保存一段片段，就会落成一张卡。</p>
+    </div>
+
+    <div class="ct-edit" id="ct-edit" role="group" aria-label="编辑卡片">
+      <div class="ct-edit-head">
+        <h4>编辑这张卡（系统已自动总结，可自行修改）</h4>
+        <span class="ct-edit-hint">双击卡片打开</span>
+      </div>
+      <div class="ct-edit-grid">
+        <div class="ct-field">
+          <label for="ct-edit-title">标题</label>
+          <input id="ct-edit-title" type="text" autocomplete="off" />
+        </div>
+        <div class="ct-field">
+          <label for="ct-edit-date">日期</label>
+          <input id="ct-edit-date" type="text" placeholder="2026-11-21" autocomplete="off" />
+        </div>
+        <div class="ct-field full">
+          <label for="ct-edit-summary">内容总结（每行一条）</label>
+          <textarea id="ct-edit-summary" rows="3"></textarea>
+        </div>
+        <div class="ct-field full">
+          <label for="ct-edit-clash">冲突点</label>
+          <textarea id="ct-edit-clash" rows="2"></textarea>
+        </div>
+        <div class="ct-field full">
+          <label for="ct-edit-note">备注</label>
+          <textarea id="ct-edit-note" rows="2"></textarea>
+        </div>
+      </div>
+      <div class="ct-edit-actions"></div>
+    </div>
+
+    <p class="ct-esc-hint">按<span class="ct-esc-key">Esc</span>返回</p>
+
+    <button class="ct-close" type="button" id="ct-close">关闭 Esc</button>
+  </div>
+
+  <script src="./owner-card.js?v=20261129b"></script>
+  <script src="./cardtape.js?v=20261121c"></script>
+  <script src="./tapes.js?v=20261121b"></script>
+<script>
+window.addEventListener("load", function () {
+  setTimeout(async function () {
+    var out = document.createElement("pre");
+    out.style.cssText = "position:fixed;left:8px;top:8px;z-index:99999;margin:0;padding:8px 10px;background:#000e;color:#0f0;font:12px/1.5 monospace;white-space:pre;max-width:1200px";
+    document.body.appendChild(out);
+    var log = function (m) { out.textContent += m + "\n"; };
+    var Q = "手里有 50 万，要不要辞职去开店？";
+    var owner = { personaId: "owner", name: "原答主", belief: "我辞了职才开的店，前四个月几乎没有周末。",
+      authorInfo: { voteUpCount: 1200, commentCount: 88 },
+      source: { contentId: "o", title: Q, summary: "我辞了职才开的店，前四个月几乎没有周末。50 万花到还剩 11 万时才第一次月账打平。如果再选一次，我会先请假两周去帮工，而不是直接把工位交掉。",
+        url: "https://www.zhihu.com/question/1/answer/o" } };
+    var persona = function (id, name, camp, headline) {
+      return { personaId: id, name: name, camp: camp, campId: camp === "支持辞职去开店" ? "c1" : "c2", headline: headline,
+        attitude: "支持", quotes: [{ text: headline }], belief: headline, neverYield: headline, stanceLabel: camp,
+        source: { contentId: id, title: Q, summary: headline, url: "u" } };
+    };
+    var debate = { debateId: "d_owner", topicQuery: Q, rounds: [],
+      personas: [persona("p1", "甲方", "支持辞职去开店", "位置空着就是在等人"), persona("p2", "乙方", "没必要开店", "淡季四个月房租照付")],
+      owner: owner, hp: { c1: 100, c2: 100 }, hpMax: 100, roundTotal: 16,
+      stance: { ok: true, mode: "camps", axis: "支持辞职去开店 vs 没必要开店",
+        proposition: { object: "创业", topic: "辞职去开店", question: Q }, camps: [
+          { campId: "c1", label: "支持辞职去开店", headline: "位置空着就是在等人", size: 1, memberIds: ["p1"], members: [] },
+          { campId: "c2", label: "没必要开店", headline: "淡季四个月房租照付", size: 1, memberIds: ["p2"], members: [] }] } };
+    log("调用 window.renderDebatePersonas(debate)（这就是真实入口）");
+    window.renderDebatePersonas(debate);
+    await new Promise(function (r) { setTimeout(r, 3000); });
+    var slot = document.getElementById("author-slot");
+    log("帖主卡: " + (slot.querySelector(".owner-root") ? "✅" : "❌")
+      + " | 立场区: " + (Array.from(slot.querySelectorAll(".owner-block-title")).map(function (n) { return n.textContent; }).join(" / ") || "-"));
+    log("对话区: " + (slot.querySelector(".owner-chat") ? "✅" : "❌")
+      + " | 输入框: " + (slot.querySelector(".owner-chat-input") ? "✅" : "❌")
+      + " | 发送键: " + (slot.querySelector(".owner-chat-row button") ? "✅" : "❌"));
+    // 对话入口现在就在帖主卡里（输入框 + 发送），不再有单独的「和帖主聊聊」按钮；
+    // 这里检查的是真正能被点到的那几个元素，别再报一个不存在的类名。
+    log("对话入口: 输入框 " + (slot.querySelector(".owner-chat-input") ? "✅" : "❌")
+      + " | 发送键 " + (slot.querySelector(".owner-chat-row button") ? "✅" : "❌")
+      + " | 生成帖主总结 " + (document.querySelector(".owner-answer-btn") ? "✅" : "❌"));
+    var dm = document.getElementById("debate-modal");
+    log("舞台: " + (dm && dm.querySelector(".ds-stage") ? "✅" : "❌"));
+  }, 3000);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="arcade">
+<head>
+<meta charset="utf-8">
+<title>像素街机辩驳舞台 · 预览</title>
+<!-- 只是给截图/对照用的静态页：?n=2|3|4&theme=warm|dark|arcade -->
+<link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./debate-stage.css?v=21">
+<link rel="stylesheet" href="./debate-stage-themes.css?v=6">
+<style>
+  html, body { margin: 0; padding: 0; background: #0b0a0e; }
+  body { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  #host { width: 900px; height: 860px; }
+</style>
+</head>
+<body>
+<!-- 复刻真实容器：.dm.is-stage > .dm-panel > .ds-host（warm/dark 皮肤是按这个结构写的） -->
+<div id="debate-modal" class="dm is-stage">
+  <div class="dm-mask"></div>
+  <section class="dm-panel" role="dialog" aria-modal="true" aria-label="AI 辩驳">
+    <header class="dm-bar">
+      <span>DEBATE</span>
+      <span data-role="debate-clock">21:40 · CH-02</span>
+      <span class="dm-counter">CROSS 00/16</span>
+      <button class="dm-close" type="button" aria-label="关闭">×</button>
+    </header>
+    <div class="dm-cards"></div>
+    <div class="ds-host"></div>
+  </section>
+</div>
+<script>
+  // headless 截图环境可能报告 prefers-reduced-motion: reduce，那会把街机特效（CRT / 暴击飘字）整体关掉，
+  // 截图就永远拍不到动画帧。预览页里显式声明「没有减少动效」。
+  (function () {
+    var raw = window.matchMedia;
+    window.matchMedia = function (query) {
+      if (String(query).indexOf("reduced-motion") >= 0) {
+        return { matches: false, media: query, addEventListener: function () {}, removeEventListener: function () {}, addListener: function () {}, removeListener: function () {} };
+      }
+      return raw.apply(window, arguments);
+    };
+  })();
+</script>
+<script src="./pixel-hero.js?v=4"></script>
+<script src="./debate-stage.js?v=25"></script>
+<script>
+(function () {
+  var params = new URLSearchParams(location.search);
+  var n = Math.min(4, Math.max(2, Number(params.get("n")) || 4));
+  var mode = params.get("mode") || "debate";
+  var theme = params.get("theme") || "arcade";
+  if (["warm", "dark", "arcade"].indexOf(theme) < 0) theme = "arcade";
+  document.documentElement.setAttribute("data-theme", theme);
+
+  var QUESTION = "手里有 50 万，要不要辞职去开店？";
+  // 四个人两派（甲丙一派、乙丁一派）。
+  // 注意：这里的话术必须和政治立场一致——上一版我随手编了「支持开店的人劝人别开店」，
+  // 截图里就成了「支持派叛变」，纯属假数据穿帮，别再这么写。
+  var sheet = [
+    { name: "甲方", camp: "现在不占就晚了", attitude: "支持", headline: "位置空着就是在等你，明年租金还得涨",
+      text: "这条街两个铺面都空着，现在不签，明年房东直接涨两成，位置比什么都值钱。" },
+    { name: "乙方", camp: "先测客流再签", attitude: "反对", headline: "先摆摊测客流，别上来就签三年",
+      text: "铺面空着不一定是因为机会，先把摊位摆起来测一个月客流，再决定签不签。" },
+    { name: "丙方", camp: "现在不占就晚了", attitude: "支持", headline: "我表姐在巷口开店，旺季一天流水八千",
+      text: "我表姐就在这条巷口开店，旺季一天流水八千，位置对了根本不用花里胡哨的营销。" },
+    { name: "丁方", camp: "先测客流再签", attitude: "反对", headline: "旺季流水不等于能活，淡季房租照付",
+      text: "你说的是一天流水，我问的是淡季那四个月，房租人工照付的时候怎么撑。" }
+  ];
+
+  var camps = [];
+  var personas = [];
+  for (var i = 0; i < n; i += 1) {
+    var item = sheet[i];
+    var campId = item.attitude === "支持" ? "c1" : "c2";
+    if (!camps.some(function (c) { return c.campId === campId; })) {
+      camps.push({ campId: campId, label: item.camp, size: 0, memberIds: [], members: [] });
+    }
+    var camp = camps.filter(function (c) { return c.campId === campId; })[0];
+    camp.size += 1;
+    camp.memberIds.push("p" + (i + 1));
+    camp.members.push({ contentId: "c" + (i + 1), text: item.text, authorName: item.name, url: "https://www.zhihu.com/" });
+    personas.push({
+      personaId: "p" + (i + 1),
+      name: item.name,
+      campId: campId,
+      camp: item.camp,
+      attitude: item.attitude,
+      headline: item.headline,
+      stanceLabel: item.camp,
+      belief: item.headline,
+      neverYield: item.text,
+      quotes: [{ text: item.text, from: "summary" }],
+      source: { contentId: "c" + (i + 1), title: QUESTION, summary: item.text, url: "https://www.zhihu.com/" }
+    });
+  }
+
+  // 顶部轴条和阵营标签用**同一批字符串**（就是后端现在的规则：标签从主张压出来，轴条只拼标签）
+  var debate = {
+    topicQuery: QUESTION,
+    personas: personas,
+    rounds: [],
+    hp: { c1: 100, c2: 100 },
+    hpMax: 100,
+    stampDamage: 12,
+    stance: {
+      ok: true,
+      mode: "camps",
+      axis: "开店：" + (camps[0] ? camps[0].label : "") + " vs " + (camps[1] ? camps[1].label : ""),
+      proposition: { object: "创业", question: QUESTION },
+      camps: camps
+    }
+  };
+
+  var stage = window.DebateStage.create(document.querySelector(".ds-host"), debate);
+  if (mode === "fuse") {
+    // 散场卡：把数据换成「吵不起来」的样子，再看一次
+    debate.stance = {
+      ok: false,
+      mode: "legacy",
+      axis: "",
+      proposition: { object: "创业", question: QUESTION },
+      camps: [{ campId: "c1", label: "先小规模试试", headline: "把开店理解成一次小规模验证", size: 4, memberIds: ["a", "b", "c", "d"] }],
+      fuse: { codes: ["one_sided"], messages: ["这几篇基本是一个意思：把「开店」理解成一次小规模验证。找不出对立面，这场吵不起来。"] },
+      sidelines: [
+        { contentId: "x1", authorName: "匿名用户一", text: "真正决定能不能辞职的，是开业后 6 个月的现金流。", url: "https://www.zhihu.com/" },
+        { contentId: "x2", authorName: "匿名用户二", text: "我表姐在巷口开店，旺季一天流水八千，但她从没算过淡季。", url: "https://www.zhihu.com/" }
+      ]
+    };
+    window.DebateStage.create(document.querySelector(".ds-host"), debate);
+    return;
+  }
+  stage.enter();
+
+  // 四轮对话：每个人只说自己的立场，开场第一句不盖任何章（对方还没说话）
+  var rounds = [
+    { index: 1, attacker: "p1", target: "p2", received: { fragments: ["先摆摊测客流"] },
+      utterance: { text: "两个铺面都空着，这时候谈租金最能压价，越等房东越不松口。", tactic: "正面立论" }, stamps: [] },
+    { index: 2, attacker: "p2", target: "p1", received: { fragments: ["这时候谈租金最能压价"] },
+      utterance: { text: "空着说明这条街客流还没起来，你压下来的租金也撑不住三个月。", tactic: "举证" }, stamps: [] }
+  ];
+  if (n >= 3) {
+    rounds.push({ index: 3, attacker: "p3", target: "p2", received: { fragments: ["先摆摊测客流"] },
+      utterance: { text: "我表姐就在这条巷口开店，旺季一天流水八千，位置对了比什么都强。", tactic: "举证" },
+      stamps: [{ fallacy: "以偏概全", evidenceText: "我表姐就在这条巷口开店" }],
+      hp: { c1: 88, c2: 100 },
+      hpDelta: [{ campId: "c1", personaId: "p3", index: 3, delta: -12, fallacy: "以偏概全" }] });
+  }
+  if (n >= 4) {
+    rounds.push({ index: 4, attacker: "p4", target: "p3", received: { fragments: ["一天流水八千"] },
+      utterance: { text: "你说的是一天流水，我问的是淡季那四个月，房租照付怎么撑。", tactic: "反问" }, stamps: [] });
+  }
+  // 临时探针：?probe=1 时把关键状态打在角标上，用来确认动画/掉血在无头浏览器里到底有没有跑
+  if (params.get("probe") === "1") {
+    var dbg = document.createElement("pre");
+    dbg.style.cssText = "position:fixed;left:8px;top:8px;z-index:9999;margin:0;padding:6px 8px;background:#000;color:#0f0;font:11px/1.4 monospace;white-space:pre;opacity:.92";
+    document.body.appendChild(dbg);
+    var tick = function () {
+      var nums = document.querySelectorAll(".ds-num");
+      var opacity = nums.length ? getComputedStyle(nums[nums.length - 1]).opacity : "-";
+      dbg.textContent = "num=" + nums.length + " opacity=" + opacity + "\nhp=" + JSON.stringify(window.stage && window.stage.hp) + "\nchat=" + (window.stage && window.stage.chat) + "\nfx=" + JSON.stringify(window.DebateFx);
+    };
+    setInterval(tick, 60);
+    tick();
+  }
+  // 截图辅助：?freeze=1 时把 keyframe 动画钉在可见帧上。
+  // 无头截图不会推进 CSS 动画时钟（探针实测 .ds-num opacity 恒为 0），所以想看飘字必须冻结一帧。
+  if (params.get("freeze") === "1") {
+    var style = document.createElement("style");
+    style.textContent = ".ds-num{animation:none !important;opacity:1 !important;transform:translate(-50%,-120%) !important;}"
+      + ".ds-hp-pop{transition:none !important;opacity:1 !important;transform:translateY(-14px) !important;}"
+      + ".ds-stamp{animation:none !important;opacity:1 !important;}"
+      + ".ds-ko{opacity:1 !important;animation:none !important;}";
+    document.head.appendChild(style);
+  }
+  // ?ko=1：把最后一句改写成「某派被打空 + 另一派赢」，用来看终局动画
+  if (params.get("ko") === "1" && rounds.length > 0) {
+    var last = rounds[rounds.length - 1];
+    last.hp = { c1: 0, c2: 100 };
+    last.hpOut = ["c1"];
+    last.hpWinner = "c2";
+    last.hpDelta = [{ campId: "c1", personaId: last.attacker, index: last.index, delta: -12, fallacy: "滑坡" }];
+    last.stamps = [{ fallacy: "滑坡", evidenceText: last.utterance.text.slice(0, 6) }];
+  }
+  // 主持人抛新弹药（第 5 轮）：内容取观众席里没人接过的原话
+  if (n >= 4) {
+    rounds.push({ index: 5, attacker: "p2", target: "p1", received: { fragments: ["这时候谈租金最能压价"] },
+      utterance: { text: "压价压到最后签不到人，房东宁愿空着也不降。", tactic: "反问" }, stamps: [],
+      moderator: { text: "还有一条没人接：真正决定能不能辞职的，是开业后 6 个月的现金流。你们怎么看？", authorName: "匿名用户一", url: "https://www.zhihu.com/" } });
+  }
+  window.__rounds = rounds;
+  rounds.forEach(function (round) { stage.push(round); });
+  // ?drawer=1：自动展开第一派的成员抽屉（截图用，真实交互是点头像）
+  if (params.get("drawer") === "1" && stage.toggleCampDrawer) {
+    setTimeout(function () {
+      stage.toggleCampDrawer((camps[0] && camps[0].campId) || "c1", document.querySelector(".ds-chat-member"));
+    }, 1300);
+  }
+  // 用户自己插一句（群聊里做成居中的主持人卡片）
+  if (n >= 3) {
+    stage.pushUserTurn(
+      { index: 5, attacker: "user", target: "p2", utterance: { text: "我只有 50 万，最坏能亏多长时间？" } },
+      null
+    );
+  }
+  // ?loop=1：每 6 秒重放一遍（看动画用）。真实产品里是靠点"下一轮"驱动的，这里只为肉眼观察。
+  if (params.get("loop") === "1") {
+    setInterval(function () {
+      stage.reset();
+      rounds.forEach(function (round) { stage.push(round); });
+      stage.waiting(false);
+    }, 6000);
+  }
+  // 截图用：把渲染时间压到最短（真机上是动画，这里只要结果帧）
+  setTimeout(function () {
+    // enter() 会在四框上屏后亮「等待条」，真机上等第一句话到就会自动关；
+    // 预览里句子是同步塞进去的，所以这里手动关掉，免得截图停在 NOW LOADING
+    stage.waiting(false);
+    var wins = document.querySelectorAll(".ds-win");
+    for (var i = 0; i < wins.length; i += 1) wins[i].classList.add("is-in");
+  }, 1500);
+})();
+</script>
+</body>
+</html>

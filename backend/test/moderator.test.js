@@ -1,0 +1,153 @@
+// 主持人抛新弹药 / 阵营成员抽屉数据 / 收藏记录带比分 —— 三件事的契约测试
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createDebateEngine } from "../debate.js";
+import { buildDigest } from "../digest.js";
+
+const QUESTION = "手里有 50 万，要不要辞职去开店？";
+function post(contentId, summary, votes = 0) {
+  return {
+    contentId,
+    title: QUESTION,
+    summary,
+    url: `https://www.zhihu.com/question/1/answer/${contentId}`,
+    authorName: `${contentId}作者`,
+    tags: [],
+    voteUpCount: votes,
+  };
+}
+
+// 2 支持 + 2 反对 + 1 个和稀泥（进观众席，正好当主持人的新弹药）
+const POSTS = [
+  post("owner", "我辞了职才开的店，前四个月几乎没有周末。50 万花到还剩 11 万时才第一次月账打平。", 400),
+  post("s1", "我觉得应该开店，位置空着就是在等人，租金现在还能谈，越等越贵。", 320),
+  post("s2", "开小店是值得的，我表姐在巷口开店旺季一天流水八千，位置对了比什么都强。", 120),
+  post("o1", "别急着辞职，先把摊位摆起来测一个月客流，再决定签不签铺子。", 280),
+  post("o2", "没必要开店，淡季四个月房租照付，很多人撑不到第二年。", 80),
+  post("m1", "因人而异吧，每个人情况不一样，家里条件、现金流都能改变答案，没有标准答案。", 60),
+];
+
+const engine = createDebateEngine({ llm: null });
+
+async function playRounds(debate, total) {
+  let state = debate;
+  for (let i = 1; i <= total; i += 1) {
+    const round = await engine.runRound(state, i, { fastStamps: true });
+    state = { ...state, rounds: [...state.rounds, round] };
+  }
+  return state;
+}
+
+test("阵营成员卡：每派带完整名单（含没上场的人），供抽屉和主持人取料", () => {
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  const camps = debate.stance.camps;
+  assert.ok(camps.length >= 2);
+  for (const camp of camps) {
+    assert.ok(Array.isArray(camp.members), "每个阵营都要有 members");
+    assert.equal(camp.members.length, camp.memberIds.length, "members 与 memberIds 对齐");
+    for (const member of camp.members) {
+      assert.ok(member.contentId, "成员要能回到原帖");
+      assert.ok(member.text && member.text.length >= 4, "成员要有一句自己的原话");
+      assert.ok(member.url, "成员要带原帖链接");
+    }
+  }
+});
+
+test("主持人抛新弹药：只在第 5/9/13 轮出现，内容来自观众席且不重复", async () => {
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  assert.ok((debate.stance.sidelines || []).length > 0, "这份 fixture 里应该有人进观众席");
+  const state = await playRounds(debate, 13);
+  const withModerator = state.rounds.filter((round) => round.moderator);
+  assert.deepEqual(withModerator.map((round) => round.index), [5, 9, 13], "只在 5/9/13 抛");
+  for (const round of withModerator) {
+    assert.match(round.moderator.text, /还有一条没人接/u);
+    assert.ok(!/谁认|我认/u.test(round.moderator.text), "主持人措辞不许出现接话腔");
+    assert.ok(round.moderator.url, "要能点回去看那条原话");
+  }
+  // 同一句不重复抛（观众席有多少条就轮着用）
+  const used = withModerator.map((round) => round.moderator.contentId);
+  assert.equal(new Set(used).size, Math.min(used.length, (state.stance.sidelines || []).length));
+});
+
+test("主持人不会抢「回答用户」那一轮", async () => {
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  let state = await playRounds(debate, 4);
+  const turn = await engine.runUserTurn(state, {
+    text: "我只有 50 万，最坏能亏多长时间？", replyTo: state.personas[0].personaId, index: 5,
+  });
+  // 只把「用户那句」塞进历史（模拟 AI 没答上来的情况）：下一轮必须先回答用户
+  state = { ...state, rounds: [...state.rounds, turn.userRound] };
+  const round = await engine.runRound(state, 5, { fastStamps: true });
+  assert.equal(round.replyToUser, true, "这一轮的任务是回答用户");
+  assert.equal(round.moderator, undefined, "不许同时抛弹药抢戏");
+});
+
+test("收藏记录（digest）带上终局比分", () => {
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  const finished = {
+    ...debate,
+    hp: { c1: 0, c2: 100 },
+    hpMax: 100,
+    hpOut: ["c1"],
+    hpWinner: "c2",
+    rounds: [{
+      index: 1, attacker: "p1", target: "p2",
+      utterance: { text: "这条街两个铺面都空着，现在谈租金最划算。" },
+      stamps: [{ fallacy: "稻草人", evidenceText: "现在谈租金" }],
+      received: { fragments: ["先摆摊"] },
+    }],
+  };
+  const digest = buildDigest(finished);
+  assert.ok(digest.score, "digest 要有 score");
+  assert.equal(digest.score.winner, "c2");
+  assert.deepEqual(digest.score.out, ["c1"]);
+  assert.deepEqual(digest.score.hp, { c1: 0, c2: 100 });
+  assert.equal(digest.score.camps.length, debate.stance.camps.length);
+  assert.ok(digest.score.camps.every((camp) => camp.label && camp.size >= 1));
+});
+
+// ---------- 开局 1 次调用：让模型给每派起口号 ----------
+test("refineCamps：模型给的口号会替换规则标签（并同步到 persona）", async () => {
+  // 定稿契约：任务全在 user 里，system 只说「你是格式化工具」；模型只吐一行 JSON 数组。
+  const llm = async ({ system, user }) => {
+    if (String(system).includes("格式化工具") && String(user).includes("主问题")) {
+      return '["趁早辞职搏一把","保住工作别乱动"]';
+    }
+    return JSON.stringify({ say: "我觉得应该先考个证再说。" });
+  };
+  const engine = createDebateEngine({ llm });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  const before = debate.stance.camps[0].label;
+  await engine.refineCamps(debate);
+  assert.equal(debate.stance.refined, true);
+  assert.notEqual(debate.stance.camps[0].label, before, "口号应该被替换");
+  assert.equal(debate.stance.camps[0].label, "趁早辞职搏一把");
+  const persona = debate.personas.find((p) => p.campId === debate.stance.camps[0].campId);
+  assert.equal(persona.camp, "趁早辞职搏一把", "卡面标签要同步");
+  assert.equal(persona.headline, "趁早辞职搏一把", "只有名字时，主张就用这个名字本身");
+  // 轴条按新名字重拼，绝不出现「顶部旧词、卡面新词」
+  assert.equal(debate.stance.axis, "趁早辞职搏一把 vs 保住工作别乱动");
+  assert.ok(debate.stance.refineRaw.includes("趁早"), "模型原始回包要留在 stance 上便于排查");
+});
+
+test("refineCamps：模型乱答（口号带数字/是提问/太短）就保留规则标签", async () => {
+  const llm = async () => JSON.stringify({
+    camps: [
+      { i: 1, label: "50万够不够", claim: "看看" },
+      { i: 2, label: "算不算另一种", claim: "" },
+    ],
+  });
+  const engine = createDebateEngine({ llm });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  const labels = debate.stance.camps.map((c) => c.label).join("|");
+  const out = await engine.refineCamps(debate);
+  assert.equal(out.stance.refined, undefined, "不合格的回答不能生效");
+  assert.equal(out.stance.camps.map((c) => c.label).join("|"), labels);
+});
+
+test("refineCamps：没有模型时原样返回，不抛错", async () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  const out = await engine.refineCamps(debate);
+  assert.equal(out, debate);
+});

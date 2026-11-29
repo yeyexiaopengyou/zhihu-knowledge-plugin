@@ -11,6 +11,9 @@
 //   persona  = 人格卡（身份 / 知识边界 / 立场 / 原话 / 多篇对照 / 对话 prompt）
 //   chat()   = 一个只能引用这些原文的人，回答用户问题、和用户辩论；越界必须承认
 
+// 立场判定与「一句主张」的挑句逻辑和辩驳卡共用一套（stance-plan.js），避免两处判定漂移
+import { claimOf, attitudeOf, objectOf } from "./stance-plan.js";
+
 const MAX_FULLTEXT = 4000; // 单篇正文进 prompt 的上限（与 llm.js 的输入上限同一量级）
 const MAX_QUOTES = 8; // 帖主卡上展示的引用句上限（每句都带原文位置，可跳转）
 const MAX_SIBLINGS = 3; // 最多的其他回答篇数（避免 prompt 膨胀）
@@ -133,6 +136,9 @@ export function buildAuthorPersona({ post, siblings = [] } = {}) {
       stable,
       firstLine: sentences(fullText)[0] || "",
       scope: topics,
+      // 明确立场：帖主不是「摘要机」，得有一句能立住的主张（用户要求：有立场、可对话）
+      claim: claimOf(fullText, { object: objectOf(fullText), attitude: attitudeOf(fullText) }) || sentences(fullText)[0] || "",
+      attitude: attitudeOf(fullText),
     },
     limits: {
       answerCount: identity.answerCount,

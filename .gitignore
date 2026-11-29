@@ -7,3 +7,7 @@ node_modules/
 
 /backend/知乎_key*
 /backend/topic-context/.local/
+
+# 临时/缓存产物：不入库
+/backend/tmp-*/
+/backend/tools/.snapshots/

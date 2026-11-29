@@ -143,7 +143,7 @@ test("llm = null 时 createDebate + runRound 能跑出完整 Debate", async () =
     assert.equal(round.index, index);
     assert.ok(round.received.completeness > 0 && round.received.completeness <= 0.4);
     const target = state.personas.find((p) => p.personaId === round.target);
-    const previousText = lastAttack(state, round.target) || target.quotes[0]?.text || target.belief;
+    const previousText = lastRealAttack(state, round.target) || target.quotes[0]?.text || target.belief;
     for (const fragment of round.received.fragments) {
       assert.ok(isSubsequence(fragment, previousText), `碎片应是对方发言的子序列：${fragment}`);
     }
@@ -288,8 +288,10 @@ test("stampsMode fast：一轮只调 1 次模型，用规则盖章", async () =>
 
   calls = 0;
   const slow = await engine.runRound(debate, 2);
-  assert.equal(calls, 2, "默认模式每轮 2 次调用：生成 + 裁判");
-  assert.equal(slow.stampsBy, "model");
+  // 裁判改成每 4 轮打包审一次（省调用、避开限流），第 2 轮只发言，章要等第 4 轮那一批补回
+  assert.equal(calls, 1, "打包模式下非批次轮只调 1 次（只生成发言）");
+  assert.equal(slow.stampsBy, "queued");
+  assert.deepEqual(slow.stamps, []);
 });
 
 // ---------- 分身标签：真实数据上不能是半截话 ----------
@@ -575,6 +577,16 @@ function isSubsequence(a, b) {
 function lastAttack(debate, personaId) {
   for (let i = debate.rounds.length - 1; i >= 0; i -= 1) {
     if (debate.rounds[i].attacker === personaId) return debate.rounds[i].utterance.text;
+  }
+  return "";
+}
+
+// 引擎切碎片时只认「真实发言」（模板句不算，见 lastRealUtteranceText），取不到才退回第一个引用。
+// 测试必须跟这条规则对齐，否则「模板里有没有嵌对方原句」这种实现细节会假性影响契约断言。
+function lastRealAttack(debate, personaId) {
+  for (let i = debate.rounds.length - 1; i >= 0; i -= 1) {
+    const round = debate.rounds[i];
+    if (round.attacker === personaId && round.utterance && !round.utterance.synthetic) return round.utterance.text;
   }
   return "";
 }

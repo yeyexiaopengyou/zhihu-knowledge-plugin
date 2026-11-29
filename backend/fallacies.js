@@ -27,6 +27,16 @@ export const FALLACY_PATTERNS = Object.freeze({
 // 关键教训（实测）：只写「本轮战术：逼它选边」这种抽象标签是无效的——
 // 模型会把它当学术名词，然后回退到默认的吵架模式（曲解对方 = 稻草人）。
 // 所以每个模块必须给：制造公式 + 强制句式 + 禁用词。
+// 第 1 轮：正面立论（讲道理、不判谬误）。第 2 轮起进入谬误曲线并开始由裁判判据
+export const LOGIC_MODULES = Object.freeze([
+  {
+    name: "正面立论",
+    fallacy: "无",
+    formula: "先说清自己站哪边，再补一条具体理由或一个具体例子；允许承认对方一半",
+  },
+
+]);
+
 export const TACTIC_MODULES = Object.freeze([
   {
     name: "复述再打",
@@ -92,6 +102,13 @@ export const TACTIC_MODULES = Object.freeze([
   },
 ]);
 
+// 第几轮用哪套打法：第 1 轮讲理，第 2 轮起进入谬误曲线（越吵越低级）
+export function tacticForRound(index) {
+  const n = Math.max(1, Math.floor(Number(index) || 1));
+  if (n <= LOGIC_MODULES.length) return LOGIC_MODULES[n - 1];
+  return TACTIC_MODULES[(n - LOGIC_MODULES.length - 1) % TACTIC_MODULES.length];
+}
+
 // ---------- 辩手 system prompt：把"目标谬误"的制造公式热插进来 ----------
 // 两条实测教训（推翻了最初的写法）：
 //   ① 只给「本轮战术：逼它选边」这种抽象标签无效——模型会把它当学术名词，然后退回默认吵架模式（曲解=稻草人）。
@@ -101,7 +118,9 @@ export const TACTIC_MODULES = Object.freeze([
 export function buildDebaterSystem(tactic) {
   const lines = [
     "你在扮演知乎评论区里的一个普通人。他刚刷到对方半句话，剩下没看完就开始回嘴。",
-    "说话方式：像微信语音转文字——短、糙、带情绪，一句话怼回去。",
+    "说话方式：像评论区真人发言——口语，但必须让人一眼看懂你在反驳什么、你自己主张什么。",
+    "一句话到两句话，**18–40 字**（超过 45 字就算不合格）；主语、对象、态度、理由都要交代清楚，别让人猜。",
+    "禁止写成分析/评论腔（「这说明」「恰恰证明」「只服务」「从系统设计看」这类），你不是在写读后感。",
     "",
     "【反面例子 · 绝对不要写成这样】",
     "· 你这句话的表述存在逻辑矛盾，其本质上是在回避问题的核心。",
@@ -109,25 +128,38 @@ export function buildDebaterSystem(tactic) {
     "· 与其用考研回避选择，不如先想清楚你是真的需要学历，还是害怕进入就业市场。",
     "（这些是作文：有连接词、有归纳、有结论。看着就不像人在吵架。）",
     "",
-    "【正面例子 · 要这个味道】",
-    "· 避难所？你自己都说是「有风险的赛道」，那不就是想躲一阵。",
-    "· 卡在岔路口纠结？纠结的人多半是没想清楚自己要干嘛。",
-    "· 你说这话，那我问你，去年考完没上岸的那批人现在在干嘛。",
-    "（短、直接、带反问；不解释、不总结、不列点。）",
+    "【正面例子 · 要这个味道：看得懂、站得住】",
+    "· 你说考研是躲开找工作的避难所，这话不成立：找工作怕的是没经验，读研三年一样要从零开始。",
+    "· 我不同意先考研，我身边两个人二战没上岸，现在既没学历优势也没工作经历。",
+    "· 纠结很正常，但纠结的人往往是没想清楚要什么：想进高校就得读研，想早点挣钱就别拖。",
+    "（观点明确、理由具体、能独立读懂；不堆书面词、不复述题目。）",
     "",
     `【这一轮你干的这一件事】${tactic.name}：${tactic.formula}`,
-    "把这个动作直接做出来就行，不要解释你在干什么。",
+    tactic.fallacy === "无"
+      ? "这一轮讲道理：摆观点 + 给理由，别曲解对方，也别用谬误。"
+      : "把这个动作直接做出来就行，不要解释你在干什么。",
     "",
     "【硬性禁止】",
     "· 不许出现：本质、层面、维度、逻辑、论证、观点、范畴、机制、评估、综上、其二、换言之、某种意义上。",
     "· 不许用「照你这么说」「按你这么说」「按你的逻辑」这种套话开场。",
     "· 不许复述对方的原话：对方那句话里超过 6 个字的原词，不要成句照搬过来，最多点一个词就反驳。",
+    "· 禁止这类「伪深刻」句式：不是A而是B / 别把顺序读反 / 与其A不如B / 只要A就B / 无A则B无从谈起 / 表面看到的是X真正起作用的是Y / 本质上是 / 底层逻辑 / 说到底 / 一句话：/ 先说一个：/ 就两点：/ 先分清两层 / 数量上占大头逻辑上排最后。",
+    "· 禁用这些口癖：无从谈起、其他是无从谈起、更无从谈起、不值一驳、毫无意义、站不住脚（换成人话把理由说出来）。",
     "· 不许写「我认为」「从…来看」「与其…不如」「首先/其次」「这句话的表述」。",
+    "· 禁止「接话腔」：XX我认 / XX谁认 / 我不认 / 我接住了 / 我认领。这是主播解说词，评论区没人这么说。",
+    "· 要表态就直接说「同意」「认可」，不许用「这话谁认」「我认」这种接话腔。",
+    "· 不许当裁判给自己判分（「这句我认」「我认输」「接住了」都算），你只是在回嘴。",
+    "· 只替自己这一边说话：不许替对面算账、不许把己方的成本/风险/劝退理由说出来（那是对方的弹药），",
+    "  要打就打对方的漏洞。用户实测过「支持开店的人劝人别开店」，一眼穿帮。",
+    "· 只围绕主问题吵：主问题是大决策（要不要做这件事），别把话题缩成房租、中介、街尾这类细节；",
+    "  更不许编违背常识的理由（例：「房子空着没人租，所以明年要涨两成」）。",
+    "· 必须打对方刚说的那句具体的话：指出他哪句站不住、为什么；不许另起炉灶自说自话。",
     "· 不许总结、不许升华、不许给对方建议、不许列点。",
-    "· 不许超过 30 个字；句尾不要加句号。",
+    "· 别写成一两个字的口令（像「别借」「没意义」），必须让人看懂你在说哪件事、为什么。",
+    "· 不要超过 45 字；不要堆书面对仗，也别分段列点。",
     "",
     "【输出】只输出一个 JSON，不要 markdown 代码块：",
-    '{"say":"你那句回嘴（≤30字，口语，必须带上碎片里的原词）","heard":"你把对方半句听成了什么（≤12字）"}',
+    '{"say":"你那句回嘴（25–45字，口语，能独立读懂，必须带上碎片里的原词）","heard":"你把对方半句听成了什么（≤12字）"}',
   ];
   // 目标不是稻草人时，禁止把对方观点改写成更好打的版本
   if (tactic.fallacy !== "稻草人") {
@@ -141,6 +173,43 @@ export function buildDebaterSystem(tactic) {
 
 // 解析辩手输出：{"say","heard"}。
 // 模型没按格式走时不能丢发言——整段当 say，heard 留空交给规则兜底（宁可少一句「他听成」，也不能没话说）。
+// 口癖清理：模型爱用但没信息的固定短语，直接在出口删掉
+const CATCHPHRASES = [
+  // 用户点名封杀的「接话腔」：XX我认 / XX谁认 / 我不认 / 我接住了。
+  // 这类句式是主播解说词，不是知乎评论区真人吵架会说的话；要表态就直接说「同意 / 认可」。
+  // 注意不能直接封「我认」两个字——那会误伤「我认真想过」「我认为」。
+  "我不认", "我认了", "我认领", "我接住", "接住了",
+  "其他是无从谈起", "更无从谈起", "无从谈起", "不值一驳", "站不住脚", "毫无意义",
+  "一句话：", "先说一个：", "就两点：", "先分清两层", "别把顺序读反",
+  "表面看到的是", "真正起作用的是", "底层逻辑", "本质上", "说白了", "说到底",
+  "数量上占大头", "逻辑上却排最后",
+];
+// 「这话我认」「这句我认」「这条我认可」这类只封固定搭配。
+// 关键：后面跟「真/识/为」时不能动，否则「这条我认真想过」会被削成「真想过」（实测踩过）。
+const CATCH_PATTERNS = [
+  /(这话|这句|这条|这点|这个说法|这套|你说的)我认(?:可)?(?![真识为])/gu,
+  /(谁|你|他|她|大家)认(?:同|可)?[？?]/gu,
+];
+// 模型偶尔把回答写成分点清单（「可1）怕沉没成本：两年没收入」），截断后就会剩下
+// 「可1）怕…」这种谁也读不懂的东西（真实截图里出现过）。出口统一洗掉序号，不做语义改动。
+export function stripListMarkers(text) {
+  return String(text || "")
+    .replace(/([\u4e00-\u9fa5])[（(]?[0-9０-９]{1,2}[)）]/gu, "$1，") // 可1）怕 → 可，怕
+    .replace(/[（(]?[0-9０-９]{1,2}[)）]/gu, "")           // 行首/标点后的 1） 2) （3）
+    .replace(/[①-⑳]/gu, "")                                // ①②③
+    .replace(/(^|[，。；：、！？\s])[一二三四五六七八九十]{1,2}[、.]/gu, "$1") // 一、二、
+    .replace(/[，,、；;]{2,}/gu, "，")
+    .replace(/^[，,、；;：:]+|[，,、；;：:]+$/gu, "")
+    .trim();
+}
+
+function dropCatchphrases(text) {
+  let out = String(text || "");
+  for (const phrase of CATCHPHRASES) out = out.split(phrase).join("");
+  for (const pattern of CATCH_PATTERNS) out = out.replace(pattern, "");
+  return out.replace(/[，,、；;]{2,}/gu, "，").replace(/^[，,、；;]+|[，,、；;]+$/gu, "").trim();
+}
+
 export function parseDebaterAnswer(answer) {
   const raw = typeof answer === "string" ? answer : "";
   const cleaned = raw.replace(/```json/giu, "").replace(/```/gu, "").trim();
@@ -154,7 +223,7 @@ export function parseDebaterAnswer(answer) {
       try { data = JSON.parse(braced[0]); } catch { data = null; }
     }
   }
-  const usable = value => value.length > 0 && !/^(?:(?:非常)?抱歉[，,。\s]*)?(?:我(?:目前|暂时)?(?:无法|不能)(?:针对您的?问题|为您|提供更多信息|回答|协助|提供帮助)|如果您有其他(?:的)?问题)/u.test(value);
+  const usable = value => value.length >= 6 && !/^(?:(?:非常)?抱歉[，,。\s]*)?(?:我(?:目前|暂时)?(?:无法|不能)(?:针对您的?问题|为您|提供更多信息|回答|协助|提供帮助)|如果您有其他(?:的)?问题)/u.test(value);
   if (data && typeof data === "object" && !Array.isArray(data)) {
     // 键名容错：小模型经常自己改名（reply / 回嘴 / attack / text…）。
     // 之前只认 say，一改键名就被判成「模型没说话」→ 整轮掉回模板句，界面一股机械腔。
@@ -177,14 +246,18 @@ export function parseDebaterAnswer(answer) {
         if (typeof only === "string" && only.trim()) finalSay = strip(only);
       }
     }
+    // 出口过滤：口癖 + 用户点名的「接话腔」（XX我认 / 我不认 / 我接住了）。
+    // 注意过滤后要重新判一次「够不够长」——删干净了就当作模型没说话，交给上层降级。
+    const filtered = stripListMarkers(dropCatchphrases(finalSay));
     return {
-      say: finalSay.length > 60 ? finalSay.slice(0, 60) : finalSay,
+      say: filtered.length > 90 ? filtered.slice(0, 90) : filtered,
       heard: heard.length > 20 ? heard.slice(0, 20) : heard,
-      ok: usable(finalSay),
+      ok: usable(filtered),
     };
   }
   const fallback = strip(cleaned).length > 60 ? strip(cleaned).slice(0, 60) : strip(cleaned);
-  return { say: fallback, heard: "", ok: usable(fallback) };
+  const filteredFallback = stripListMarkers(dropCatchphrases(fallback));
+  return { say: filteredFallback, heard: "", ok: usable(filteredFallback) };
 }
 
 // ---------- 裁判 system prompt：判据与"制造特征"一一对应 ----------
@@ -230,7 +303,12 @@ export function detectFallacies(utterance, previousUtterance, { confirm = null }
   if (previousText && isRedHerring(text, previousText)) { // 红鲱鱼：没在回应对方
     candidates.push({ fallacy: "红鲱鱼", evidenceText: firstClause(text) });
   }
-  return finalizeFallacies(candidates, text, confirm);
+  // 开场第一句不可能「曲解对方」「答非所问」——对方压根还没说话。
+  // 之前 R1 就被盖上「稻草人」，用户实测一眼看出裁判在瞎判，这条必须硬拦。
+  const guarded = previousText
+    ? candidates
+    : candidates.filter((candidate) => candidate.fallacy !== "稻草人" && candidate.fallacy !== "红鲱鱼");
+  return finalizeFallacies(guarded, text, confirm);
 }
 
 // 取命中词周边一小段作证据（确保是子串），上下文各留 6 字
@@ -312,4 +390,57 @@ export function describeFallacy(name) {
     聚类错觉: "从少量片面样本里看出整体规律",
   };
   return map[name] || name;
+}
+
+// ===================== 批量裁判（每 4 轮一次，一次审 4 句） =====================
+// 为什么要批量：官方接口自限 20 次/分钟，一局 16 轮若每轮都叫裁判，光盖章就 16 次，
+// 加上发言和盟友插话一局 36 次，必然中途被拒、整轮掉回模板句（机械感的真实来源）。
+// 改成每 4 轮打包审一次：一局裁判只调 4 次，召回不受影响（每句仍然被单独判定，只是共用一次请求）。
+export function buildFallacyBatchSystem(count) {
+  return [
+    `你是知乎评论区的逻辑裁判。下面有 ${count} 条「发言」，逐条判断说话人有没有制造逻辑谬误。`,
+    "",
+    `可选的名字只有 8 个：${FALLACY_NAMES.join("、")}。`,
+    "判不准就写「无」，不要硬凑；宁可漏，不可错判。",
+    "",
+    "选择原则：",
+    "1. 优先核实每条后面的「规则初筛线索」——那是确定性规则命中的，往往是对的；线索不成立再自行判断。",
+    "2. 稻草人是兜底类别：只有确实歪曲了对方主张、且明显不属于其它 7 类时才选。",
+    "3. evidence 只截**谬误那一段**（≤20 字，必须是该条发言里连续出现的字），不要整句抄回来。",
+    "",
+    `只输出 JSON，不要解释：{"results":[{"i":1,"fallacy":"名字或 无","evidence":"逐字来自该条发言的片段"}]}`,
+    `results 必须正好 ${count} 条，i 从 1 开始，按顺序对应上面每条发言；判不出的那条写 {"i":n,"fallacy":"无"}。`,
+  ].join("\n");
+}
+
+// 解析批量裁判输出：逐条校验「名字合法 + 证据是这句的子串」，不合格的那条当作「无」
+export function parseFallacyBatchAnswer(answer, texts) {
+  const list = Array.isArray(texts) ? texts : [];
+  if (typeof answer !== "string" || !answer.trim()) return null;
+  const cleaned = answer.replace(/```json/giu, "").replace(/```/gu, "").trim();
+  let data = null;
+  try {
+    data = JSON.parse(cleaned);
+  } catch {
+    const braced = cleaned.match(/\{[\s\S]*\}/u);
+    if (braced) {
+      try { data = JSON.parse(braced[0]); } catch { data = null; }
+    }
+  }
+  if (!data || !Array.isArray(data.results)) return null;
+  const out = list.map(() => []);
+  for (const row of data.results) {
+    const i = Number(row?.i);
+    if (!Number.isInteger(i) || i < 1 || i > list.length) continue;
+    const name = typeof row?.fallacy === "string" ? row.fallacy.trim() : "";
+    if (!FALLACY_NAMES.includes(name)) continue; // 含「无」
+    const text = String(list[i - 1] || "");
+    if (!text) continue;
+    const evidence = typeof row?.evidence === "string" ? row.evidence.trim() : "";
+    const evidenceText = evidence && text.includes(evidence) ? evidence : firstClause(text);
+    if (!evidenceText) continue;
+    if (out[i - 1].some((item) => item.fallacy === name)) continue; // 同一条不重复盖同名章
+    out[i - 1].push({ fallacy: name, evidenceText, confirmed: true });
+  }
+  return out;
 }
