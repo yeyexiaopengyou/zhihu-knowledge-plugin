@@ -1,0 +1,323 @@
+{
+  "generatedAt": "2026-11-29T12:21:54.162Z",
+  "query": "30岁有50万存款，该辞职创业还是继续打工？",
+  "search": {
+    "returned": 10,
+    "fallbackReason": null
+  },
+  "start": {
+    "ms": 9,
+    "roundTotal": 16,
+    "roundPlanLen": 16
+  },
+  "refine": {
+    "ms": 1741,
+    "refined": true,
+    "raw": "[\"先小规模试水再定\",\"先上班攒够底再创业\",\"有条件就大胆去创业\",\"别创业踏实上班更稳\"]"
+  },
+  "stance": {
+    "ok": true,
+    "mode": "camps",
+    "object": "创业",
+    "axis": "先小规模试水再定 vs 先上班攒够底再创业 vs 有条件就大胆去创业 vs 别创业踏实上班更稳",
+    "proposition": {
+      "object": "创业",
+      "question": "如果有充足的资金是选择去创业还是选择去公司上班",
+      "ownerStance": {
+        "attitude": "折中",
+        "claim": "把创业当副业去试水"
+      },
+      "topic": "创业"
+    },
+    "camps": [
+      {
+        "campId": "c1",
+        "label": "先小规模试水再定",
+        "headline": "先小规模试水再定",
+        "quote": "下面拿我了解的建筑及相关行业来举例，说说暖通专业具体如何选择",
+        "attitude": "折中",
+        "kind": "plan",
+        "object": "创业",
+        "size": 3,
+        "solo": false,
+        "weight": 0.33,
+        "speakerId": "7767101524345458618",
+        "memberIds": [
+          "7767101524345458618",
+          "7463023482263108081",
+          "7852484499735313215"
+        ],
+        "members": [
+          {
+            "contentId": "7767101524345458618",
+            "text": "下面拿我了解的建筑及相关行业来举例，说说暖通专业具体如何选择。",
+            "authorName": "红梅姐",
+            "title": "30岁硕士辞职后找不到合适工作,职业方向该怎么规划? - 知乎",
+            "url": "https://www.zhihu.com/question/2094505746197123424/answer/2106690350026958230",
+            "votes": 55
+          },
+          {
+            "contentId": "7463023482263108081",
+            "text": "\"打工还是创业\"，这个问题几乎困扰过每一个有点想法的年轻人。",
+            "authorName": "VV Alden",
+            "title": "年轻人是该打工还是创业? - 知乎",
+            "url": "https://www.zhihu.com/question/454234552/answer/2108513784239240150",
+            "votes": 0
+          },
+          {
+            "contentId": "7852484499735313215",
+            "text": "在经济学上，它还有个名字，叫隐性成本。",
+            "authorName": "废卡",
+            "title": "该不该辞职创业,你得能算过这笔账 - 知乎",
+            "url": "https://zhuanlan.zhihu.com/p/2107063379122729326",
+            "votes": 0
+          }
+        ]
+      },
+      {
+        "campId": "c2",
+        "label": "先上班攒够底再创业",
+        "headline": "先上班攒够底再创业",
+        "quote": "创业最致命的不是不会干，是干完了没人付钱",
+        "attitude": "折中",
+        "kind": "plan",
+        "object": "创业",
+        "size": 2,
+        "solo": false,
+        "weight": 0.22,
+        "speakerId": "779937127607356333",
+        "memberIds": [
+          "779937127607356333",
+          "1052022158171283972"
+        ],
+        "members": [
+          {
+            "contentId": "779937127607356333",
+            "text": "创业最致命的不是不会干，是干完了没人付钱。",
+            "authorName": "第二工位",
+            "title": "如何判断自己适合上班还是创业? - 知乎",
+            "url": "https://www.zhihu.com/question/2012283687773946077/answer/2102856965173031023",
+            "votes": 58
+          },
+          {
+            "contentId": "1052022158171283972",
+            "text": "其次，要看自己有没有独立解决问题的能力。",
+            "authorName": "YLong",
+            "title": "如何判断自己适合上班还是创业? - 知乎",
+            "url": "https://www.zhihu.com/question/2012283687773946077/answer/2103123043694466203",
+            "votes": 0
+          }
+        ]
+      },
+      {
+        "campId": "c3",
+        "label": "有条件就大胆去创业",
+        "headline": "有条件就大胆去创业",
+        "quote": "有明确机会、行业资源、能承受两年不盈利、且创业失败不影响家庭基本盘 → 可以创业，但先小规模验证",
+        "attitude": "支持",
+        "kind": "support",
+        "object": "创业",
+        "size": 1,
+        "solo": true,
+        "weight": 0.11,
+        "speakerId": "836449731131582902",
+        "memberIds": [
+          "836449731131582902"
+        ],
+        "members": [
+          {
+            "contentId": "836449731131582902",
+            "text": "有明确机会、行业资源、能承受两年不盈利、且创业失败不影响家庭基本盘 → 可以创业，但先小规模验证。",
+            "authorName": "星之君",
+            "title": "如果有充足的资金是选择去创业还是选择去公司上班? - 知乎",
+            "url": "https://www.zhihu.com/question/10252280293/answer/2106850459147318527",
+            "votes": 1
+          }
+        ]
+      },
+      {
+        "campId": "c4",
+        "label": "别创业踏实上班更稳",
+        "headline": "别创业踏实上班更稳",
+        "quote": "赔钱之后别急着再创业，优先踏实打工稳住局面更稳妥",
+        "attitude": "反对",
+        "kind": "oppose",
+        "object": "创业",
+        "size": 1,
+        "solo": true,
+        "weight": 0.11,
+        "speakerId": "2360723275069546777",
+        "memberIds": [
+          "2360723275069546777"
+        ],
+        "members": [
+          {
+            "contentId": "2360723275069546777",
+            "text": "赔钱之后别急着再创业，优先踏实打工稳住局面更稳妥。",
+            "authorName": "知乎用户IP7gS",
+            "title": "赔了一百多个,是打工还是继续创业? - 知乎",
+            "url": "https://www.zhihu.com/question/10648611540/answer/2110437710540427564",
+            "votes": 0
+          }
+        ]
+      }
+    ],
+    "sidelines": [
+      {
+        "contentId": "2108961674532909924",
+        "attitude": "折中",
+        "plan": "",
+        "reason": "和稀泥",
+        "text": "我是33岁从央企离职出来创业的，一开始对经营一窍不通，踩坑、赔钱的经历太多了。",
+        "title": "30岁左右,该放弃稳定工作去创业吗?纠结打工与做生意的选择,求过来人指点? - 知乎",
+        "url": "https://www.zhihu.com/question/1945987885481304519/answer/2107081493814235524",
+        "authorName": "张昊",
+        "votes": 1
+      },
+      {
+        "contentId": "-7128345642047583134",
+        "attitude": "折中",
+        "plan": "",
+        "reason": "和稀泥",
+        "text": "具体看你做的啥呗，知道了才能给建议。",
+        "title": "继续创业还是打工? - 知乎",
+        "url": "https://www.zhihu.com/question/2104207819490727821/answer/2104623252115084368",
+        "authorName": "三四",
+        "votes": 0
+      }
+    ],
+    "fuse": null,
+    "note": "这几篇来自 8 个相近的提问，都落在「创业」这件事上，按同一场辩。",
+    "stats": {
+      "total": 10,
+      "others": 9,
+      "usable": 9,
+      "decisive": 9,
+      "topObject": "创业",
+      "topCount": 8,
+      "topShare": 0.8888888888888888,
+      "directionShare": 0.1111111111111111,
+      "topics": [
+        {
+          "object": "创业",
+          "count": 8
+        },
+        {
+          "object": "考研",
+          "count": 1
+        }
+      ],
+      "topTitle": "如何判断自己适合上班还是创业-知乎",
+      "titleShare": 0.2222222222222222,
+      "titleCount": 8,
+      "sameQuestion": false
+    },
+    "refineRaw": "[\"先小规模试水再定\",\"先上班攒够底再创业\",\"有条件就大胆去创业\",\"别创业踏实上班更稳\"]",
+    "refined": true
+  },
+  "hp": {
+    "c1": 100,
+    "c2": 100,
+    "c3": 100,
+    "c4": 100
+  },
+  "hpMax": 100,
+  "stampDamage": 12,
+  "roundTotal": 16,
+  "roundPlan": [
+    {
+      "attacker": "p1",
+      "target": "p2",
+      "pair": "p1-p2",
+      "pass": 1
+    },
+    {
+      "attacker": "p2",
+      "target": "p1",
+      "pair": "p2-p1",
+      "pass": 1
+    },
+    {
+      "attacker": "p1",
+      "target": "p3",
+      "pair": "p1-p3",
+      "pass": 1
+    },
+    {
+      "attacker": "p3",
+      "target": "p1",
+      "pair": "p3-p1",
+      "pass": 1
+    }
+  ],
+  "personas": [
+    {
+      "personaId": "p1",
+      "name": "甲方",
+      "campId": "c1",
+      "camp": "先小规模试水再定",
+      "headline": "先小规模试水再定"
+    },
+    {
+      "personaId": "p2",
+      "name": "乙方",
+      "campId": "c2",
+      "camp": "先上班攒够底再创业",
+      "headline": "先上班攒够底再创业"
+    },
+    {
+      "personaId": "p3",
+      "name": "丙方",
+      "campId": "c3",
+      "camp": "有条件就大胆去创业",
+      "headline": "有条件就大胆去创业"
+    },
+    {
+      "personaId": "p4",
+      "name": "丁方",
+      "campId": "c4",
+      "camp": "别创业踏实上班更稳",
+      "headline": "别创业踏实上班更稳"
+    }
+  ],
+  "rounds": [
+    {
+      "index": 1,
+      "attacker": "p1",
+      "target": "p2",
+      "fragments": [
+        "是干完了没人付钱"
+      ],
+      "text": "资金充足不等于该一把梭哈，对方拿资金卡壳当挡箭牌，恰恰说明没试水就不知道哪会卡",
+      "tactic": "正面立论",
+      "stampsBy": "queued",
+      "stamps": [],
+      "retroStamps": null,
+      "hp": {
+        "c1": 100,
+        "c2": 100,
+        "c3": 100,
+        "c4": 100
+      }
+    },
+    {
+      "index": 2,
+      "attacker": "p2",
+      "target": "p1",
+      "fragments": [
+        "对方拿资金卡壳当挡箭牌"
+      ],
+      "text": "拿资金卡壳当挡箭牌？连底都没有，创业先上班攒够底再说",
+      "tactic": "复述再打",
+      "stampsBy": "queued",
+      "stamps": [],
+      "retroStamps": null,
+      "hp": {
+        "c1": 100,
+        "c2": 100,
+        "c3": 100,
+        "c4": 100
+      }
+    }
+  ]
+}

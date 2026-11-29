@@ -8977,13 +8977,18 @@ function fillWorkbench(post) {
   if (typeof titleText !== "undefined") scheduleArcadeTitleType(titleText);
 }
 
-const DEBATE_ROUND_TOTAL = 8; // 兜底值：正常一局由后端 debate.roundTotal 决定（现在固定 16）
+// 兜底轮次：后端固定 16 轮（ROUND_TOTAL）。以前这里写 8，
+// 于是任何一次「后端没带 roundTotal」都会在界面上显示 CROSS 08/08 —— 用户反复看到的旧版界面。
+const DEBATE_ROUND_TOTAL = 16;
 const DEBATE_MAX_GROUPS = 4;
 
 // 一局多少轮由后端排期决定（混战按跨派对 + 加时算），别再写死 8
 function debateRoundTotal(debate) {
-  const n = Number(debate && debate.roundTotal);
-  return Number.isFinite(n) && n > 0 ? n : DEBATE_ROUND_TOTAL;
+  // 优先后端 roundTotal；没有就用排期长度；再没有才用兜底 16（绝不再退回 8）
+  const total = Number(debate && debate.roundTotal);
+  if (Number.isFinite(total) && total > 0) return total;
+  const plan = Array.isArray(debate && debate.roundPlan) ? debate.roundPlan.length : 0;
+  return plan > 0 ? plan : DEBATE_ROUND_TOTAL;
 }
 const DEBATE_AUTOPLAY_GAP = 900;
 const DEBATE_PERSONA_COLORS = {
@@ -9450,6 +9455,21 @@ function updateDebateChrome() {
     const counter = modal.querySelector(".dm-counter");
     const clockEl = modal.querySelector("[data-role='debate-clock']");
     if (clockEl) setText(clockEl, clock);
+    // 共识局（数据不支持开打）：没有回合可数，顶部不该再挂「CROSS 16/16」。
+    // 两边都看：万一 debateCtl 与舞台挂载的那份不同步，也不会显示成正常对局。
+    const ctlStance = debateCtl.debate && debateCtl.debate.stance;
+    const stageStance = window.stage && window.stage.debate && window.stage.debate.stance;
+    const fusedNow = Boolean((ctlStance && ctlStance.ok === false) || (stageStance && stageStance.ok === false));
+    if (counter) {
+      if (fusedNow) {
+        counter.classList.add("is-consensus");
+        if (counter.textContent !== "共识局") setText(counter, "共识局");
+      } else if (counter.classList.contains("is-consensus")) {
+        counter.classList.remove("is-consensus");
+      }
+    }
+    if (fusedNow) return syncDebateControls();
+
     if (counter && counter.textContent !== cross) {
       setText(counter, cross);
       if (!debatePrefersReducedMotion()) {
@@ -9468,6 +9488,15 @@ function updateDebateChrome() {
 function scrollDebateLatest(el) {
   const stage = debateStageEl();
   if (!stage) return;
+  // 舞台挂载后：滚动完全交给舞台自己管（贴底才跟随；用户往上翻历史时绝不抢视角）。
+  // 这里以前还会 stage.scrollTop = scrollHeight + el.scrollIntoView()，
+  // 那两句会把整个弹窗往上顶，标题/轴条/血条就被滚出屏幕了（用户实测过）。
+  const dstage = stage.querySelector(".ds-stage");
+  const api = window.stage;
+  if (dstage && api && api.root === dstage && typeof api.updateJumpLatest === "function") {
+    api.updateJumpLatest();
+    return;
+  }
   stage.scrollTop = stage.scrollHeight;
   if (el && typeof el.scrollIntoView === "function") {
     el.scrollIntoView({ block: "end", inline: "nearest" });
@@ -9856,11 +9885,14 @@ function syncDebateControls() {
   const next = modal.querySelector(".dm-next");
   const auto = modal.querySelector(".dm-auto");
   const digest = modal.querySelector(".dm-digest");
+  // 共识局没有回合可推进：两个按钮直接收起来，而不是留个灰的点不动
   if (next) {
+    next.hidden = fused;
     next.disabled = busy || finished || !ready || fused;
-    setText(next, fused ? "这场吵不起来" : (busy ? "推理中" : "下一轮"));
+    setText(next, busy ? "推理中" : "下一轮");
   }
   if (auto) {
+    auto.hidden = fused;
     auto.disabled = ((!ready || finished) && !debateCtl.autoplay) || fused;
     setText(auto, debateCtl.autoplay ? "暂停" : "自动播放");
   }
@@ -9952,13 +9984,17 @@ function resetDebateSlot() {
   setText(slot, "AI 辩驳");
 }
 
-function fillDebateSlot(posts, sourcePost, seq) {
+function fillDebateSlot(posts, sourcePost, seq, options) {
   const slot = $("debate-slot");
   if (!slot) return;
   const currentSeq = seq == null ? workbenchSeq : seq;
   debateCtl.seq = currentSeq;
   const source = sourcePost || (state.posts || []).find((item) => String(item.contentId) === String(state.activePostId || "")) || null;
-  const pool = collectDebatePosts(source, posts);
+  // exclusive：只用这一批（「换个话题」就是这样），否则会把工作台上一盘的帖子也拼进来，
+  // 混着两个话题的回答又会被判「跨题」，换个话题等于白换。
+  const pool = options && options.exclusive
+    ? (posts || []).map(packDebatePost).filter(Boolean)
+    : collectDebatePosts(source, posts);
   debateCtl.posts = pool;
   debateCtl.sourceContentId = String((source && source.contentId) || (pool[0] && pool[0].contentId) || "");
   debateCtl.debate = null;
@@ -12765,6 +12801,68 @@ init();
     modal.querySelector(".ds-host")?.remove();
   }
 
+  // ===== 共识局的两个出口（按钮在舞台的共识页上） =====
+  // 出口 1：用户自己当孤胆反方，强行开战 → 后端把用户那句变成场上一席（1 挑 N）
+  async function challengeConsensusDebate(claim) {
+    const debate = debateCtl.debate;
+    if (!debate) return { ok: false, message: "这场还没准备好。" };
+    const body = String(claim || "").trim();
+    if (body.length < 4) return { ok: false, message: "再写长一点，至少 4 个字。" };
+    const res = await gatewayPost("/api/debate/challenge", { debate, claim: body });
+    if (!res.ok) {
+      const message = res.code === "invalid_claim"
+        ? (res.message || "这句接不上，换个说法再试。")
+        : (res.code === "client_timeout" ? "模型那头太慢了，再试一次。" : "开战失败，再试一次。");
+      return { ok: false, message };
+    }
+    const next = res.data && res.data.debate;
+    if (!next || !Array.isArray(next.personas) || next.personas.length < 2) {
+      return { ok: false, message: "开战失败：后端没给出可打的局面。" };
+    }
+    debateCtl.debate = next;
+    debateCtl.finished = false;
+    debateCtl.nextIndex = (next.rounds || []).length + 1;
+    debateCtl.prefetch = null;
+    debateCtl.sides = {};
+    setDebateStatus("你是孤胆反方：共识派会一个个回你，随时插话回击。");
+    // 重建舞台：这一局的 stance.ok 已经是 true，会自动切成正常辩论场（血条/阵营/插话）
+    renderDebatePersonas(next);
+    syncDebateControls();
+    return { ok: true };
+  }
+
+  // 出口 2：换一盘真能吵起来的。用内置的「火药味」题去检索，搜到就整盘重开。
+  const HOT_DEBATE_QUERIES = [
+    "年轻人该不该躺平？",
+    "彩礼该不该取消？",
+    "AI 会取代程序员吗？",
+    "要不要辞职去考公？",
+    "毕业该去大厂还是考公？",
+    "该不该听父母的安排？",
+  ];
+  async function switchToHotDebate() {
+    const current = String((debateCtl.debate && debateCtl.debate.topicQuery) || "");
+    const queue = HOT_DEBATE_QUERIES.filter((query) => !current || current.indexOf(query.slice(0, 4)) < 0);
+    let lastError = "";
+    for (const query of queue) {
+      let data = null;
+      try {
+        data = await gatewayGet(`/api/posts/search?q=${encodeURIComponent(query)}&limit=10`);
+      } catch (err) {
+        lastError = "检索失败";
+        continue;
+      }
+      const posts = Array.isArray(data && data.posts) ? data.posts : [];
+      const reason = data && data.meta && data.meta.fallbackReason;
+      if (reason) { lastError = "知乎检索被限流了（" + reason + "）"; continue; }
+      if (posts.length < 3) continue;
+      // 走标准流程：填池子 → 开局 → 名字归纳（和用户自己发起辩驳是同一条路）
+      fillDebateSlot(posts, posts[0], workbenchSeq, { exclusive: true });
+      return { ok: true };
+    }
+    return { ok: false, message: lastError || "没搜到能吵起来的题，等一下再试。" };
+  }
+
   function mount(debate, rounds) {
     if (!debate || !Array.isArray(debate.personas) || !debate.personas.length || debate.personas.length > 4) return null;
     var host = stageHost();
@@ -12778,7 +12876,10 @@ init();
         // 必须把整个 debate 传进去：舞台要用 stance（阵营/轴条/散场卡）、hp（血条）、
         // roundPlan/roundTotal（混战排期）。之前只传了 topicQuery+personas，
         // 于是正式界面里永远是「1 派 / 两拨人各说各的」、也没有血条和散场卡。
-        stage: window.DebateStage.create(host, debate),
+        stage: window.DebateStage.create(host, debate, {
+          onChallenge: challengeConsensusDebate,
+          onSwitchTopic: switchToHotDebate,
+        }),
       };
       mounted.stage.enter();
       // 用户插话：用当前 debate，调 user-turn（用户那句 + 对方切碎后的回击）

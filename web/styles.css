@@ -1940,7 +1940,6 @@ html[data-surface="zhihu"] .arcade-read {
   height: auto;
 }
 
-
 html[data-theme="arcade"][data-surface="app"]:has(body[data-view="results"]),
 html[data-theme="arcade"][data-surface="app"]:has(body[data-view="workbench"]) {
   overflow-x: hidden;
@@ -2843,7 +2842,6 @@ html[data-surface="zhihu"] .arcade-ticker {
     max-height: none;
   }
 
-
   [data-theme="arcade"][data-surface="app"] #view-results.is-active .contrast-sides {
     grid-template-columns: 1fr;
     gap: 20px;
@@ -2858,7 +2856,6 @@ html[data-surface="zhihu"] .arcade-ticker {
     padding: 0 6px;
   }
 }
-
 
 /* —— 结果页滚动后，知探、搜索和账户一起吸顶 —— */
 html.is-results-compact[data-surface="app"] .chrome {
@@ -2886,7 +2883,6 @@ html.is-results-compact[data-theme="arcade"][data-surface="app"] .search-submit 
   height: 28px;
 }
 
-
 html[data-theme="arcade"][data-surface="app"] body[data-view="results"] .chrome,
 html.is-results-compact[data-theme="arcade"][data-surface="app"] .chrome,
 html.is-results-compact[data-surface="app"] .chrome {
@@ -2898,7 +2894,6 @@ html.is-results-compact[data-surface="app"] .chrome {
   margin: 0;
   z-index: 40;
 }
-
 
 /* —— 滚动后顶栏的筛选入口 —— */
 .chrome-filter {
@@ -3028,7 +3023,6 @@ html.is-results-compact[data-theme="arcade"][data-surface="app"] body[data-view=
     font-size: 13px;
   }
 }
-
 
 /* 全网事实补充区：独立于知乎结果卡片，不参与 sticky 对照栏 */
 .feed-title,
@@ -3189,7 +3183,6 @@ html.is-results-compact[data-theme="arcade"][data-surface="app"] body[data-view=
   border-color: var(--cyan);
 }
 
-
 /* 简约/深色：结果页排序缓动、列表对照交错入场、按钮悬停缓出、按下回弹、标题按字符显现。街机不走这套。 */
 html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .chip,
 html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .bubble,
@@ -3330,7 +3323,6 @@ html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-
   pointer-events: none;
   box-shadow: none;
 }
-
 
 html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview.is-reordering {
   transition: none;
@@ -3610,7 +3602,6 @@ html.is-arcade-glitch #zhtan-arcade-glitch .zhtan-glitch-rgb::after {
   100% { opacity: 0; }
 }
 
-
 #view-workbench.is-expand-enter,
 #view-workbench.is-size-expand {
   opacity: 1;
@@ -3654,7 +3645,6 @@ html.is-arcade-glitch #zhtan-arcade-glitch .zhtan-glitch-rgb::after {
     animation: none;
     transition-duration: 0.01ms;
   }
-
 
   html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .chip,
 html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .bubble,
@@ -3705,7 +3695,6 @@ html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-
   [data-theme="arcade"][data-surface="app"] .arcade-ticker-track {
     animation: none;
   }
-
 
   html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] .post-preview.is-enter-pending,
   html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) body[data-view="results"] #web-facts-list .web-fact.is-enter-pending {
@@ -4173,6 +4162,12 @@ html.is-debate-open .pet {
 
 @keyframes dm-counter-jump {
   50% { transform: translateY(-2px); }
+}
+
+/* 共识局：这一局没有回合，顶部就不该再数 CROSS xx/16 */
+.dm-counter.is-consensus {
+  color: var(--muted);
+  letter-spacing: 0.08em;
 }
 
 .dm-stage {
@@ -4972,7 +4967,6 @@ html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-invert .pos
   -webkit-text-fill-color: #05060A;
 }
 
-
 /* t533: reinforce paper settle after later rest :hover rules */
 html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25,
 html[data-theme="arcade"][data-surface="app"] .post-preview.is-bayer-25:hover {
@@ -5084,7 +5078,6 @@ html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-edge-glitch c
   }
 }
 
-
 /* t533: 2s glitch off only clears overlays; colors stay on the dissolve settle */
 
 html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear {
@@ -5135,7 +5128,6 @@ html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear.is-
   background: none;
   background-image: none;
 }
-
 
 html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-red,
 html[data-theme="arcade"][data-surface="app"] .post-preview .zhtan-text-tear-layer.is-red h3,

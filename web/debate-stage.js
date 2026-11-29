@@ -41,6 +41,44 @@
     return node;
   }
 
+  // ===================== 滚动：智能自动跟随 =====================
+  // 用户要求：鼠标滚轮能往上翻历史；用户往上翻的时候**绝对不许**把视角拽回底部；
+  // 只有「贴着底部（50px 内）」时才跟随新消息。所有消息容器都走这一套。
+  var SCROLL_PIN_GAP = 50;
+  function nearBottom(node, gap) {
+    if (!node) return true;
+    var limit = gap == null ? SCROLL_PIN_GAP : gap;
+    return node.scrollHeight - node.scrollTop - node.clientHeight <= limit;
+  }
+  function bindAutoScroll(node, stage) {
+    if (!node || node.dataset.scrollBound === "1") return node;
+    node.dataset.scrollBound = "1";
+    node.dataset.pinned = "1";
+    node.addEventListener("scroll", function () {
+      var pinned = nearBottom(node) ? "1" : "0";
+      if (node.dataset.pinned !== pinned) {
+        node.dataset.pinned = pinned;
+        // 用户自己滑回底部 → 清掉「有新发言」标记
+        if (pinned === "1" && stage) stage.pendingNew = false;
+        if (stage) stage.updateJumpLatest();
+      }
+    }, { passive: true });
+    return node;
+  }
+  // 贴底就跟随（平滑），用户往上翻过就一动不动
+  function stickToLatest(node, smooth) {
+    if (!node) return;
+    // 用户主动往上翻（离底超过 50px）→ 一动不动，这是「不抢视角」的核心
+    if (node.dataset.pinned === "0" && !nearBottom(node)) return;
+    node.dataset.pinned = "1";
+    // 自动跟随用瞬时贴底：平滑滚动会让「到底了没有」有几百毫秒不确定，
+    // 真机上还会和用户滚轮抢；只有点「回到底部」按钮才走平滑。
+    if (smooth) {
+      try { node.scrollTo({ top: node.scrollHeight, behavior: "smooth" }); return; } catch (err) { /* 退回瞬时 */ }
+    }
+    node.scrollTop = node.scrollHeight;
+  }
+
   function pad(n) {
     return String(n).padStart(2, "0");
   }
@@ -234,6 +272,7 @@
       this.root.appendChild(this.youBar);
       this.waitEl = this.buildWaitBar();
       this.root.appendChild(this.waitEl);
+    this.root.appendChild(this.buildJumpLatest());
       return this;
     }
 
@@ -254,6 +293,7 @@
     this.root.appendChild(this.youBar);
     this.waitEl = this.buildWaitBar();
     this.root.appendChild(this.waitEl);
+    this.root.appendChild(this.buildJumpLatest());
     this.svg = svg;
 
     personas.forEach(function (persona, i) {
@@ -265,54 +305,426 @@
     return this;
   };
 
-  // ===================== 散场卡（阶段 5） =====================
-  // 一边倒 / 纯经历 / 话题不一致时不开打，直接把「为什么吵不起来」摆出来：
-  // 命题 + 理由 + 观众席（那些没说出口的人的原话）。比硬演两派互喷诚实。
+  // ===================== 共识页（数据不支持开打 / 立场太接近） =====================
+  // 设计原则（用户 2026-11-30 拍板，参考另一版 UI 方案）：
+  //   把「报错感/失败感」换成「爽快的共识结论 + 下场找茬的机会」。
+  // 所以这一页不是辩论场：没有甲乙丙丁、没有血条、没有 VS 轴条。
+  // 它是一条「裁判休战宣判」：印章 → 大白话判词 → 共识度 → 高赞金句 → 两个行动按钮。
+  var FUSE_KINDS = {
+    one_sided: {
+      seal: "一致通过 · 毫无悬念",
+      en: "UNANIMOUS",
+      bar: true,
+      verdict: function (ctx) {
+        var pct = ctx.pct;
+        var gist = ctx.gist ? `：${ctx.gist}` : "";
+        return (pct >= 50 ? `全网 ${pct}% 的答主都站在同一边` : "全网答主基本都站在同一边") + gist;
+      },
+      caption: "缺乏有效反对派，休战",
+    },
+    lopsided: {
+      seal: "碾压局 · 无需开战",
+      en: "NO CONTEST",
+      bar: true,
+      verdict: function (ctx) {
+        return `${ctx.big} 个人一个声音，对面只剩 ${ctx.small} 个，这局没得打`;
+      },
+      caption: "人数悬殊，算围观不算辩论",
+    },
+    too_few: {
+      seal: "人数不足 · 暂未开战",
+      en: "NOT ENOUGH",
+      bar: false,
+      verdict: function (ctx) {
+        return `只有 ${ctx.usable} 篇回答说得上话，凑不齐两派`;
+      },
+      caption: "换个更热的问题，或者等回答多一些",
+    },
+    mixed_topic: {
+      seal: "跑题了 · 不是一道题",
+      en: "MIXED TOPICS",
+      bar: false,
+      verdict: function (ctx) {
+        return "这几篇在回答不同的题，硬凑一桌就是跨服聊天";
+      },
+      caption: "挑同一道问题下的回答，才吵得起来",
+    },
+    experience_only: {
+      seal: "干货局 · 纯经验分享",
+      en: "STORIES ONLY",
+      bar: false,
+      verdict: function (ctx) {
+        return "大家都在讲自己的经历，没人下判断，没有可辩的立场";
+      },
+      caption: "找那些明确表态的回答，经历帖留着当旁证",
+    },
+  };
+
+  // 共识度 = 同一侧的人数占比（后端算好的 directionShare）；没有就按最大营估算
+  function consensusPct(stance) {
+    var stats = stance.stats || {};
+    var share = Number(stats.directionShare);
+    if (!(share > 0)) {
+      var camps = stance.camps || [];
+      var total = camps.reduce(function (sum, camp) { return sum + (camp.size || 0); }, 0);
+      share = total ? (Math.max.apply(null, camps.map(function (c) { return c.size || 0; })) / total) : 0;
+    }
+    var pct = Math.round(share * 100);
+    return pct > 0 && pct <= 100 ? pct : 0;
+  }
+
+  // 判词里那句「大家都说了啥」：取共识派标签 + 最有代表性的一句原话（真原句，不改写）
+  function consensusGist(stance) {
+    var camps = (stance.camps || []).slice().sort(function (a, b) { return (b.size || 0) - (a.size || 0); });
+    var camp = camps[0];
+    if (!camp) return "";
+    var head = String(camp.headline || camp.label || "").replace(/[。\s]+$/u, "");
+    var quote = "";
+    (camp.members || []).some(function (member) {
+      var body = String((member && member.text) || "").replace(/\s+/gu, " ").trim();
+      if (body.length >= 10) { quote = body; return true; }
+      return false;
+    });
+    // 判词里只要一件东西：大家都说了啥。标签够清楚就用标签（「反对辞职开店」），
+    // 标签太抽象（「小规模试试」这类）才补一句真实原话，避免拼成一句绕口令。
+    if (head && head.length <= 16) return head;
+    if (quote) return clampQuote(quote, 34);
+    return head || "";
+  }
+
+  function clampQuote(body, max) {
+    var value = String(body || "").replace(/\s+/gu, " ").trim();
+    if (value.length <= max) return value;
+    return `${value.slice(0, max)}…`;
+  }
+
+  // 共识度进度条：暖色满格 + 右侧留白，直观说明「这不是 AI 偷懒，是评论区真铁板一块」
+  DebateStage.prototype.buildConsensusBar = function (pct, caption) {
+    var box = el("div", "ds-cbar");
+    var head = el("div", "ds-cbar-head");
+    head.appendChild(text(el("span", "ds-cbar-label"), "共识度"));
+    head.appendChild(text(el("b", "ds-cbar-pct"), `${pct}%`));
+    head.appendChild(text(el("span", "ds-cbar-caption"), caption || ""));
+    box.appendChild(head);
+
+    var track = el("div", "ds-cbar-track");
+    var fill = el("div", "ds-cbar-fill");
+    fill.style.width = `${Math.max(6, Math.min(100, pct))}%`;
+    track.appendChild(fill);
+    track.appendChild(text(el("span", "ds-cbar-rest"), "反对面 0"));
+    box.appendChild(track);
+    return box;
+  };
+
+  // 高赞神评 · 观众席：2–3 条真实原句，带作者与「看原帖」
+  DebateStage.prototype.buildFuseQuotes = function (stance) {
+    var seen = {};
+    var quotes = [];
+    var push = function (row, campLabel) {
+      var body = String((row && row.text) || "").replace(/\s+/gu, " ").trim();
+      if (!body || body.length < 6 || seen[body]) return;
+      seen[body] = true;
+      quotes.push({
+        name: (row && row.authorName) || "匿名用户",
+        text: body,
+        url: (row && row.url) || "",
+        votes: Number(row && row.votes) || 0,
+        camp: campLabel || "",
+      });
+    };
+    // 先取共识派成员（有赞数的排前面），再补上观众席里没表态的人
+    var camps = (stance.camps || []).slice().sort(function (a, b) { return (b.size || 0) - (a.size || 0); });
+    camps.forEach(function (camp) {
+      (camp.members || []).slice().sort(function (a, b) { return (b.votes || 0) - (a.votes || 0); }).forEach(function (member) {
+        push(member, camp.label);
+      });
+    });
+    (stance.sidelines || []).forEach(function (seat) { push(seat, "观众席"); });
+    quotes = quotes.slice(0, 2);
+    if (!quotes.length) return null;
+
+    var box = el("div", "ds-quotes");
+    box.appendChild(text(el("h3", "ds-quotes-title"), "高赞神评 · 观众席"));
+    quotes.forEach(function (quote) {
+      var card = el("div", "ds-quote");
+      card.appendChild(text(el("span", "ds-quote-mark"), "💬"));
+      var body = el("div", "ds-quote-body");
+      body.appendChild(text(el("p", "ds-quote-text"), `“${quote.text}”`));
+      var foot = el("p", "ds-quote-foot");
+      foot.appendChild(text(el("span", "ds-quote-author"), `—— ${quote.name}`));
+      if (quote.votes > 0) foot.appendChild(text(el("span", "ds-quote-votes"), `👍 ${quote.votes}`));
+      if (quote.url) {
+        var link = el("a", "ds-fuse-link");
+        link.href = quote.url;
+        link.target = "_blank";
+        link.rel = "noreferrer";
+        text(link, "看原帖 ↗");
+        foot.appendChild(link);
+      }
+      body.appendChild(foot);
+      card.appendChild(body);
+      box.appendChild(card);
+    });
+    return box;
+  };
+
+  // 底部两个行动按钮：一个让人自己下场开战，一个换一盘更辣的。
+  // 两个都只在宿主（app.js）提供了回调时才可点，否则明确告诉用户「预览页没有这个能力」，
+  // 不做「点了没反应」的假按钮。
+  DebateStage.prototype.buildFuseActions = function (stance) {
+    var self = this;
+    var box = el("div", "ds-cactions");
+
+    var challenge = el("button", "ds-cta is-primary");
+    challenge.type = "button";
+    challenge.appendChild(text(el("span", "ds-cta-emoji"), "🔥"));
+    challenge.appendChild(text(el("span", "ds-cta-text"), "我来当反方 · 强行开战"));
+    box.appendChild(challenge);
+
+    var swap = el("button", "ds-cta");
+    swap.type = "button";
+    swap.appendChild(text(el("span", "ds-cta-text"), "换个有火药味的话题"));
+    swap.appendChild(text(el("span", "ds-cta-arrow"), "→"));
+    box.appendChild(swap);
+
+    var note = el("p", "ds-cactions-note");
+    box.appendChild(note);
+
+    // 输入区默认收起：点主按钮才展开，免得一进来就是一张表单
+    var form = el("form", "ds-cform");
+    form.hidden = true;
+    var label = el("label", "ds-cform-label");
+    label.appendChild(text(el("span"), "你的反驳（一句话就行）"));
+    var input = document.createElement("textarea");
+    input.className = "ds-cform-input";
+    input.rows = 2;
+    input.maxLength = 120;
+    input.placeholder = "写下你的反驳（至少 4 个字）";
+    form.appendChild(label);
+    form.appendChild(input);
+    var row = el("div", "ds-cform-row");
+    var submit = text(el("button", "ds-cbtn"), "开战");
+    submit.type = "submit";
+    var cancel = text(el("button", "ds-cform-cancel"), "算了");
+    cancel.type = "button";
+    row.appendChild(submit);
+    row.appendChild(cancel);
+    form.appendChild(row);
+    box.appendChild(form);
+
+    var setNote = function (message, isError) {
+      text(note, message || "");
+      note.hidden = !message;
+      note.classList.toggle("is-error", Boolean(isError));
+    };
+
+    challenge.addEventListener("click", function () {
+      if (typeof self.options?.onChallenge !== "function") {
+        setNote("预览页没有接上「强行开战」，在真实界面里这里会直接开打。", true);
+        return;
+      }
+      form.hidden = false;
+      // 不预填任何示例句：示例一旦和当前主问题无关（比如讲经历的题），
+      // 用户照着发出去就是一句毫无逻辑的反驳。留空让人自己写。
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      setNote("AI 找不到反对派，那就你来当：这句说完，共识派会轮番回你。");
+    });
+
+    cancel.addEventListener("click", function () {
+      form.hidden = true;
+      setNote("");
+    });
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var body = String(input.value || "").replace(/\s+/gu, " ").trim();
+      if (body.length < 4) {
+        setNote("再写长一点，至少 4 个字，不然对方没法接。", true);
+        return;
+      }
+      if (typeof self.options?.onChallenge !== "function") {
+        setNote("预览页没有接上「强行开战」。", true);
+        return;
+      }
+      submit.disabled = true;
+      setNote("正在挂上反方席位…");
+      Promise.resolve(self.options.onChallenge(body))
+        .then(function (result) {
+          submit.disabled = false;
+          if (result && result.ok === false) {
+            setNote((result && result.message) || "开战失败，再试一次。", true);
+            return;
+          }
+          setNote("开战了：你是孤胆反方，共识派会一个个回你。");
+        })
+        .catch(function () {
+          submit.disabled = false;
+          setNote("开战失败，再试一次。", true);
+        });
+    });
+
+    swap.addEventListener("click", function () {
+      if (typeof self.options?.onSwitchTopic !== "function") {
+        setNote("预览页没有接上「换个话题」，在真实界面里这里会去换一盘更辣的。", true);
+        return;
+      }
+      swap.disabled = true;
+      setNote("正在找一盘能吵起来的…");
+      Promise.resolve(self.options.onSwitchTopic())
+        .then(function (result) {
+          swap.disabled = false;
+          if (result && result.ok === false) {
+            setNote((result && result.message) || "没找到能吵起来的选题，再试一次。", true);
+            return;
+          }
+          setNote("");
+        })
+        .catch(function () {
+          swap.disabled = false;
+          setNote("换话题失败，再试一次。", true);
+        });
+    });
+
+    return box;
+  };
+
+  // ---------- 回到底部浮标（用户往上翻历史时出现） ----------
+  DebateStage.prototype.scrollContainers = function () {
+    if (this.chat && this.chatLog) return [this.chatLog];
+    var out = [];
+    if (this.wins && this.wins.children) {
+      Array.prototype.forEach.call(this.wins.children, function (win) {
+        var box = win.querySelector && win.querySelector(".ds-msgs");
+        if (box) out.push(box);
+      });
+    }
+    return out;
+  };
+
+  DebateStage.prototype.buildJumpLatest = function () {
+    var self = this;
+    var btn = el("button", "ds-jump-latest");
+    btn.type = "button";
+    btn.hidden = true;
+    this.jumpLabel = text(el("span", "ds-jump-text"), "↓ 回到底部");
+    btn.appendChild(this.jumpLabel);
+    btn.addEventListener("click", function () { self.jumpToLatest(); });
+    this.jumpEl = btn;
+    return btn;
+  };
+
+  // 只要有任意一个消息框被翻上去，新消息就算「用户还没看到」
+  DebateStage.prototype.hasScrolledUp = function () {
+    return this.scrollContainers().some(function (node) {
+      return node.dataset.pinned === "0" && !nearBottom(node);
+    });
+  };
+
+  // 老轮次里逐条 call（街机是每个窗口各自滚，所以不能只看当前那个窗口）
+  DebateStage.prototype.markPendingNew = function () {
+    if (!this.hasScrolledUp()) return false;
+    this.pendingNew = true;
+    this.updateJumpLatest();
+    return true;
+  };
+
+  DebateStage.prototype.updateJumpLatest = function () {
+    if (!this.jumpEl) return this;
+    var lists = this.scrollContainers();
+    var anyUp = lists.some(function (node) { return node.dataset.pinned === "0" && !nearBottom(node); });
+    this.jumpEl.hidden = !anyUp;
+    if (this.jumpLabel) {
+      this.jumpLabel.textContent = this.pendingNew ? "↓ 回到底部（有新发言）" : "↓ 回到底部";
+    }
+    this.jumpEl.classList.toggle("has-new", Boolean(this.pendingNew));
+    return this;
+  };
+
+  DebateStage.prototype.jumpToLatest = function () {
+    this.scrollContainers().forEach(function (node) {
+      node.dataset.pinned = "1";
+      try { node.scrollTo({ top: node.scrollHeight, behavior: "smooth" }); }
+      catch (err) { node.scrollTop = node.scrollHeight; }
+      // 平滑滚动在部分环境（无头截图 / 减少动效）不推进，兜一层：400ms 后仍没到底就直接跳
+      window.setTimeout(function () {
+        if (!nearBottom(node, 4)) node.scrollTop = node.scrollHeight;
+      }, 400);
+    });
+    this.pendingNew = false;
+    this.updateJumpLatest();
+    // 平滑滚动结束/兜底跳转之后的状态再刷一次（避免浮标卡住不收起）
+    var self = this;
+    window.setTimeout(function () { self.updateJumpLatest(); }, 460);
+    return this;
+  };
+
   DebateStage.prototype.buildFuse = function (stance) {
     this.root.classList.add("ds-fuse-stage");
+    // 街机主题下把舞台的网格/扫描线一起铺上：一张卡浮在纯黑里，看着像没做完
+    this.mountFxLayer();
+
+    var codes = (stance.fuse && stance.fuse.codes) || [];
+    var kind = codes.indexOf("lopsided") > -1 ? "lopsided" : (codes[0] || "one_sided");
+    var copy = FUSE_KINDS[kind] || FUSE_KINDS.one_sided;
+    this.root.dataset.fuse = kind;
+
+    var camps = (stance.camps || []).slice().sort(function (a, b) { return (b.size || 0) - (a.size || 0); });
+    var usable = Number(stance.stats && stance.stats.usable) || 0;
+    var ctx = {
+      useful: usable,
+      usable,
+      pct: consensusPct(stance),
+      gist: consensusGist(stance),
+      big: camps[0] ? (camps[0].size || 0) : 0,
+      small: camps[1] ? (camps[1].size || 0) : 0,
+    };
+
     var wrap = el("div", "ds-fuse");
+    wrap.dataset.fuse = kind;
+
+    // ① 裁判休战印章（替代「这场吵不起来」的生硬标题）
+    var seal = el("div", "ds-seal");
+    seal.appendChild(text(el("b", "ds-seal-main"), copy.seal));
+    seal.appendChild(text(el("span", "ds-seal-en"), copy.en));
+    wrap.appendChild(seal);
+
+    // ② 主问题 + 大号大白话判词
     var head = el("div", "ds-fuse-head");
-    head.appendChild(text(el("span", "ds-fuse-kicker"), "这场吵不起来"));
     var question = (stance.proposition && stance.proposition.question) || this.debate.topicQuery || "";
     head.appendChild(text(el("h2", "ds-fuse-title"), question));
+    head.appendChild(text(el("p", "ds-verdict"), copy.verdict(ctx)));
     wrap.appendChild(head);
 
-    var reasons = el("ul", "ds-fuse-reasons");
-    ((stance.fuse && stance.fuse.messages) || ["这几篇没形成对立面"]).forEach(function (msg) {
-      reasons.appendChild(text(el("li"), msg));
-    });
-    wrap.appendChild(reasons);
-
-    var camp = (stance.camps || [])[0];
-    if (camp) {
-      var one = el("div", "ds-fuse-one");
-      one.appendChild(text(el("b"), camp.label));
-      one.appendChild(text(el("span"), camp.headline || ""));
-      one.appendChild(text(el("em"), (camp.memberIds || []).length + " 人"));
-      wrap.appendChild(one);
+    // ③ 共识度进度条（只有真跟立场有关的两型才画；后端没给占比就不画，
+    // 缺了这条 bar 也不能让整页只剩印章和判词）
+    const hasBar = Boolean(copy.bar) && ctx.pct > 0;
+    if (hasBar) {
+      wrap.appendChild(this.buildConsensusBar(ctx.pct, copy.caption));
+    } else if (kind === "lopsided") {
+      wrap.appendChild(text(el("p", "ds-fuse-caption"), copy.caption));
     }
 
-    var seats = (stance.sidelines || []).slice(0, 3);
-    if (seats.length > 0) {
-      var box = el("div", "ds-fuse-seats");
-      box.appendChild(text(el("h3"), "观众席"));
-      seats.forEach(function (seat) {
-        var row = el("p", "ds-fuse-seat");
-        row.appendChild(text(el("b"), seat.authorName || "匿名"));
-        row.appendChild(text(el("span"), seat.text || seat.title || ""));
-        if (seat.url) {
-          var link = el("a", "ds-fuse-link");
-          link.href = seat.url;
-          link.target = "_blank";
-          link.rel = "noreferrer";
-          text(link, "看原帖");
-          row.appendChild(link);
-        }
-        box.appendChild(row);
+    // ④ 高赞金句
+    var quotes = this.buildFuseQuotes(stance);
+    if (quotes) wrap.appendChild(quotes);
+
+    // ⑤ 后端原始理由（保留一句，人话、可核对）
+    var messages = ((stance.fuse && stance.fuse.messages) || []).filter(Boolean);
+    if (messages.length && !hasBar) {
+      var reasons = el("ul", "ds-fuse-reasons");
+      messages.slice(0, 1).forEach(function (msg) {
+        reasons.appendChild(text(el("li"), msg));
       });
-      wrap.appendChild(box);
+      wrap.appendChild(reasons);
     }
-    wrap.appendChild(text(el("p", "ds-fuse-foot"), "换一批回答再试：同一件事上得有人真反对，才值得开一局。"));
+
+    // ⑥ 两个行动按钮
+    wrap.appendChild(this.buildFuseActions(stance));
+    if (!copy.bar) {
+      wrap.appendChild(text(el("p", "ds-fuse-foot"), copy.caption));
+    }
+
     this.root.appendChild(wrap);
     return this;
   };
@@ -439,7 +851,7 @@
     });
     if (this.chat && this.chatLog) {
       this.chatLog.appendChild(systemNote("KO · " + label + " 出局"));
-      this.chatLog.scrollTop = this.chatLog.scrollHeight;
+      stickToLatest(this.chatLog);
       return this;
     }
     this.ko(label + " 出局");
@@ -462,7 +874,7 @@
     });
     if (this.chat && this.chatLog) {
       this.chatLog.appendChild(systemNote("这局结束：" + label + " 赢"));
-      this.chatLog.scrollTop = this.chatLog.scrollHeight;
+      stickToLatest(this.chatLog);
       return this;
     }
     this.later(900, function () { self.ko("胜方 · " + label, "win"); });
@@ -544,7 +956,7 @@
     this.campDrawer.hidden = true;
     wrap.append(head, members, hpRow, this.campDrawer, log);
     this.root.appendChild(wrap);
-    this.chatLog = log;
+    this.chatLog = bindAutoScroll(log, this);
     this.wins = log; // play() 里把它当一条容器用
 
     // 左右站队：第一派靠左、第二派靠右、第三派居中（看起来就是两军对垒，不用读小字）
@@ -651,7 +1063,9 @@
     if (stamp) this.chatLog.appendChild(stampNote(stamp, round.index));
     // 主持人抛新弹药（第 5/9/13 轮）：居中一张小卡，说明这条原话还没人接
     if (round.moderator) this.chatLog.appendChild(moderatorCard(round.moderator));
-    this.chatLog.scrollTop = this.chatLog.scrollHeight;
+    // 用户正在上面读历史（离底超过 50px）→ 只亮浮标，绝不把视角拽回底部
+    if (!this.markPendingNew()) stickToLatest(this.chatLog);
+    this.updateJumpLatest();
     void self;
     return this;
   };
@@ -899,6 +1313,7 @@
     stance.appendChild(stanceBody);
 
     var msgs = el("div", "ds-msgs");
+    bindAutoScroll(msgs, this);
     var slot = el("div", "ds-stamp-slot");
 
     if (isArcade()) {
@@ -1143,11 +1558,17 @@
     }
   };
 
+  // 舞台容器：共识页只有一张宣判卡，没有 .ds-wins。所以 wins 相关的地方一律走这个。
+  DebateStage.prototype.winList = function () {
+    if (!this.wins || !this.wins.children) return [];
+    return Array.prototype.slice.call(this.wins.children);
+  };
+
   DebateStage.prototype.enter = function () {
     if (this.entered) return this;
     this.entered = true;
     var self = this;
-    var wins = Array.prototype.slice.call(this.wins.children);
+    var wins = this.winList();
     wins.forEach(function (win, i) {
       self.later(i * T.winIn, function () { win.classList.add("is-in"); });
     });
@@ -1155,6 +1576,9 @@
     this.enterAt = Date.now();
     // 街机：先 CRT 开机（一条白线拉开），四框在它后面依次上屏
     this.crtOn();
+    // 共识页（没有窗口、也没有等待条）：开完机就结束，别预约「等第一句」——
+    // 那一句永远不会来，提示条会一直亮着。
+    if (!wins.length) return this;
     // 四框上屏完成后开始等第一句（换模型后一轮 2–3 秒，不提示会以为卡死）
     var waitAt = (wins.length - 1) * T.winIn + 200;
     this.later(waitAt, function () { self.waiting(true); });
@@ -1199,7 +1623,7 @@
       this.later(gap, function () { self.playing = false; });
       return this;
     }
-    var wins = Array.prototype.slice.call(this.wins.children);
+    var wins = this.winList();
     // 阶段 A：四框依次上屏
     wins.forEach(function (win, i) {
       self.later(i * T.winIn, function () { win.classList.add("is-in"); });
@@ -1260,7 +1684,7 @@
 
     // 正在发言：这个窗口才点亮高饱和撞色
     var self2 = this;
-    Array.prototype.forEach.call(this.wins.children, function (w) { w.classList.remove("is-active"); });
+    this.winList().forEach(function (w) { w.classList.remove("is-active"); });
     speaker.el.classList.add("is-active");
     this.later(Math.max(600, T.betweenMsgs - 200), function () {
       if (speaker.el) speaker.el.classList.remove("is-active");
@@ -1268,8 +1692,13 @@
     void self2;
 
     var box = speaker.el.querySelector(".ds-msgs");
+    // 以前这里 while (children.length > 4) removeChild(第一条)——历史被直接删掉，
+    // 滚轮再怎么滚也翻不到前面。现在全部保留，靠容器滚动看历史。
     box.appendChild(msg);
-    while (box.children.length > 4) box.removeChild(box.firstChild);
+    // 新消息落在哪个窗口是轮流的：只要用户此刻有任何一个窗口翻上去了，
+    // 就算「有新发言」，别因为「刚好不是他正在看的那个框」就不提示。
+    if (!this.markPendingNew()) stickToLatest(box);
+    this.updateJumpLatest();
 
     if (stamp) {
       this.later(T.stampDelay, function () { self.drop(speaker, stamp); });
@@ -1604,7 +2033,7 @@
       main.appendChild(bubble);
       me.appendChild(main);
       this.chatLog.appendChild(me);
-      this.chatLog.scrollTop = this.chatLog.scrollHeight;
+      stickToLatest(this.chatLog);
     } else if (this.youLog && userRound) {
       var line = el("p", "ds-you-line");
       line.appendChild(text(el("b"), "你 "));
@@ -1647,8 +2076,11 @@
   if (!window.DebateFx) window.DebateFx = { enabled: true };
 
   window.DebateStage = {
-    create: function (root, debate) {
+    create: function (root, debate, options) {
       var stage = new DebateStage(root);
+      // 宿主回调：共识页的两个行动按钮要用（强行开战 / 换个话题）。
+      // 没有就明确说「预览页没接上」，不做点了没反应的假按钮。
+      stage.options = options || {};
       stage.build(debate);
       // 挂到 window 上：等待条的按钮钩子、对照页、控制台调参都用得到
       window.stage = stage;

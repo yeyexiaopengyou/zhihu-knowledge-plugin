@@ -538,7 +538,9 @@ export function createDebateEngine({ llm = null } = {}) {
       // 立场方案：ok=false 时前端走散场卡；camps 就是「阵营联盟」，persona.campId 指到自己的联盟
       stance: publicStance(stance, fromStance.length >= 2 ? "camps" : "legacy"),
       roundPlan,
-      roundTotal: roundPlan.length || null,
+      // 永远给前端一个确定的轮次总数：以前降级路径这里是 null，
+      // 前端只好退回兜底值（旧兜底是 8），界面上就出现「CROSS 08/08」这种旧版样子。
+      roundTotal: roundPlan.length || ROUND_TOTAL,
       // 血条初始值：每个阵营满血（前端直接拿这个画槽，不用自己猜）
       hp: Object.fromEntries((stance.camps || []).map((camp) => [camp.campId, CAMP_HP_MAX])),
       hpMax: CAMP_HP_MAX,
@@ -873,7 +875,124 @@ export function createDebateEngine({ llm = null } = {}) {
     return debate;
   }
 
-  return { createDebate, runRound, runUserTurn, refineCamps, mode };
+  // ===================== 强行开战（共识局的唯一出口） =====================
+  // 数据不支持开打时（一边倒/跨题/样本太少），产品给用户留一条路：
+  // 「AI 找不到反对面，那你自己上」。用户那句话变成场上的一个分身，
+  // 共识派轮番回它，用户随时可以插话（走 /api/debate/user-turn）。
+  // 注意：不伪造任何知乎回答——这一席本来就叫「你」。
+  // 短句截断：超过 max 个字就截并加省略号（和 stance-plan 里的 clampText 同语义，
+  // 那边没有对外导出，这里不为了一个函数去改它的 API）
+  const shortText = (value, max) => {
+    const body = String(value || "").replace(/\s+/gu, " ").trim();
+    return body.length <= max ? body : `${body.slice(0, max)}…`;
+  };
+
+  function startChallenge(debate, claim) {
+    if (!debate || !Array.isArray(debate.personas)) throw new TypeError("startChallenge 需要一个 debate");
+    const body = String(claim || "").replace(/\s+/gu, " ").trim();
+    if (body.length < 4) throw new RangeError("反驳至少写 4 个字，不然对方没法接");
+    if (body.length > 120) throw new RangeError("一句话别超过 120 字");
+    const stance = debate.stance || {};
+    const camps = Array.isArray(stance.camps) ? stance.camps : [];
+    const consensusCamp = camps[0] || null;
+    // 标签优先用共识派自己的名字；熔断时 camps 常是空的，那时别拿抽象对象词
+    // （「工作」「创业」）当人名——轴条会变成「工作 vs 你」，读着莫名其妙。
+    const consensusLabel = String(
+      (consensusCamp && (consensusCamp.label || consensusCamp.headline)) || "共识派",
+    ).slice(0, 14);
+    // 最多 3 个 AI 上场：1v3 已经够喘不过气，再多就是刷屏
+    const others = debate.personas.filter((persona) => persona && persona.personaId).slice(0, 3).map((persona) => ({
+      ...persona,
+      campId: "consensus",
+      camp: consensusLabel,
+    }));
+    if (others.length < 1) throw new RangeError("这场没有可以应战的 AI 分身");
+    const challenger = {
+      personaId: "challenger",
+      name: "你",
+      campId: "you",
+      camp: "你（孤胆反方）",
+      stanceLabel: "你（孤胆反方）",
+      headline: shortText(body, 20),
+      belief: body,
+      neverYield: body,
+      quotes: [{ text: body, from: "user" }],
+      source: (debate.owner && debate.owner.source) || others[0].source || null,
+    };
+    const youCamp = {
+      campId: "you",
+      label: "你（孤胆反方）",
+      headline: shortText(body, 20),
+      attitude: "反对",
+      kind: "challenge",
+      object: stance.object || "这件事",
+      size: 1,
+      solo: true,
+      weight: 0,
+      speakerId: "challenger",
+      memberIds: ["challenger"],
+      members: [{ contentId: "challenger", text: body, authorName: "你", title: "", url: "", votes: 0 }],
+    };
+    const crowdCamp = {
+      campId: "consensus",
+      label: consensusLabel,
+      headline: (consensusCamp && consensusCamp.headline) || consensusLabel,
+      attitude: (consensusCamp && consensusCamp.attitude) || "支持",
+      kind: (consensusCamp && consensusCamp.kind) || "support",
+      object: stance.object || "这件事",
+      size: others.length,
+      solo: others.length === 1,
+      weight: 0,
+      speakerId: others[0].personaId,
+      memberIds: others.map((persona) => persona.personaId),
+      members: others.map((persona) => ({
+        contentId: persona.personaId,
+        text: String(persona.headline || persona.belief || "").slice(0, 40),
+        authorName: persona.name || "匿名",
+        title: (persona.source && persona.source.title) || "",
+        url: (persona.source && persona.source.url) || "",
+        votes: Number(persona.votes) || 0,
+      })),
+    };
+    // 排期只让共识派打你：你出招走「插话」，那样才是一句话顶回去，而不是让模型替你说话
+    const roundPlan = [];
+    for (let i = 0; i < ROUND_TOTAL; i += 1) {
+      const attacker = others[i % others.length];
+      roundPlan.push({
+        attacker: attacker.personaId,
+        target: "challenger",
+        pair: `${attacker.personaId}-challenger`,
+        pass: Math.floor(i / others.length) + 1,
+      });
+    }
+    return {
+      ...debate,
+      debateId: `d_${Date.now().toString(36)}`,
+      state: "in_progress",
+      personas: [...others, challenger],
+      rounds: [],
+      challengerClaim: body,
+      stance: {
+        ok: true,
+        mode: "challenge",
+        object: stance.object || "这件事",
+        axis: `${consensusLabel} vs 你`,
+        proposition: stance.proposition || { question: debate.topicQuery || "" },
+        camps: [crowdCamp, youCamp],
+        sidelines: [],
+        fuse: null,
+        note: "你是孤胆反方：共识派会一个个回你，随时插话回击。",
+        stats: stance.stats || null,
+      },
+      roundPlan,
+      roundTotal: roundPlan.length,
+      hp: { consensus: CAMP_HP_MAX, you: CAMP_HP_MAX },
+      hpMax: CAMP_HP_MAX,
+      stampDamage: STAMP_DAMAGE,
+    };
+  }
+
+  return { createDebate, runRound, runUserTurn, startChallenge, refineCamps, mode };
 }
 
 // 解析「主持人起的名字」：优先按「序号|口号|主张」的行格式；顺手兼容 JSON。
@@ -1083,7 +1202,7 @@ function publicStance(plan, mode) {
     attitude: item.attitude,
     plan: item.plan || "",
     reason: item.reason || "",
-    text: item.clause || "",
+    text: item.quote || item.clause || "",
     title: item.title || "",
     url: item.url || "",
     authorName: item.authorName || "",
@@ -1099,6 +1218,8 @@ function publicStance(plan, mode) {
       campId: camp.campId,
       label: camp.label,
       headline: camp.headline,
+      // 这一派发言人的整句原话：只当证据展示（卡面/抽屉/共识页用），不当观点
+      quote: camp.quote || "",
       attitude: camp.attitude,
       kind: camp.kind,
       object: camp.object,
@@ -1567,6 +1688,29 @@ async function dispatch(route, payload) {
       refined: Boolean(refined && refined.stance && refined.stance.refined),
       debate: refined,
     };
+  }
+  if (route === "/api/debate/challenge") {
+    // 共识局的出口：用户当孤胆反方强行开战。
+    // 这里一次把「建局面 + 第一轮」都做完，前端拿到就能直接上舞台，不用再点一下「下一轮」。
+    const { debate, claim } = payload || {};
+    if (!debate || !Array.isArray(debate.personas)) {
+      throw new HttpError(400, "invalid_params", "缺少 debate，或 debate.personas 不是数组");
+    }
+    const engine = getEngine();
+    if (typeof engine.startChallenge !== "function") {
+      throw new HttpError(400, "unsupported", "这个引擎不支持强行开战");
+    }
+    let started = null;
+    try {
+      started = engine.startChallenge(debate, claim);
+    } catch (error) {
+      if (error instanceof RangeError) throw new HttpError(400, "invalid_claim", error.message);
+      throw error;
+    }
+    const round = await engine.runRound(started, 1, { fastStamps: false });
+    const next = { ...started, rounds: [round] };
+    if (round.hp) next.hp = round.hp;
+    return { debate: next, round, challenger: started.challengerClaim };
   }
   if (route === "/api/debate/round") {
     const { debate, index } = payload || {};
