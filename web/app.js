@@ -7256,6 +7256,21 @@ function updateDebateChrome() {
     const counter = modal.querySelector(".dm-counter");
     const clockEl = modal.querySelector("[data-role='debate-clock']");
     if (clockEl) setText(clockEl, clock);
+    // 共识局（数据不支持开打）：没有回合可数，顶部不该再挂「CROSS 16/16」。
+    // 两边都看：万一 debateCtl 与舞台挂载的那份不同步，也不会显示成正常对局。
+    const ctlStance = debateCtl.debate && debateCtl.debate.stance;
+    const stageStance = window.stage && window.stage.debate && window.stage.debate.stance;
+    const fusedNow = Boolean((ctlStance && ctlStance.ok === false) || (stageStance && stageStance.ok === false));
+    if (counter) {
+      if (fusedNow) {
+        counter.classList.add("is-consensus");
+        if (counter.textContent !== "共识局") setText(counter, "共识局");
+      } else if (counter.classList.contains("is-consensus")) {
+        counter.classList.remove("is-consensus");
+      }
+    }
+    if (fusedNow) return syncDebateControls();
+
     if (counter && counter.textContent !== cross) {
       setText(counter, cross);
       if (!debatePrefersReducedMotion()) {

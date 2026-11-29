@@ -69,6 +69,9 @@ const LABEL_MAX = 7; // 营标签（「支持考研」「先工作再考」）�
 const HEADLINE_MAX = 20; // 营主张一句话不超过 20 字
 const AXIS_MAX = 24; // 争议锚点一行不超过 24 字
 
+// 讲故事的题（没有判断词）走这个原因码，UI 显示「干货局 · 纯经验分享」
+const FUSE_CODE_FOR_STORY = "experience_only";
+
 export const FUSE_CODES = Object.freeze({
   TOO_FEW: "too_few",
   MIXED_TOPIC: "mixed_topic",
@@ -306,6 +309,9 @@ function buildProposition(ownerPost) {
   // 「… - 知乎」是检索接口给标题加的后缀，不是问题本身；不清掉会读成
   // 「如果现在突然给你50万,你会辞职去干嘛? - 知乎」，贴到卡片和 prompt 里都很脏。
   const title = String(ownerPost?.title || "")
+    // 「…？- 少年深夜手札的回答」：问号后面那些是检索接口拼的作者落款，不是问题本身。
+    // 有问号就掐在问号处；没有问号再去掉「 - 知乎」这类后缀。
+    .replace(/([？?])[\s\S]*$/u, "$1")
     .replace(/[\s\-—–|｜~]+(知乎|Zhihu)\s*$/iu, "")
     .trim()
     .replace(/[?？\s]+$/u, "");
@@ -374,10 +380,12 @@ function campKeyOf(item) {
 function campLabelOf(bucket, speaker) {
   if (bucket.kind === "plan") return bucket.plan;
   // 「支持X / 反对X」里的 X 优先用**主问题的动词短语**（「辞职去开店」），
-  // 而不是抽象对象名（「创业」）。前者是人话，后者要读者自己翻译一层。
-  const topic = bucket.topic || bucket.object;
-  if (bucket.kind === "support") return topic === "这件事" ? "觉得该干" : `支持${topic}`;
-  if (bucket.kind === "oppose") return topic === "这件事" ? "觉得别干" : `反对${topic}`;
+  // 而不是抽象对象名（「创业」「工作」）。主问题里抽不出动词短语时宁可写
+  // 「觉得该干 / 觉得别干」，也不要端出「反对工作」这种跟主问题对不上的阵营名。
+  const topic = bucket.topic || "";
+  const usable = topic && topic !== "这件事";
+  if (bucket.kind === "support") return usable ? `支持${topic}` : "觉得该干";
+  if (bucket.kind === "oppose") return usable ? `反对${topic}` : "觉得别干";
   return clampText(speaker?.clause || "", LABEL_MAX) || "没站队";
 }
 
@@ -541,7 +549,9 @@ function topicPhrase(title, object) {
   const tail = matched ? matched[1] : "";
   const cleaned = tail.replace(/^(去|该|要|还|就)/u, "").replace(/[的了吧呀啊呢]+$/u, "").trim();
   if (cleaned.length >= 2 && cleaned.length <= 6) return cleaned;
-  return object;
+  // 抽不出动词短语就返回空：让标签退回「觉得该干 / 觉得别干」，
+  // 而不是端出「反对工作 / 支持创业」这种跟主问题对不上的名词（真实截图里出过）。
+  return "";
 }
 
 function claimLabel(claim, max = LABEL_MAX) {
@@ -586,6 +596,25 @@ function buildAxis(object, camps) {
 // planStance({ posts, sourceContentId, maxCamps }) → 立场方案
 //   ok=true ：camps 有 2~4 个营，可直接开打
 //   ok=false：fuse.codes 说明为什么吵不起来（UI 走散场卡）
+// 判断型问题的特征：要不要 / 该不该 / 还是 / 值不值 / 有必要 / …吗。
+// 「你都干过什么龌龊的事情？」这种讲故事的问题，评论区没有「该不该」，硬开辩只会造出
+// 「反对考研」这种和主问题毫无关系的阵营（用户实测截图就是这个）。
+const JUDGMENT_QUESTION = /(要不要|该不该|应不应该|是不是|能不能|可不可以|值不值得|值不值|有必要|有没有必要|还是|对吗|对不对|好不好|行不行|怎么办|怎么选|如何选|选哪个|哪个好|怎么看|如何看)/u;
+// 「讲故事」的问题：干过什么 / 做过什么 / 是什么 / 有哪些 …
+// 这类评论区在分享经历，没有「该不该」，硬开辩就会造出「反对考研」这种和主题无关的阵营。
+const STORY_QUESTION = /(干过|做过|经历过|遇到过|碰到过|是什么|什么事|有哪些|什么样的|分享|故事|体验|感受)/u;
+export function isJudgmentQuestion(question) {
+  const body = String(question || "").trim();
+  // 没标题（或标题太短）就别乱熔断
+  if (body.length < 4) return true;
+  if (JUDGMENT_QUESTION.test(body)) return true;
+  if (/吗[？?]?$/u.test(body)) return true;
+  // 明确是讲故事的问题 → 不是判断型
+  if (STORY_QUESTION.test(body)) return false;
+  // 其它问题默认当**可辩**：宁可开辩，也不要因为一句话没识别出来就熔断
+  return true;
+}
+
 export function planStance({ posts, sourceContentId, maxCamps = MAX_CAMPS } = {}) {
   const list = Array.isArray(posts) ? posts.filter((post) => post && typeof post === "object" && post.contentId) : [];
   const ownerPost = list.find((post) => post.contentId === sourceContentId) || null;
@@ -602,7 +631,11 @@ export function planStance({ posts, sourceContentId, maxCamps = MAX_CAMPS } = {}
   }
   const titleTotal = [...titleKeys.values()].reduce((sum, n) => sum + n, 0);
   const sameQuestion = titleTotal > 0 && (Math.max(...titleKeys.values()) / titleTotal) >= 0.7;
-  const usable = usableRaw.map((post, index) => analyzePost(post, index, proposition.object, sameQuestion ? proposition.object : ""));
+  // 只有确认「这就是同一道题」时，才把帖主那边的对象词当成缺省值。
+  // 以前这个 fallback 是无条件套的：帖主正文里出现「创业」，于是「你都干过什么龌龊的事情」
+  // 底下 8 篇讲故事的回答全被归成「创业」，界面上冒出「支持创业 / 反对创业 / 反对考研」。
+  const fallbackObject = sameQuestion ? proposition.object : "";
+  const usable = usableRaw.map((post, index) => analyzePost(post, index, fallbackObject, fallbackObject));
 
   const topics = new Map();
   for (const item of usable) topics.set(item.object, (topics.get(item.object) || 0) + 1);
@@ -631,6 +664,24 @@ export function planStance({ posts, sourceContentId, maxCamps = MAX_CAMPS } = {}
     sameQuestion,
   };
 
+  // 讲故事的题（没有「该不该」）：评论区在分享经历，不是辩论。
+  // 直接按「干货局」熔断，绝不硬造阵营（用户实测：这种题被造出了「反对考研」）。
+  if (!isJudgmentQuestion(proposition.question)) {
+    return {
+      ok: false,
+      object: "这件事",
+      proposition,
+      axis: "",
+      camps: [],
+      sidelines: uniqueById(usable.map((item) => ({ ...item, reason: "这题在讲经历" }))),
+      fuse: {
+        codes: [FUSE_CODE_FOR_STORY],
+        messages: [`这题问的是「${String(proposition.question).slice(0, 18)}」，评论区都在讲自己的经历，没有「该不该」可辩。`],
+      },
+      stats,
+    };
+  }
+
   const fuse = checkFuse({ usable, stats });
   if (fuse) {
     return {
@@ -653,7 +704,12 @@ export function planStance({ posts, sourceContentId, maxCamps = MAX_CAMPS } = {}
     // 只剩一边（或全进观众席）：按一边倒处理，不为了凑两派硬拆。
     // 这种情况的真实原因值得说清楚——「大家其实是一个意思」比「数据不足」有信息量。
     const kept = camps[0] ? camps[0].memberIds : [];
-    const message = camps[0]
+    // 只凑出一派时两种可能，别混为一谈：
+    //   ① 大家真的一边倒（方向占比高）→ one_sided「一致通过」
+    //   ② 根本没人下判断（方向占比低）→ experience_only「干货局」
+    // 以前一律报 one_sided，于是界面上出现「一致通过 · 毫无悬念」配一条 20% 的共识度条。
+    const oneSided = Boolean(camps[0]) && (stats.directionShare >= 0.6 || stats.decisive >= 0.7 * Math.max(1, stats.usable));
+    const message = camps[0] && oneSided
       ? `这几篇基本是一个意思：${camps[0].headline}。找不出对立面，这场吵不起来。`
       : "这几篇都在讲经历或者打太极，没有一个明确表态，吵不起来。";
     return {
@@ -664,7 +720,7 @@ export function planStance({ posts, sourceContentId, maxCamps = MAX_CAMPS } = {}
       camps,
       sidelines: uniqueById([...sidelines, ...usable.filter((item) => !kept.includes(item.contentId))
         .map((item) => ({ ...item, reason: "没有对立面" }))]),
-      fuse: { codes: [FUSE_CODES.ONE_SIDED], messages: [message] },
+      fuse: { codes: [oneSided ? FUSE_CODES.ONE_SIDED : FUSE_CODES.EXPERIENCE_ONLY], messages: [message] },
       stats,
     };
   }

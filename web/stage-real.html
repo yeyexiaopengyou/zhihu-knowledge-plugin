@@ -97,8 +97,15 @@
     stage.waiting(false);
     var wins = document.querySelectorAll(".ds-win");
     for (var i = 0; i < wins.length; i += 1) wins[i].classList.add("is-in");
+    // 共识局没有回合可数：别把它覆盖成 CROSS xx/16
+    var fused = debate.stance && debate.stance.ok === false;
     var counter = document.querySelector(".dm-counter");
-    if (counter) counter.textContent = "CROSS " + String(data.rounds.length).padStart(2, "0") + "/" + (debate.roundTotal || 16);
+    if (counter) {
+      counter.textContent = fused
+        ? "共识局"
+        : "CROSS " + String(data.rounds.length).padStart(2, "0") + "/" + (debate.roundTotal || 16);
+      counter.classList.toggle("is-consensus", Boolean(fused));
+    }
   }, 1500);
 
   if (params.get("drawer") === "1" && stage.toggleCampDrawer && debate.stance && debate.stance.camps[0]) {
