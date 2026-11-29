@@ -7008,3 +7008,444 @@ body[data-view="hut"] #pet {
     animation: none !important;
   }
 }
+
+/* ============================================================
+   街机模式 · 宝箱金币（arcade treasure chest）
+   仅街机模式渲染：DOM 由 app.js 动态挂载，warm / dark 不生成。
+   触发：打开帖子后连续阅读 20s → 开盖 → 金币旋出 → 吸入账户按钮。
+   ============================================================ */
+
+/* ---------- 宝箱气泡（视口固定，不随页面滚动） ---------- */
+[data-theme="arcade"][data-surface="app"] .arc-chest {
+  --lid: 0;
+  --open: 0;
+  --glow: 0;
+  position: fixed;
+  left: var(--arc-chest-x, 54.5%);
+  top: calc(var(--chrome-height, 46px) + 168px);
+  transform: translateX(-50%);
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  font-family: var(--font-pixel, ui-monospace, monospace);
+  opacity: 0;
+  /* 不做淡入：宝箱是常驻 UI，且过渡在后台标签页/无 rAF 环境可能卡在起始帧 */
+}
+
+[data-theme="arcade"][data-surface="app"] .arc-chest.is-mounted.is-on {
+  opacity: 1;
+}
+
+[data-theme="arcade"][data-surface="app"] .arc-chest-panel {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  background: #10182c;
+  border: 2px solid #2de2ff;
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #ff3d9a;
+  display: grid;
+  place-items: center;
+}
+
+/* 像素尾巴，向下 */
+[data-theme="arcade"][data-surface="app"] .arc-chest-panel::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  margin-left: -5px;
+  width: 10px;
+  height: 8px;
+  background:
+    linear-gradient(#2de2ff, #2de2ff) 0 0 / 10px 2px no-repeat,
+    linear-gradient(#2de2ff, #2de2ff) 0 0 / 2px 8px no-repeat,
+    linear-gradient(#2de2ff, #2de2ff) 8px 0 / 2px 8px no-repeat,
+    linear-gradient(#10182c, #10182c) 2px 0 / 6px 8px no-repeat;
+}
+
+/* ---------- 宝箱本体 ---------- */
+[data-theme="arcade"][data-surface="app"] .arc-chest-box {
+  position: relative;
+  width: 48px;
+  height: 48px;
+}
+
+[data-theme="arcade"][data-surface="app"] .arc-chest-base {
+  position: absolute;
+  inset: 0;
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* 箱体在下：只保留盖子以下的身体部分 */
+[data-theme="arcade"][data-surface="app"] .arc-chest-base {
+  clip-path: inset(44% 0 0 0);
+  z-index: 1;
+}
+
+/* 盖子：单独一层，绕底边分 3 帧向上抬起（像素风掀盖，不做 3D 旋转） */
+[data-theme="arcade"][data-surface="app"] .arc-chest-lid {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 48px;
+  height: 21px;
+  overflow: hidden;
+  transform: translateY(calc(var(--lid) * -0.11px));
+  opacity: var(--lid-o, 1);
+  z-index: 3;
+}
+
+[data-theme="arcade"][data-surface="app"] .arc-chest-lid img {
+  display: block;
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* 箱口：盖子抬起后露出的暗腔 + 金色内沿 */
+[data-theme="arcade"][data-surface="app"] .arc-chest-mouth {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: 2px;
+  height: 19px;
+  background: linear-gradient(180deg,
+    #050201 0%,
+    #120803 55%,
+    #1e0f05 85%,
+    #2b1608 100%);
+  box-shadow:
+    inset 0 -1px 0 #ffd54a,
+    inset 0 4px 0 rgba(0, 0, 0, 0.55);
+  opacity: var(--open);
+  z-index: 2;
+}
+
+/* 箱口光柱 */
+[data-theme="arcade"][data-surface="app"] .arc-chest-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 30px;
+  width: 16px;
+  height: 54px;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg,
+    rgba(45, 226, 255, 0) 0%,
+    rgba(45, 226, 255, 0.42) 50%,
+    rgba(45, 226, 255, 0.8) 100%);
+  opacity: var(--glow);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ---------- 气泡文字 ---------- */
+[data-theme="arcade"][data-surface="app"] .arc-chest-cap {
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  color: #e7f6ff;
+  background: #10182c;
+  border: 2px solid #2de2ff;
+  padding: 4px 6px 5px;
+  white-space: nowrap;
+  box-shadow: 2px 2px 0 #ff3d9a;
+}
+
+[data-theme="arcade"][data-surface="app"] .arc-chest-cap[hidden] {
+  display: none;
+}
+
+/* ---------- 金币层 ---------- */
+[data-theme="arcade"][data-surface="app"] .arc-coin-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+[data-theme="arcade"][data-surface="app"] .arc-coin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  image-rendering: pixelated;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+/* HUD 金币总数被金币砸中的脉冲 */
+[data-theme="arcade"][data-surface="app"] .arcade-hud-coins.is-hit {
+  animation: arc-account-hit 200ms steps(2, end) 1;
+}
+
+@keyframes arc-account-hit {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 #ffd54a; }
+  50% { transform: scale(1.12); box-shadow: 0 0 0 3px #ffd54a; }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 #ffd54a; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="arcade"][data-surface="app"] .arcade-hud-coins.is-hit {
+    animation: none;
+  }
+}
+
+/* ===== 形象 / 交通工具：小屋与桌宠的穿戴上身 =====
+   贴图都是 64x64 像素图，按 sprite 坐标（288x344 / 400x400）换算成百分比定位，
+   换主题时不用改这里：颜色全走 --card / --accent / --line。 */
+
+.hut-fox-slot .hut-wear,
+.hut-fox-slot .hut-ride-wrap {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+}
+
+.hut-fox-slot .hut-wear {
+  height: auto;
+  max-width: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  z-index: 4;
+}
+
+.hut-fox-slot .hut-wear-ride {
+  z-index: 4;
+}
+
+.hut-fox-slot .hut-wear-skin {
+  z-index: 5;
+}
+
+/* 侧视骑乘图：400x400，地面线在图片底边，显示时底边贴住脚底线 */
+.hut-fox-slot .hut-ride-wrap {
+  left: calc(50% + var(--hut-ride-shift, 0%));
+  bottom: 2.604%;
+  height: 116.279%;
+  aspect-ratio: 1 / 1;
+  transform: translateX(-50%);
+  overflow: hidden;
+  z-index: 4;
+}
+
+.hut-fox-slot .hut-ride-wrap[hidden] {
+  display: none;
+}
+
+.hut-fox-slot .hut-ride-sheet {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: calc(100% * var(--hut-ride-frames, 1));
+  max-width: none;
+  margin: 0;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* 自行车两帧交替，做出蹬踏 */
+.hut-fox-slot .hut-ride-wrap.is-pedal .hut-ride-sheet {
+  animation: hut-ride-pedal 700ms steps(1, end) infinite;
+}
+
+@keyframes hut-ride-pedal {
+  0%, 49% { margin-left: 0; }
+  50%, 100% { margin-left: -100%; }
+}
+
+/* 骑侧视交通工具时，正面帧让位 */
+.hut-fox.is-riding {
+  background-image: none !important;
+}
+
+.hut-fox.is-riding .hut-fox-sheet {
+  visibility: hidden;
+}
+
+/* 桌宠身上 */
+.pet-body .pet-wear {
+  position: absolute;
+  height: auto;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  z-index: 2;
+}
+
+.pet-body .pet-wear-skin {
+  z-index: 3;
+}
+
+.pet-body .pet-wear[hidden] {
+  display: none;
+}
+
+.pet.is-flip .pet-body .pet-wear {
+  transform-origin: 50% 50%;
+}
+
+/* 商城/背包：已拥有、已佩戴、金币不足 */
+.hut-shop-buy.is-done,
+.hut-shop-buy[disabled] {
+  background: #d8cec0;
+  border-color: #c3b6a6;
+  color: #6b6055;
+  cursor: default;
+}
+
+.hut-shop-feed.is-worn {
+  background: #2f6a55;
+  border-color: #2f6a55;
+  color: #fffdf8;
+}
+
+.hut-shop-item.is-worn .hut-shop-pix {
+  box-shadow: 0 0 0 2px #2f6a55 inset;
+}
+
+[data-theme="dark"][data-surface="app"] .hut-shop-buy.is-done,
+[data-theme="dark"][data-surface="app"] .hut-shop-buy[disabled] {
+  background: #3a3430;
+  border-color: #4a433c;
+  color: #9a9089;
+}
+
+[data-theme="dark"][data-surface="app"] .hut-shop-feed.is-worn {
+  background: #4c9b7c;
+  border-color: #4c9b7c;
+  color: #14100e;
+}
+
+[data-theme="arcade"][data-surface="app"] .hut-shop-buy.is-done,
+[data-theme="arcade"][data-surface="app"] .hut-shop-buy[disabled] {
+  background: #2a2438;
+  border: 2px solid #6b5f8a;
+  color: #8f84a8;
+  border-radius: 0;
+}
+
+[data-theme="arcade"][data-surface="app"] .hut-shop-feed.is-worn {
+  background: var(--cyan, #3ef2e0);
+  border: 2px solid var(--cyan, #3ef2e0);
+  color: #14100e;
+  border-radius: 0;
+  box-shadow: 2px 2px 0 var(--ink, #14100e);
+}
+
+/* 左键功能区的第 4 项「看山小屋」落在右下角 */
+.pet-mood-tools .pet-tool-hut {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+[data-theme="arcade"][data-surface="app"] .pet-mood-tools .pet-tool-hut {
+  border-color: var(--cyan, #3ef2e0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hut-fox-slot .hut-ride-wrap.is-pedal .hut-ride-sheet {
+    animation: none;
+  }
+}
+
+/* 形象 / 交通工具：5 件一排放不下，改成 3 列紧凑卡 */
+#hut-shop-skin-grid,
+#hut-shop-ride-grid,
+#hut-pack-skin-grid,
+#hut-pack-ride-grid {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  padding: 10px 8px;
+}
+
+#hut-shop-skin-grid .hut-shop-pix,
+#hut-shop-ride-grid .hut-shop-pix,
+#hut-pack-skin-grid .hut-shop-pix,
+#hut-pack-ride-grid .hut-shop-pix {
+  width: 52px;
+  height: 52px;
+  margin: 2px auto 6px;
+  /* 深色/街机下棋盘格底是 background-image，只改 background-color 会浮出白格 */
+  background-image: none;
+}
+
+#hut-shop-skin-grid .hut-shop-pix img,
+#hut-shop-ride-grid .hut-shop-pix img,
+#hut-pack-skin-grid .hut-shop-pix img,
+#hut-pack-ride-grid .hut-shop-pix img {
+  width: 40px;
+  height: 40px;
+}
+
+#hut-shop-skin-grid .hut-shop-item,
+#hut-shop-ride-grid .hut-shop-item,
+#hut-pack-skin-grid .hut-shop-item,
+#hut-pack-ride-grid .hut-shop-item {
+  padding: 7px 5px 9px;
+  border-radius: 10px;
+}
+
+#hut-shop-skin-grid .hut-shop-item-name,
+#hut-shop-ride-grid .hut-shop-item-name,
+#hut-pack-skin-grid .hut-shop-item-name,
+#hut-pack-ride-grid .hut-shop-item-name {
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+#hut-shop-skin-grid .hut-shop-price,
+#hut-shop-ride-grid .hut-shop-price,
+#hut-pack-skin-grid .hut-shop-price,
+#hut-pack-ride-grid .hut-shop-price {
+  font-size: 9px;
+  line-height: 1.35;
+  margin-top: 2px;
+}
+
+#hut-shop-skin-grid .hut-shop-owned,
+#hut-shop-ride-grid .hut-shop-owned {
+  font-size: 9px;
+}
+
+#hut-shop-skin-grid .hut-shop-buy,
+#hut-shop-ride-grid .hut-shop-buy,
+#hut-pack-skin-grid .hut-shop-feed,
+#hut-pack-ride-grid .hut-shop-feed {
+  font-size: 10px;
+  padding: 5px 4px;
+  border-radius: 6px;
+}
+
+#hut-shop-skin-grid .hut-shop-actions,
+#hut-shop-ride-grid .hut-shop-actions,
+#hut-pack-skin-grid .hut-shop-actions,
+#hut-pack-ride-grid .hut-shop-actions {
+  margin-top: 6px;
+}
+
+/* 形象/交通工具页藏掉投喂提示，5 张卡才放得下 */
+.hut-shop-panel[data-tab="skin"] .hut-shop-hint,
+.hut-shop-panel[data-tab="ride"] .hut-shop-hint {
+  display: none;
+}
+
+/* 桌宠：交通工具停在脚边（没有侧视骑乘 sprite） */
+.pet-body .pet-wear-ride {
+  z-index: 2;
+}

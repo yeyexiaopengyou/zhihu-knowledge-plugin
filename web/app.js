@@ -2506,6 +2506,7 @@ function applyTheme(mode, persist) {
   syncArcadeDotField();
   syncSoftScrollInertia();
   syncSoftEnterMotion();
+  syncArcadeChest();
   if (next !== "arcade" && arcadeReadPending) finishArcadeRead(true);
   renderArcadeHud();
   if (state.view === "results") {
@@ -2550,6 +2551,7 @@ function setSurface(view) {
   syncArcadeDotField();
   syncSoftScrollInertia();
   syncSoftEnterMotion();
+  syncArcadeChest();
   noteHutWeatherView(view);
 }
 
@@ -2824,7 +2826,9 @@ function grantArcadeProgress(kind, key, xp, coins) {
 function grantArcadeRead(post) {
   const id = String((post && post.contentId) || state.activePostId || "").trim();
   if (!id) return;
-  grantArcadeProgress("post", id, 25, 8);
+  // 街机模式下奖励由「宝箱开盖」结算：连续阅读 20s 才发，金币同步飞出。
+  // 其他模式没有宝箱，仍旧即时发放。
+  armArcadeChest(id);
 }
 
 function grantArcadeTool(slot) {
@@ -2833,6 +2837,404 @@ function grantArcadeTool(slot) {
   if (!id || !tool) return;
   grantArcadeProgress("tool", `${id}:${tool}`, 12, 5);
 }
+
+/* ============================================================
+   街机模式 · 宝箱金币
+   打开帖子后连续阅读 ARCADE_CHEST_MS 才开盖；开盖后金币从箱口
+   冒出、旋转飞入导航栏的「账户」按钮，落地那一刻才真正发奖。
+   只在街机模式挂载，warm / dark 不生成任何 DOM。
+   ============================================================ */
+const ARCADE_CHEST_MS = 20000;
+const ARCADE_READ_REWARD = { xp: 25, coins: 8 };
+
+const CHEST_LID0 = 120;
+const CHEST_LID1 = 320;
+const CHEST_GLOW_AT = 240;
+const CHEST_GLOW_OFF = 1560;
+const CHEST_COIN0 = 320;
+const CHEST_GAP = 70;
+const CHEST_POP = 120;
+const CHEST_FLY = 700;
+
+let arcadeChestTimer = 0;
+let arcadeChestRaf = 0;
+let arcadeChestFallback = 0;
+let arcadeChestStart = 0;
+let arcadeChestPostId = "";
+let arcadeChestPending = false;
+let arcadeChestResizeBound = false;
+let arcadeChestObserver = null;
+let arcadeChestPosTimer = 0;
+let arcadeChestClientW = 0;
+
+function chestClamp01(v) {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function chestCenterOf(el) {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+function isArcadeChestOn() {
+  return state.theme === "arcade" && document.documentElement.dataset.surface === "app";
+}
+
+function arcadeChestCoinCount() {
+  return Math.max(1, ARCADE_READ_REWARD.coins);
+}
+
+function arcadeChestTotal() {
+  return CHEST_COIN0 + (arcadeChestCoinCount() - 1) * CHEST_GAP + CHEST_POP + CHEST_FLY;
+}
+
+function setArcadeChestCap(text, hidden) {
+  const cap = $("arcade-chest-cap");
+  if (!cap) return;
+  cap.textContent = text;
+  cap.hidden = !!hidden;
+}
+
+function resetArcadeChestVisual() {
+  const root = $("arcade-chest");
+  if (!root) return;
+  root.classList.remove("is-open", "is-spent");
+  root.classList.add("is-idle");
+  root.style.setProperty("--lid", "0");
+  root.style.setProperty("--open", "0");
+  root.style.setProperty("--lid-o", "1");
+  root.style.setProperty("--glow", "0");
+  document.querySelectorAll(".arc-coin").forEach((node) => {
+    node.style.opacity = "0";
+    node.style.transform = "translate3d(0,0,0)";
+  });
+  const target = arcadeCoinTargetEl();
+  if (target) target.classList.remove("is-hit");
+}
+
+/* 金币落点：HUD 里的金币总数（账户按钮左边） */
+function arcadeCoinTargetEl() {
+  return document.querySelector(".arcade-hud-coins") || $("nav-account");
+}
+
+/* 金币飞到金币总数框「上方」，碰到附近就消失（不钻进框里） */
+function arcadeCoinTargetPoint(el) {
+  if (!el) return { x: window.innerWidth - 60, y: 30 };
+  const r = el.getBoundingClientRect();
+  return {
+    x: r.left + r.width / 2,
+    y: Math.max(12, r.top - 10),
+  };
+}
+
+/* 宝箱横向锚在两栏中缝：取左栏右边界与右栏左边界的中间 */
+function syncArcadeChestPosition() {
+  const root = $("arcade-chest");
+  if (!root) return;
+  const host = document.querySelector("#view-workbench .workbench");
+  if (!host) return;
+  const main = host.querySelector(".workbench-main");
+  const aside = host.querySelector("aside");
+  let x = 0;
+  if (main && aside) {
+    const mr = main.getBoundingClientRect();
+    const ar = aside.getBoundingClientRect();
+    if (mr.width > 0 && ar.width > 0) x = (mr.right + ar.left) / 2;
+  }
+  if (!x) {
+    const r = host.getBoundingClientRect();
+    x = r.left + r.width * 0.545;
+  }
+  root.style.setProperty("--arc-chest-x", `${Math.round(x)}px`);
+  arcadeChestClientW = document.documentElement.clientWidth;
+}
+
+/* 滚动条出现/消失会让可视宽度变化，中缝随之横移；只在宽度真变了时重算 */
+function onArcadeChestScroll() {
+  if (!arcadeChestClientW) return;
+  if (document.documentElement.clientWidth !== arcadeChestClientW) syncArcadeChestPosition();
+}
+
+/* 视图刚切过来时内容还没撑开，滚动条一出现中缝就左移，补两次重算 */
+function scheduleArcadeChestPosition() {
+  window.requestAnimationFrame(syncArcadeChestPosition);
+  clearTimeout(arcadeChestPosTimer);
+  arcadeChestPosTimer = window.setTimeout(syncArcadeChestPosition, 180);
+}
+
+function mountArcadeChest() {
+  if (!isArcadeChestOn()) return;
+  if ($("arcade-chest")) return;
+  if (!document.querySelector("#view-workbench .workbench")) return;
+
+  const wrap = document.createElement("div");
+  wrap.className = "arc-chest is-idle";
+  wrap.id = "arcade-chest";
+  wrap.setAttribute("aria-hidden", "true");
+  wrap.innerHTML =
+    '<div class="arc-chest-panel">' +
+      '<div class="arc-chest-box">' +
+        '<div class="arc-chest-glow"></div>' +
+        '<img class="arc-chest-base" src="./hut/ui/treasure-chest-16.png" alt="">' +
+        '<div class="arc-chest-mouth"></div>' +
+        '<div class="arc-chest-lid">' +
+          '<img src="./hut/ui/treasure-chest-16.png" alt="">' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="arc-chest-cap" id="arcade-chest-cap" hidden></div>';
+  // 必须挂在 body 上：.view 带 transform，会吃掉 fixed 定位
+  document.body.appendChild(wrap);
+
+  const layer = document.createElement("div");
+  layer.className = "arc-coin-layer";
+  layer.id = "arcade-coin-layer";
+  layer.setAttribute("aria-hidden", "true");
+  document.body.appendChild(layer);
+
+  const n = arcadeChestCoinCount();
+  for (let i = 0; i < n; i += 1) {
+    const coin = document.createElement("img");
+    coin.className = "arc-coin";
+    coin.src = "./hut/ui/coin-16.png";
+    coin.alt = "";
+    coin.setAttribute("aria-hidden", "true");
+    layer.appendChild(coin);
+  }
+
+  if (!arcadeChestResizeBound) {
+    arcadeChestResizeBound = true;
+    window.addEventListener("resize", syncArcadeChestPosition, { passive: true });
+    window.addEventListener("scroll", onArcadeChestScroll, { passive: true });
+  }
+  // 滚动条出现/消失、字体加载完都会让中缝横移，跟着重算
+  if (!arcadeChestObserver && typeof ResizeObserver === "function") {
+    const host = document.querySelector("#view-workbench .workbench");
+    if (host) {
+      arcadeChestObserver = new ResizeObserver(() => syncArcadeChestPosition());
+      arcadeChestObserver.observe(host);
+    }
+  }
+
+  resetArcadeChestVisual();
+  syncArcadeChestPosition();
+  wrap.classList.add("is-mounted");
+}
+
+function unmountArcadeChest() {
+  disarmArcadeChest();
+  const root = $("arcade-chest");
+  if (root) root.remove();
+  const layer = $("arcade-coin-layer");
+  if (layer) layer.remove();
+  const target = arcadeCoinTargetEl();
+  if (target) target.classList.remove("is-hit");
+}
+
+function syncArcadeChest() {
+  if (isArcadeChestOn()) {
+    mountArcadeChest();
+    syncArcadeChestPosition();
+    scheduleArcadeChestPosition();
+  } else {
+    unmountArcadeChest();
+  }
+  const root = $("arcade-chest");
+  if (root) root.classList.toggle("is-on", isArcadeChestOn() && state.view === "workbench");
+}
+
+function stopArcadeChestRaf() {
+  if (arcadeChestRaf) cancelAnimationFrame(arcadeChestRaf);
+  arcadeChestRaf = 0;
+  clearTimeout(arcadeChestFallback);
+  arcadeChestFallback = 0;
+}
+
+/* 打开帖子时调用：重置计时，20s 后开盖。已领过奖励的帖子直接显示「今日已收」。 */
+function armArcadeChest(postId) {
+  const id = String(postId || "").trim();
+  if (!id) return;
+  if (!isArcadeChestOn()) {
+    grantArcadeProgress("post", id, ARCADE_READ_REWARD.xp, ARCADE_READ_REWARD.coins);
+    return;
+  }
+  mountArcadeChest();
+  disarmArcadeChest();
+  const root = $("arcade-chest");
+  if (!root) {
+    // 宝箱没挂上（结构异常）时不吞奖励
+    grantArcadeProgress("post", id, ARCADE_READ_REWARD.xp, ARCADE_READ_REWARD.coins);
+    return;
+  }
+  if (arcadeProgress.posts.includes(id)) {
+    root.classList.remove("is-idle");
+    root.classList.add("is-spent");
+    setArcadeChestCap("今日已收", false);
+    return;
+  }
+  arcadeChestPostId = id;
+  root.classList.add("is-idle");
+  setArcadeChestCap("再读一会儿…", false);
+  arcadeChestTimer = window.setTimeout(openArcadeChest, ARCADE_CHEST_MS);
+}
+
+/* 离开工作台 / 换主题 / 换帖子：断掉计时。已开盖但金币没飞完的，补发奖励。 */
+function disarmArcadeChest() {
+  clearTimeout(arcadeChestTimer);
+  arcadeChestTimer = 0;
+  stopArcadeChestRaf();
+  settleArcadeChest();
+  arcadeChestPostId = "";
+  resetArcadeChestVisual();
+  setArcadeChestCap("", true);
+  // 宝箱挂在 body 上，离开工作台要主动收起来（不依赖视图的显隐）
+  const root = $("arcade-chest");
+  if (root && state.view !== "workbench") root.classList.remove("is-on");
+}
+
+function openArcadeChest() {
+  arcadeChestTimer = 0;
+  const root = $("arcade-chest");
+  if (!root) {
+    settleArcadeChest();
+    return;
+  }
+  arcadeChestPending = true;
+  root.classList.remove("is-idle");
+  root.classList.add("is-open");
+  setArcadeChestCap("", true);
+
+  if (prefersUiMotionReduce()) {
+    root.style.setProperty("--lid", "90");
+    root.style.setProperty("--open", "1");
+    root.style.setProperty("--glow", "0.95");
+    settleArcadeChest();
+    return;
+  }
+
+  arcadeChestStart = performance.now();
+  const total = arcadeChestTotal();
+  const tick = (now) => {
+    const t = now - arcadeChestStart;
+    paintArcadeChest(t);
+    if (t >= total) {
+      arcadeChestRaf = 0;
+      settleArcadeChest();
+      return;
+    }
+    arcadeChestRaf = requestAnimationFrame(tick);
+  };
+  arcadeChestRaf = requestAnimationFrame(tick);
+  // 兜底：后台标签页会暂停 rAF，别让奖励卡在「已开盖未落地」
+  clearTimeout(arcadeChestFallback);
+  arcadeChestFallback = window.setTimeout(() => {
+    arcadeChestFallback = 0;
+    if (arcadeChestPending) settleArcadeChest();
+  }, total + 400);
+}
+
+function paintArcadeChest(t) {
+  const root = $("arcade-chest");
+  if (!root) return;
+
+  const lidP = chestClamp01((t - CHEST_LID0) / (CHEST_LID1 - CHEST_LID0));
+  const lidFrames = Math.ceil(lidP * 3) / 3;
+  root.style.setProperty("--lid", (90 * lidFrames).toFixed(2));
+  root.style.setProperty("--open", lidP > 0 ? "1" : "0");
+
+  const glowOn = t >= CHEST_GLOW_AT && t < CHEST_GLOW_OFF;
+  root.style.setProperty(
+    "--glow",
+    glowOn ? (Math.floor(t / 80) % 2 === 0 ? "0.95" : "0.5") : "0"
+  );
+
+  const mouthEl = root.querySelector(".arc-chest-mouth");
+  const targetEl = arcadeCoinTargetEl();
+  const mouth = mouthEl ? chestCenterOf(mouthEl) : { x: window.innerWidth / 2, y: 200 };
+  const target = arcadeCoinTargetPoint(targetEl);
+  const coins = document.querySelectorAll(".arc-coin");
+
+  for (let i = 0; i < coins.length; i += 1) {
+    const node = coins[i];
+    const local = t - (CHEST_COIN0 + i * CHEST_GAP);
+    if (local < 0 || local > CHEST_POP + CHEST_FLY) {
+      node.style.opacity = "0";
+      continue;
+    }
+    const spread = (i % 2 === 0 ? 1 : -1) * (10 + (i % 4) * 5);
+    const popEnd = { x: mouth.x + spread, y: mouth.y - 36 };
+    let x;
+    let y;
+    let rot;
+    let scale;
+    let op;
+    if (local < CHEST_POP) {
+      const p = local / CHEST_POP;
+      const ps = Math.ceil(p * 4) / 4;
+      x = mouth.x + (popEnd.x - mouth.x) * ps;
+      y = mouth.y + (popEnd.y - mouth.y) * ps;
+      rot = 180 * ps;
+      scale = 1;
+      op = 1;
+    } else {
+      const f = (local - CHEST_POP) / CHEST_FLY;
+      const midY = (popEnd.y + target.y) / 2;
+      const ctrl = {
+        x: popEnd.x + (target.x - popEnd.x) * 0.42,
+        y: Math.max(28, midY - 56),
+      };
+      const u = 1 - f;
+      x = u * u * popEnd.x + 2 * u * f * ctrl.x + f * f * target.x;
+      y = u * u * popEnd.y + 2 * u * f * ctrl.y + f * f * target.y;
+      rot = 180 + 360 * f;
+      scale = 1 - 0.65 * chestClamp01((f - 0.85) / 0.15);
+      op = 1 - chestClamp01((f - 0.9) / 0.1);
+    }
+    node.style.opacity = String(op);
+    node.style.transform =
+      `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) rotate(${rot.toFixed(0)}deg) scale(${scale.toFixed(3)})`;
+  }
+
+  if (t >= arcadeChestTotal() - 40) {
+    root.classList.remove("is-open");
+    root.classList.add("is-spent");
+  }
+}
+
+/* 金币落地那一刻才真正发奖，HUD 数字与飞入动画同步。 */
+function settleArcadeChest() {
+  if (!arcadeChestPending) return;
+  arcadeChestPending = false;
+  stopArcadeChestRaf();
+  const id = arcadeChestPostId;
+  arcadeChestPostId = "";
+
+  const root = $("arcade-chest");
+  if (root) {
+    root.classList.remove("is-idle", "is-open");
+    root.classList.add("is-spent");
+    root.style.setProperty("--lid", "90");
+    root.style.setProperty("--open", "1");
+    root.style.setProperty("--glow", "0");
+  }
+  setArcadeChestCap("今日已收", false);
+  if (!id) return;
+
+  const granted = grantArcadeProgress(
+    "post",
+    id,
+    ARCADE_READ_REWARD.xp,
+    ARCADE_READ_REWARD.coins
+  );
+  if (!granted) return;
+  const target = arcadeCoinTargetEl();
+  if (!target) return;
+  target.classList.remove("is-hit");
+  void target.offsetWidth;
+  target.classList.add("is-hit");
+  window.setTimeout(() => target.classList.remove("is-hit"), 240);
+}
+
 
 
 function canAccountReveal() {
@@ -3152,9 +3554,72 @@ const HUT_SHOP_FOODS = [
   { id: "drumstick", name: "鸡腿", price: 24, intimacy: 10, src: "./hut/food/drumstick.png" },
   { id: "cake", name: "生日蛋糕", price: 32, intimacy: 12, src: "./hut/food/cake.png" }
 ];
-/* 形象 / 交通工具还没有像素图，先占位。每件形状：{ id, name, price, intimacy, src }。第一次换上时按 intimacy 加一次亲密度，再穿同一件不再加。 */
-const HUT_SHOP_SKINS = [];
-const HUT_SHOP_RIDES = [];
+/* 形象 / 交通工具：一次性拥有，永不失去；同类只能戴一件。
+   价格按现实物价拉阶梯，全部不等价（美食 6..32 之上继续往上走）。
+   素材是 64x64 像素图（web/hut/ui/），按原 16px 图的色素块重绘，边缘 1px 描边。 */
+const HUT_SHOP_SKINS = [
+  { id: "necktie", name: "领带", price: 26, intimacy: 2, src: "./hut/ui/necktie.png" },
+  { id: "hard-hat", name: "安全帽", price: 34, intimacy: 3, src: "./hut/ui/hard-hat.png" },
+  { id: "sun-hat", name: "遮阳帽", price: 42, intimacy: 4, src: "./hut/ui/sun-hat.png" },
+  { id: "cape-red", name: "红色短披风", price: 64, intimacy: 6, src: "./hut/ui/cape-red.png" },
+  { id: "cape-orange", name: "橙色短披风", price: 72, intimacy: 7, src: "./hut/ui/cape-orange.png" }
+];
+const HUT_SHOP_RIDES = [
+  { id: "skateboard", name: "滑板", price: 96, intimacy: 8, src: "./hut/ui/skateboard.png" },
+  { id: "kick-scooter", name: "滑板车", price: 128, intimacy: 10, src: "./hut/ui/kick-scooter.png" },
+  { id: "bicycle", name: "自行车", price: 186, intimacy: 14, src: "./hut/ui/bicycle.png" },
+  { id: "motorcycle", name: "摩托车", price: 328, intimacy: 22, src: "./hut/ui/motorcycle.png" },
+  { id: "car", name: "小汽车", price: 520, intimacy: 34, src: "./hut/ui/car.png" }
+];
+
+/* 正面穿戴：坐标是 288x344 sprite 像素，left 以脚底中点为基准。
+   y 是贴图上边缘的 sprite y（脚底 y=335）。 */
+const HUT_WEAR_FRONT = {
+  "hard-hat": { w: 210, cx: 18, y: -70 },
+  "sun-hat": { w: 210, cx: 18, y: -77 },
+  "necktie": { w: 175, cx: 11, y: 105 },
+  "cape-red": { w: 240, cx: 11, y: 79 },
+  "cape-orange": { w: 240, cx: 11, y: 79 },
+  /* 滑板压在脚背上；汽车盖住下半身，只露头和上半身 */
+  "skateboard": { w: 250, cx: 11, y: 218 },
+  "car": { w: 337, cx: 22, y: 45 }
+};
+
+/* 侧视骑乘：ride 图是 400x400，地面线 y=400，画布中心 x=200。
+   ax/ay 是侧视刘看山栅格左上角（1 格 = 8px）。 */
+const HUT_RIDE_SIDE = {
+  "kick-scooter": { src: "./hut/ui/ride-kick-scooter.png", frames: 1, ax: 96, ay: 91, pedal: false },
+  "bicycle": { src: "./hut/ui/ride-bicycle.png", frames: 2, ax: 96, ay: 17, pedal: true },
+  "motorcycle": { src: "./hut/ui/ride-motorcycle.png", frames: 1, ax: 92, ay: 23, pedal: false }
+};
+
+/* 侧视时形象相对侧视锚点的偏移（单位 = 栅格格，1 格 8px） */
+const HUT_SKIN_SIDE = {
+  "hard-hat": { gx: 16, gy: -3, size: 112 },
+  "sun-hat": { gx: 15, gy: -4, size: 128 },
+  "necktie": { gx: 9, gy: 12, size: 64 },
+  "cape-red": { gx: 4, gy: 8, size: 144 },
+  "cape-orange": { gx: 4, gy: 8, size: 144 }
+};
+
+/* 桌宠身上：96x117 的盒子，x 是左边距百分比，y 是上边距百分比，w 是宽度百分比 */
+const HUT_PET_WEAR = {
+  "hard-hat": { x: 50, y: -18, w: 57 },
+  "sun-hat": { x: 50, y: -25, w: 70 },
+  "necktie": { x: 50, y: 34, w: 67 },
+  "cape-red": { x: 50, y: 29, w: 65 },
+  "cape-orange": { x: 50, y: 29, w: 65 },
+  "skateboard": { x: 50, y: 76, w: 84 },
+  "car": { x: 50, y: 34, w: 110 },
+  /* 桌宠没有侧视骑乘 sprite，用侧视车辆单体图盖住下半身 */
+  "kick-scooter": { x: 50, y: 30, w: 78, src: "./hut/ui/side-kick-scooter.png" },
+  "bicycle": { x: 50, y: 26, w: 84, src: "./hut/ui/side-bicycle.png" },
+  "motorcycle": { x: 50, y: 22, w: 88, src: "./hut/ui/side-motorcycle.png" }
+};
+
+const HUT_GEAR_KEY = "zhtan-hut-gear";
+const HUT_WORN_KEY = "zhtan-hut-worn";
+const HUT_FED_KEY = "zhtan-hut-fed-at";
 const HUT_SHOP_OWNED_KEY = "zhtan-hut-shop-owned";
 const HUT_INTIMACY_KEY = "zhtan-hut-intimacy";
 const HUT_SHOP_EASE_OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
@@ -3211,6 +3676,10 @@ let hutPackBusy = false;
 let hutPackTab = "food";
 let hutPackAnims = [];
 let hutIntimacy = 0;
+let hutGear = { skin: {}, ride: {} };
+let hutWorn = { skin: "", ride: "" };
+let hutLastFedAt = 0;
+let hutMoodTimer = 0;
 let hutEquipGranted = { skin: {}, ride: {} };
 let hutIdleTimer = 0;
 let hutIdleOn = false;
@@ -3306,6 +3775,96 @@ function saveHutIntimacy() {
     }));
   } catch (err) {
     /* ignore quota */
+  }
+}
+
+function hutGearList(kind) {
+  return kind === "ride" ? HUT_SHOP_RIDES : kind === "skin" ? HUT_SHOP_SKINS : [];
+}
+
+function hutGearFind(kind, id) {
+  if (!id) return null;
+  return hutGearList(kind).find((row) => row.id === id) || null;
+}
+
+function hutHasGear(kind, id) {
+  return !!(id && hutGear[kind] && hutGear[kind][id]);
+}
+
+function loadHutGear() {
+  hutGear = { skin: {}, ride: {} };
+  try {
+    const raw = JSON.parse(localStorage.getItem(HUT_GEAR_KEY) || "{}");
+    ["skin", "ride"].forEach((kind) => {
+      const src = raw && raw[kind];
+      if (!src || typeof src !== "object") return;
+      Object.keys(src).forEach((id) => {
+        if (hutGearFind(kind, id)) hutGear[kind][id] = true;
+      });
+    });
+  } catch (err) {
+    hutGear = { skin: {}, ride: {} };
+  }
+}
+
+function saveHutGear() {
+  try {
+    localStorage.setItem(HUT_GEAR_KEY, JSON.stringify(hutGear));
+  } catch (err) {
+    /* ignore quota */
+  }
+}
+
+function loadHutWorn() {
+  hutWorn = { skin: "", ride: "" };
+  try {
+    const raw = JSON.parse(localStorage.getItem(HUT_WORN_KEY) || "{}");
+    ["skin", "ride"].forEach((kind) => {
+      const id = raw && raw[kind];
+      /* 只有还拥有着才认这身行头 */
+      if (id && hutHasGear(kind, id)) hutWorn[kind] = String(id);
+    });
+  } catch (err) {
+    hutWorn = { skin: "", ride: "" };
+  }
+}
+
+function saveHutWorn() {
+  try {
+    localStorage.setItem(HUT_WORN_KEY, JSON.stringify(hutWorn));
+  } catch (err) {
+    /* ignore quota */
+  }
+}
+
+function hutWornItem(kind) {
+  return hutGearFind(kind, hutWorn[kind]);
+}
+
+function loadHutFedAt() {
+  try {
+    const n = Number(localStorage.getItem(HUT_FED_KEY));
+    hutLastFedAt = isFinite(n) && n > 0 ? n : 0;
+  } catch (err) {
+    hutLastFedAt = 0;
+  }
+}
+
+function markHutFed(item) {
+  hutLastFedAt = Date.now();
+  try {
+    localStorage.setItem(HUT_FED_KEY, String(hutLastFedAt));
+    if (item && item.name) localStorage.setItem(HUT_FED_KEY + "-name", item.name);
+  } catch (err) {
+    /* ignore quota */
+  }
+}
+
+function hutFedName() {
+  try {
+    return localStorage.getItem(HUT_FED_KEY + "-name") || "";
+  } catch (err) {
+    return "";
   }
 }
 
@@ -3457,6 +4016,209 @@ function renderHutPackFoods() {
   grid.innerHTML = owned.map((item) => hutFoodCardHtml(item, { shop: false })).join("");
 }
 
+/* ---------- 形象 / 交通工具的卡片（格式照「美食」） ---------- */
+function hutGearCardHtml(item, kind, opts) {
+  const shop = !!(opts && opts.shop);
+  const owned = hutHasGear(kind, item.id);
+  const worn = hutWorn[kind] === item.id;
+  const short = shop && !owned && arcadeProgress.coins < item.price;
+  let action = "";
+  if (shop) {
+    action = owned
+      ? '<button type="button" class="hut-shop-buy is-done" disabled>已拥有</button>'
+      : '<button type="button" class="hut-shop-buy" data-gear-buy="' + kind + ":" + item.id + '">兑换</button>';
+  } else {
+    action = worn
+      ? '<button type="button" class="hut-shop-feed is-worn" data-gear-wear="' + kind + ":" + item.id + '">已佩戴</button>'
+      : '<button type="button" class="hut-shop-feed" data-gear-wear="' + kind + ":" + item.id + '">佩戴</button>';
+  }
+  const priceLine = shop
+    ? item.price + " 金币"
+    : (worn ? "佩戴中" : "已拥有");
+  const ownedLine = shop
+    ? '<span class="hut-shop-owned">' + (owned ? "已拥有" : "未拥有") + " · +" + item.intimacy + " 亲密</span>"
+    : '<span class="hut-shop-owned">+' + item.intimacy + " 亲密</span>";
+  return (
+    '<div class="hut-shop-itemWrap">' +
+      '<div class="hut-shop-item' + (short ? " is-short" : "") + (owned ? " is-owned" : "") + (worn ? " is-worn" : "") + '">' +
+        '<span class="hut-shop-pix"><img src="' + item.src + '" alt="" width="64" height="64" draggable="false" /></span>' +
+        '<span class="hut-shop-item-name">' + item.name + "</span>" +
+        '<span class="hut-shop-price">' + priceLine + "</span>" +
+        ownedLine +
+        '<div class="hut-shop-actions">' + action + "</div>" +
+      "</div>" +
+    "</div>"
+  );
+}
+
+function renderHutShopGear(kind) {
+  const grid = $("hut-shop-" + kind + "-grid");
+  if (!grid) return;
+  grid.innerHTML = hutGearList(kind).map((item) => hutGearCardHtml(item, kind, { shop: true })).join("");
+}
+
+function renderHutPackGear(kind) {
+  const grid = $("hut-pack-" + kind + "-grid");
+  if (!grid) return;
+  const owned = hutGearList(kind).filter((item) => hutHasGear(kind, item.id));
+  if (!owned.length) {
+    grid.innerHTML = '<p class="hut-shop-empty">背包里还没有' + (kind === "ride" ? "交通工具" : "形象") + "，去金币商城兑换吧。</p>";
+    return;
+  }
+  grid.innerHTML = owned.map((item) => hutGearCardHtml(item, kind, { shop: false })).join("");
+}
+
+function renderHutGearAll() {
+  ["skin", "ride"].forEach((kind) => {
+    renderHutShopGear(kind);
+    renderHutPackGear(kind);
+  });
+}
+
+function buyHutGear(kind, id) {
+  const item = hutGearFind(kind, id);
+  if (!item || hutHasGear(kind, id)) return;
+  if (arcadeProgress.coins < item.price) {
+    renderHutShopGear(kind);
+    showHutShopNotice("金币不够，还差 " + (item.price - arcadeProgress.coins) + " 枚");
+    return;
+  }
+  arcadeProgress.coins -= item.price;
+  saveArcadeProgress();
+  renderArcadeHud();
+  hutGear[kind][id] = true;
+  saveHutGear();
+  syncHutCoins();
+  renderHutShopGear(kind);
+  renderHutPackGear(kind);
+  showHutShopNotice("已获得" + item.name + "，去背包里佩戴");
+}
+
+function equipHutWear(kind, id) {
+  const item = hutGearFind(kind, id);
+  if (!item || !hutHasGear(kind, id)) return;
+  /* 再点一次同一件就是脱下来；同类只有一件，天然互斥 */
+  hutWorn[kind] = hutWorn[kind] === id ? "" : id;
+  saveHutWorn();
+  if (hutWorn[kind]) grantEquipIntimacy(kind, item);
+  applyHutWornLook();
+  applyPetWornLook();
+  renderHutShopGear(kind);
+  renderHutPackGear(kind);
+  if (hutWorn[kind]) showHutShopNotice("看山戴上了" + item.name);
+}
+
+/* ---------- 穿戴上身：小屋 ---------- */
+function setWearImg(el, src, left, top, width) {
+  if (!el) return;
+  if (el.dataset.src !== src) {
+    el.dataset.src = src;
+    el.setAttribute("src", src);
+  }
+  el.hidden = false;
+  el.style.left = left + "%";
+  el.style.top = top + "%";
+  el.style.width = width + "%";
+  el.style.transform = "translateX(-50%)";
+}
+
+function applyHutWornLook() {
+  const fox = $("hut-fox");
+  if (!fox) return;
+  const skin = hutWornItem("skin");
+  const ride = hutWornItem("ride");
+  const side = ride && HUT_RIDE_SIDE[ride.id] ? HUT_RIDE_SIDE[ride.id] : null;
+
+  /* 侧视骑乘：整只狐换成烘焙好的骑乘 sprite（原正面帧只用来做气泡锚点） */
+  const wrap = $("hut-ride-wrap");
+  const sheet = $("hut-ride-sheet");
+  fox.classList.toggle("is-riding", !!side);
+  if (side) {
+    if (wrap) {
+      wrap.hidden = false;
+      wrap.classList.toggle("is-pedal", !!side.pedal);
+      /* 骑乘图里刘看山的头比画布中心偏右，往左补回来，站的位置才不变 */
+      const headPx = side.ax + 24 * 8;
+      wrap.style.setProperty("--hut-ride-shift", (9.55 - ((headPx - 200) / 288) * 100).toFixed(2) + "%");
+    }
+    if (sheet) {
+      sheet.style.setProperty("--hut-ride-frames", String(side.frames));
+      if (sheet.dataset.src !== side.src) {
+        sheet.dataset.src = side.src;
+        sheet.setAttribute("src", side.src);
+      }
+    }
+  } else if (wrap) {
+    wrap.hidden = true;
+    wrap.classList.remove("is-pedal");
+  }
+
+  /* 正面骑乘（滑板 / 小汽车）：贴图压在刘看山身上 */
+  const rideEl = $("hut-wear-ride");
+  if (rideEl) {
+    const box = ride && !side ? HUT_WEAR_FRONT[ride.id] : null;
+    if (box) setWearImg(rideEl, ride.src, 50 + (box.cx / 288) * 100, (box.y / 344) * 100, (box.w / 288) * 100);
+    else rideEl.hidden = true;
+  }
+
+  /* 形象：正面按 sprite 像素摆；侧视时按骑乘图的锚点换算 */
+  const skinEl = $("hut-wear-skin");
+  if (skinEl) {
+    if (!skin) {
+      skinEl.hidden = true;
+    } else if (side) {
+      const s = HUT_SKIN_SIDE[skin.id];
+      if (!s) {
+        skinEl.hidden = true;
+      } else {
+        const px = side.ax + s.gx * 8;
+        const py = side.ay + s.gy * 8;
+        /* 和骑乘图用同一个水平补偿，帽子才跟得上头 */
+        const shift = 9.55 - (((side.ax + 24 * 8) - 200) / 288) * 100;
+        setWearImg(
+          skinEl,
+          skin.src,
+          50 + shift + (px + s.size / 2 - 200) / 288 * 100,
+          (py - 65) / 344 * 100,
+          (s.size / 288) * 100
+        );
+      }
+    } else {
+      const box = HUT_WEAR_FRONT[skin.id];
+      if (!box) skinEl.hidden = true;
+      else setWearImg(skinEl, skin.src, 50 + (box.cx / 288) * 100, (box.y / 344) * 100, (box.w / 288) * 100);
+    }
+  }
+}
+
+/* ---------- 穿戴上身：桌宠 ---------- */
+function applyPetWornLook() {
+  const skin = hutWornItem("skin");
+  const ride = hutWornItem("ride");
+  const skinEl = $("pet-wear-skin");
+  const rideEl = $("pet-wear-ride");
+  const place = function (el, item) {
+    if (!el) return;
+    const box = item ? HUT_PET_WEAR[item.id] : null;
+    if (!box) {
+      el.hidden = true;
+      return;
+    }
+    const src = box.src || item.src;
+    if (el.dataset.src !== src) {
+      el.dataset.src = src;
+      el.setAttribute("src", src);
+    }
+    el.hidden = false;
+    el.style.left = box.x + "%";
+    el.style.top = box.y + "%";
+    el.style.width = box.w + "%";
+    el.style.transform = "translateX(-50%)";
+  };
+  place(rideEl, ride);
+  place(skinEl, skin);
+}
+
 function showHutShopTab(name) {
   hutShopTab = name === "skin" || name === "ride" ? name : "food";
   document.querySelectorAll("#hut-shop .hut-shop-tab").forEach((tab) => {
@@ -3466,6 +4228,9 @@ function showHutShopTab(name) {
     const on = pane.getAttribute("data-shop-pane") === hutShopTab;
     pane.hidden = !on;
   });
+  /* 形象/交通工具页不需要「投喂拖拽」那段提示，让出高度给卡片 */
+  const panel = document.querySelector("#hut-shop .hut-shop-panel");
+  if (panel) panel.dataset.tab = hutShopTab;
 }
 
 function showHutPackTab(name) {
@@ -3477,6 +4242,8 @@ function showHutPackTab(name) {
     const on = pane.getAttribute("data-pack-pane") === hutPackTab;
     pane.hidden = !on;
   });
+  const panel = document.querySelector("#hut-pack .hut-shop-panel");
+  if (panel) panel.dataset.tab = hutPackTab;
 }
 
 function openHutShop() {
@@ -3495,6 +4262,7 @@ function openHutShop() {
   if (btn) btn.setAttribute("aria-expanded", "true");
   showHutShopTab("food");
   renderHutShopFoods();
+  renderHutGearAll();
   syncHutCoins();
   if (prefersUiMotionReduce()) return;
   hutShopAnims = playHutSideOpen(shop, "100%");
@@ -3559,6 +4327,7 @@ function openHutPack() {
   if (btn) btn.setAttribute("aria-expanded", "true");
   showHutPackTab("food");
   renderHutPackFoods();
+  renderHutGearAll();
   syncHutIntimacy();
   if (prefersUiMotionReduce()) return;
   hutPackAnims = playHutSideOpen(pack, "-100%");
@@ -3829,6 +4598,8 @@ function playHutFeed(item) {
   const layer = $("hut-feed");
   const img = $("hut-feed-food");
   const pop = $("hut-feed-pop");
+  /* 记下这一口的时刻，2 小时内会不定时冒「刚吃完…」 */
+  markHutFed(item);
   if (hutFeedTimer) {
     window.clearTimeout(hutFeedTimer);
     hutFeedTimer = 0;
@@ -4192,8 +4963,46 @@ function speakPetTemporarily(text, ms) {
   }, ms || 5000);
 }
 
-function maybeSpeakPetWeather() {
+/* ===== 投喂后 / 饿了 的头顶弹窗 =====
+   投喂后 2 小时内不定时冒「刚吃完…」，4 小时没投喂冒「好饿啊…」。
+   小屋走 .hut-speech，桌宠走 pet-bubble，文案跟着主题走（样式由 CSS 接管）。 */
+const HUT_FED_HAPPY_MS = 2 * 60 * 60 * 1000;
+const HUT_HUNGRY_MS = 4 * 60 * 60 * 1000;
+
+function hutMoodLine() {
+  const since = hutLastFedAt ? Date.now() - hutLastFedAt : Infinity;
+  if (since > HUT_HUNGRY_MS) {
+    return Math.random() < 0.5 ? "好饿啊…" : "要饿晕了…";
+  }
+  if (hutLastFedAt && since < HUT_FED_HAPPY_MS) {
+    const food = hutFedName();
+    if (!food) return "吃得好饱啊";
+    return Math.random() < 0.5 ? "刚吃完" + food + "，吃得好饱啊" : food + "很好吃，谢谢";
+  }
+  return "";
+}
+
+function hutMoodTick() {
   if (document.documentElement.dataset.surface !== "app") return;
+  if (state.view === "questionnaire") return;
+  const line = hutMoodLine();
+  if (!line) return;
+  if (state.view === "hut") {
+    if (hutShopOpen || hutPackOpen || hutShopBusy || hutPackBusy || hutIdleLocked || hutEating) return;
+    showHutSpeech(line, 3400);
+    return;
+  }
+  speakPetTemporarily(line, 4200);
+}
+
+function startHutMoodLoop() {
+  if (hutMoodTimer) return;
+  hutMoodTimer = window.setInterval(function () {
+    if (Math.random() < 0.45) hutMoodTick();
+  }, 45000);
+}
+
+function maybeSpeakPetWeather() {  if (document.documentElement.dataset.surface !== "app") return;
   if (state.view === "hut" || state.view === "questionnaire") return;
   if (!isWeatherNotable(hutWeather)) return;
   const now = Date.now();
@@ -4943,9 +5752,16 @@ function bumpKwGhost(hitX, hitY) {
 function bindHutShop() {
   loadHutInventory();
   loadHutIntimacy();
+  loadHutGear();
+  loadHutWorn();
+  loadHutFedAt();
   saveHutInventory();
   renderHutShopFoods();
   renderHutPackFoods();
+  renderHutGearAll();
+  applyHutWornLook();
+  applyPetWornLook();
+  startHutMoodLoop();
   syncHutCoins();
   syncHutIntimacy();
   preloadHutIdleFrames();
@@ -5025,6 +5841,29 @@ function bindHutShop() {
     if (!feed) return;
     event.preventDefault();
     feedHutFood(feed.getAttribute("data-shop-feed"));
+  });
+  /* 形象 / 交通工具：商城兑换、背包佩戴 */
+  ["hut-shop-skin-grid", "hut-shop-ride-grid"].forEach(function (id) {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("click", function (event) {
+      const btn = event.target.closest("[data-gear-buy]");
+      if (!btn) return;
+      event.preventDefault();
+      const parts = btn.getAttribute("data-gear-buy").split(":");
+      buyHutGear(parts[0], parts[1]);
+    });
+  });
+  ["hut-pack-skin-grid", "hut-pack-ride-grid"].forEach(function (id) {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("click", function (event) {
+      const btn = event.target.closest("[data-gear-wear]");
+      if (!btn) return;
+      event.preventDefault();
+      const parts = btn.getAttribute("data-gear-wear").split(":");
+      equipHutWear(parts[0], parts[1]);
+    });
   });
 }
 
@@ -5433,6 +6272,8 @@ function showView(name, opts) {
     if (state.view !== "questionnaire") void startQuestionnaire(state.query);
     return;
   }
+  // 离开工作台即视为「连续阅读」中断，宝箱重新计时
+  if (name !== "workbench") disarmArcadeChest();
   if (name === state.view) {
     setSurface(name);
     return;
@@ -11909,7 +12750,9 @@ function tickPet(ts) {
     if (isPetPanelOpen() || state.view === "entry") return;
     if (takeStep) {
       const t = followTarget();
-      if (t) stepToward(t.x, t.y, 5.6, ts);
+      /* 戴了交通工具，靠近鼠标的速率翻倍 */
+      const followSpeed = hutWorn.ride ? 11.2 : 5.6;
+      if (t) stepToward(t.x, t.y, followSpeed, ts);
     }
     return;
   }
@@ -12002,6 +12845,13 @@ function bindPet() {
     event.stopPropagation();
     const slotBtn = event.target.closest("[data-slot]");
     if (slotBtn) {
+      /* 第 4 项「看山小屋」直接进小屋，不走工作台槽位 */
+      if (slotBtn.dataset.slot === "hut") {
+        closePetMood();
+        closePetMenu();
+        showView("hut");
+        return;
+      }
       openWorkbenchSlot(slotBtn.dataset.slot);
       return;
     }

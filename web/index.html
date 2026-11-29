@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261129p" />
+  <link rel="stylesheet" href="./styles.css?v=20261130f" />
   <link rel="stylesheet" href="./cardtape.css?v=20261126d" />
   <link rel="stylesheet" href="./cover.css?v=20261121e" />
   <link rel="stylesheet" href="./debate-stage.css?v=25" />
@@ -296,6 +296,9 @@
                 <span id="hut-speech-text"></span>
               </div>
               <div class="hut-fox" id="hut-fox" role="button" aria-label="刘看山"><img class="hut-fox-sheet" id="hut-fox-sheet" alt="" draggable="false" /></div>
+              <div class="hut-ride-wrap" id="hut-ride-wrap" hidden aria-hidden="true"><img class="hut-ride-sheet" id="hut-ride-sheet" alt="" draggable="false" /></div>
+              <img class="hut-wear hut-wear-ride" id="hut-wear-ride" alt="" draggable="false" hidden />
+              <img class="hut-wear hut-wear-skin" id="hut-wear-skin" alt="" draggable="false" hidden />
               <span class="hut-feed-pop" id="hut-feed-pop" hidden></span>
             </div>
             <div class="hut-floor-foods" id="hut-floor-foods"></div>
@@ -337,16 +340,16 @@
                 </div>
                 <div class="hut-shop-panels">
                   <div class="hut-shop-pane" data-pack-pane="skin" hidden>
-                    <p class="hut-shop-empty">还没有形象。有像素图以后，一件第一次换上会加亲密度。</p>
+                    <div class="hut-shop-grid" id="hut-pack-skin-grid"></div>
                   </div>
                   <div class="hut-shop-pane" data-pack-pane="food">
                     <div class="hut-shop-grid" id="hut-pack-food-grid"></div>
                   </div>
                   <div class="hut-shop-pane" data-pack-pane="ride" hidden>
-                    <p class="hut-shop-empty">还没有交通工具。有像素图以后，一件第一次换上会加亲密度。</p>
+                    <div class="hut-shop-grid" id="hut-pack-ride-grid"></div>
                   </div>
                 </div>
-                <p class="hut-shop-hint">点投喂会把美食放到地板上，件数先少一件。拖到看山身上它才会吃，再加卡片上的亲密度。地上放着超过 8 秒没拖，会收回背包。</p>
+                <p class="hut-shop-hint">点投喂会把美食放到地板上，件数先少一件。拖到看山身上它才会吃，再加卡片上的亲密度。地上放着超过 8 秒没拖，会收回背包。形象和交通工具点「佩戴」就穿到小屋和桌宠身上，再点一次脱下。</p>
               </aside>
             </div>
           </div>
@@ -372,16 +375,16 @@
                 </div>
                 <div class="hut-shop-panels">
                   <div class="hut-shop-pane" data-shop-pane="skin" hidden>
-                    <p class="hut-shop-empty">形象还没有像素图，先空着。以后一件第一次换上会加亲密度。</p>
+                    <div class="hut-shop-grid" id="hut-shop-skin-grid"></div>
                   </div>
                   <div class="hut-shop-pane" data-shop-pane="food">
                     <div class="hut-shop-grid" id="hut-shop-food-grid"></div>
                   </div>
                   <div class="hut-shop-pane" data-shop-pane="ride" hidden>
-                    <p class="hut-shop-empty">交通工具还没有像素图，先空着。以后一件第一次换上会加亲密度。</p>
+                    <div class="hut-shop-grid" id="hut-shop-ride-grid"></div>
                   </div>
                 </div>
-                <p class="hut-shop-hint">金币来自街机阅历：看一篇帖子得 8 枚，用一次工具得 5 枚。亲密度是示意数值，标在卡片上。形象和交通工具还没有像素图，以后第一次换上会加亲密度。美食像素图来自像素坊图库（CC0）。</p>
+                <p class="hut-shop-hint">金币来自街机阅历：看一篇帖子得 8 枚，用一次工具得 5 枚。形象与交通工具买下就永久拥有，同类只能戴一件；第一次佩戴加一次亲密度。美食像素图来自像素坊图库（CC0）。</p>
               </aside>
             </div>
           </div>
@@ -407,6 +410,7 @@
         <button type="button" data-slot="author">AI 帖主</button>
         <button type="button" data-slot="debate">AI 辩驳</button>
         <button type="button" data-slot="fav">收藏卡带</button>
+        <button type="button" data-slot="hut" class="pet-tool-hut">看山小屋</button>
       </div>
       <p class="pet-mood-kicker">表情</p>
       <div class="pet-mood-grid" role="group" aria-label="表情">
@@ -419,6 +423,8 @@
     </div>
     <div class="pet-body" id="pet-body">
       <canvas id="pet-canvas" width="120" height="120" aria-hidden="true"></canvas>
+      <img class="pet-wear pet-wear-ride" id="pet-wear-ride" alt="" draggable="false" hidden />
+      <img class="pet-wear pet-wear-skin" id="pet-wear-skin" alt="" draggable="false" hidden />
       <span class="pet-fallback" aria-hidden="true"></span>
     </div>
     <ul id="pet-menu" class="pet-menu hidden" role="menu">
@@ -480,7 +486,7 @@
   <script src="./pixel-hero.js?v=4"></script>
   <script src="./debate-stage.js?v=30"></script>
   <script src="./cover.js?v=20261125b"></script>
-  <script src="./app.js?v=20261129v"></script>
+  <script src="./app.js?v=20261130f"></script>
   <script src="./debate-collect.js?v=3"></script>
   <dialog id="tape-dialog" class="pane" aria-labelledby="tape-title">
     <h2 id="tape-title">选择要保存的片段</h2>
