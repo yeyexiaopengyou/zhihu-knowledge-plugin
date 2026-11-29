@@ -265,154 +265,287 @@
     return this;
   };
 
-  // ===================== 共识页（原来叫「散场卡」） =====================
-  // 数据不支持开打时，这一页**不能**长得像辩论场：没有甲乙丙丁、没有血条、没有 VS 轴条、
-  // 没有「你的回合」输入框。用户原话：「吵不起来、立场接近的时候，UI 应该特殊一点，
-  // 和能吵起来的甲乙丙丁不一样」。
-  // 所以这里讲的是「大家其实是一边的」：一个等号、一条共识光谱（右边那条永远是空的），
-  // 加上原话证据。读者一眼看到的是「没有对手」，而不是「一场还没开始的比赛」。
+  // ===================== 共识页（数据不支持开打 / 立场太接近） =====================
+  // 设计原则（用户 2026-11-30 拍板，参考另一版 UI 方案）：
+  //   把「报错感/失败感」换成「爽快的共识结论 + 下场找茬的机会」。
+  // 所以这一页不是辩论场：没有甲乙丙丁、没有血条、没有 VS 轴条。
+  // 它是一条「裁判休战宣判」：印章 → 大白话判词 → 共识度 → 高赞金句 → 两个行动按钮。
   var FUSE_KINDS = {
     one_sided: {
-      seal: "共识局",
-      en: "NO OPPOSITION",
-      title: "这几篇其实是一个意思",
-      lead: function (stats) {
-        var pct = Math.round((Number(stats.directionShare) || 0) * 100);
-        return pct >= 50
-          ? pct + "% 的回答站在同一侧，找不出真正反对的人。"
-          : "这些回答站在同一侧，找不出真正反对的人。";
+      seal: "一致通过 · 毫无悬念",
+      en: "UNANIMOUS",
+      bar: true,
+      verdict: function (ctx) {
+        var pct = ctx.pct;
+        var gist = ctx.gist ? `：${ctx.gist}` : "";
+        return (pct >= 50 ? `全网 ${pct}% 的答主都站在同一边` : "全网答主基本都站在同一边") + gist;
       },
-      foot: "想让它吵起来：换一道真有人反对的题，或者挑几篇观点相反的答案。",
+      caption: "缺乏有效反对派，休战",
     },
     lopsided: {
-      seal: "一边倒",
-      en: "LOPSIDED",
-      title: "人数悬殊，这不是辩论，是围观",
-      lead: function (stats) {
-        var camps = stats.camps || [];
-        var big = camps[0] ? camps[0].size : 0;
-        var small = camps[1] ? camps[1].size : 0;
-        return big + " 个人一个声音，对面只剩 " + small + " 个，吵起来也是陪跑。";
+      seal: "碾压局 · 无需开战",
+      en: "NO CONTEST",
+      bar: true,
+      verdict: function (ctx) {
+        return `${ctx.big} 个人一个声音，对面只剩 ${ctx.small} 个，这局没得打`;
       },
-      foot: "想让它吵起来：等对面多几个真反对的人，或者换一道分歧更大的题。",
+      caption: "人数悬殊，算围观不算辩论",
     },
     too_few: {
-      seal: "样本太少",
+      seal: "人数不足 · 暂未开战",
       en: "NOT ENOUGH",
-      title: "能当证据的回答不够",
-      lead: function (stats) {
-        return "只有 " + (stats.usable || 0) + " 篇回答说得上话，撑不起两派。";
+      bar: false,
+      verdict: function (ctx) {
+        return `只有 ${ctx.usable} 篇回答说得上话，凑不齐两派`;
       },
-      foot: "换一道更热的问题，或者等回答多一些再来。",
+      caption: "换个更热的问题，或者等回答多一些",
     },
     mixed_topic: {
-      seal: "跨题了",
+      seal: "跑题了 · 不是一道题",
       en: "MIXED TOPICS",
-      title: "这几篇在回答不同的题",
-      lead: function () {
-        return "硬凑一桌就是跨服聊天，谁也没在回谁的话。";
+      bar: false,
+      verdict: function (ctx) {
+        return "这几篇在回答不同的题，硬凑一桌就是跨服聊天";
       },
-      foot: "挑同一道问题下的回答，才吵得起来。",
+      caption: "挑同一道问题下的回答，才吵得起来",
     },
     experience_only: {
-      seal: "只讲经历",
+      seal: "干货局 · 纯经验分享",
       en: "STORIES ONLY",
-      title: "都在讲自己的经历，没人下判断",
-      lead: function () {
-        return "没有「应该 / 不该」的主张，就没有可辩的立场。";
+      bar: false,
+      verdict: function (ctx) {
+        return "大家都在讲自己的经历，没人下判断，没有可辩的立场";
       },
-      foot: "找那些明确表态的回答，经历帖可以留着当旁证。",
+      caption: "找那些明确表态的回答，经历帖留着当旁证",
     },
   };
 
-  // 共识光谱：把「有多少人站在同一侧」画成一条能一眼看懂的长度条。
-  // camps >= 2（一边倒）时画真实的两块对比；只剩一边时画「同侧 + 空的虚线反对区」，
-  // 那个空区就是这一页的主角——它说明这里没有对手。
-  DebateStage.prototype.buildConsensus = function (stance, kind) {
+  // 共识度 = 同一侧的人数占比（后端算好的 directionShare）；没有就按最大营估算
+  function consensusPct(stance) {
     var stats = stance.stats || {};
-    var camps = (stance.camps || []).slice().sort(function (a, b) {
-      return (b.size || (b.memberIds || []).length) - (a.size || (a.memberIds || []).length);
-    });
-    var box = el("div", "ds-cs");
-    var bar = el("div", "ds-cs-bar");
-
-    if (camps.length >= 2) {
-      // 一边倒：两派人数直接对比，长的那边自己会说话
-      var total = camps.reduce(function (sum, camp) {
-        return sum + (camp.size || (camp.memberIds || []).length || 0);
-      }, 0) || 1;
-      camps.slice(0, 3).forEach(function (camp, i) {
-        var size = camp.size || (camp.memberIds || []).length || 0;
-        var seg = el("div", "ds-cs-seg");
-        seg.style.flex = "0 0 " + Math.max(12, Math.round((size / total) * 100)) + "%";
-        seg.dataset.side = i === 0 ? "lead" : "rival";
-        seg.appendChild(text(el("b"), String(size)));
-        seg.appendChild(text(el("span"), camp.label || ""));
-        bar.appendChild(seg);
-      });
-    } else {
-      // 只剩一边：同侧长度 + 一条空的虚线「反对面」
-      var share = Math.round((Number(stats.directionShare) || 0) * 100);
-      if (!(share > 0)) share = 100;
-      var same = el("div", "ds-cs-seg is-same");
-      same.style.flex = "0 0 " + Math.max(20, Math.min(94, share)) + "%";
-      same.appendChild(text(el("b"), share + "%"));
-      same.appendChild(text(el("span"), "同一侧"));
-      bar.appendChild(same);
-      var none = el("div", "ds-cs-none");
-      none.appendChild(text(el("b"), "0"));
-      none.appendChild(text(el("span"), "反对面"));
-      bar.appendChild(none);
+    var share = Number(stats.directionShare);
+    if (!(share > 0)) {
+      var camps = stance.camps || [];
+      var total = camps.reduce(function (sum, camp) { return sum + (camp.size || 0); }, 0);
+      share = total ? (Math.max.apply(null, camps.map(function (c) { return c.size || 0; })) / total) : 0;
     }
-    box.appendChild(bar);
+    var pct = Math.round(share * 100);
+    return pct > 0 && pct <= 100 ? pct : 0;
+  }
 
-    var legend = el("div", "ds-cs-legend");
-    // 两派以上时柱条自己已经写了「人数 + 名字」，再列一遍 legend 是同一句话说两遍；
-    // 只剩一边时才需要 legend 补上「这派人到底自称什么」。
-    (camps.length >= 2 ? [] : camps).forEach(function (camp) {
-      var chip = el("span", "ds-cs-chip");
-      chip.appendChild(text(el("i"), ""));
-      chip.appendChild(text(el("b"), camp.label || "一个意思"));
-      chip.appendChild(text(el("em"), (camp.size || (camp.memberIds || []).length || 0) + " 人"));
-      legend.appendChild(chip);
+  // 判词里那句「大家都说了啥」：取共识派标签 + 最有代表性的一句原话（真原句，不改写）
+  function consensusGist(stance) {
+    var camps = (stance.camps || []).slice().sort(function (a, b) { return (b.size || 0) - (a.size || 0); });
+    var camp = camps[0];
+    if (!camp) return "";
+    var head = String(camp.headline || camp.label || "").replace(/[。\s]+$/u, "");
+    var quote = "";
+    (camp.members || []).some(function (member) {
+      var body = String((member && member.text) || "").replace(/\s+/gu, " ").trim();
+      if (body.length >= 10) { quote = body; return true; }
+      return false;
     });
-    if (legend.childNodes.length) box.appendChild(legend);
+    // 判词里只要一件东西：大家都说了啥。标签够清楚就用标签（「反对辞职开店」），
+    // 标签太抽象（「小规模试试」这类）才补一句真实原话，避免拼成一句绕口令。
+    if (head && head.length <= 16) return head;
+    if (quote) return clampQuote(quote, 34);
+    return head || "";
+  }
+
+  function clampQuote(body, max) {
+    var value = String(body || "").replace(/\s+/gu, " ").trim();
+    if (value.length <= max) return value;
+    return `${value.slice(0, max)}…`;
+  }
+
+  // 共识度进度条：暖色满格 + 右侧留白，直观说明「这不是 AI 偷懒，是评论区真铁板一块」
+  DebateStage.prototype.buildConsensusBar = function (pct, caption) {
+    var box = el("div", "ds-cbar");
+    var head = el("div", "ds-cbar-head");
+    head.appendChild(text(el("span", "ds-cbar-label"), "共识度"));
+    head.appendChild(text(el("b", "ds-cbar-pct"), `${pct}%`));
+    head.appendChild(text(el("span", "ds-cbar-caption"), caption || ""));
+    box.appendChild(head);
+
+    var track = el("div", "ds-cbar-track");
+    var fill = el("div", "ds-cbar-fill");
+    fill.style.width = `${Math.max(6, Math.min(100, pct))}%`;
+    track.appendChild(fill);
+    track.appendChild(text(el("span", "ds-cbar-rest"), "反对面 0"));
+    box.appendChild(track);
     return box;
   };
 
-  // 原话证据：只摆真实原句（后端 quoteOf 挑出来的整句），不摆规则切出来的半截
-  DebateStage.prototype.buildFuseEvidence = function (stance) {
+  // 高赞神评 · 观众席：2–3 条真实原句，带作者与「看原帖」
+  DebateStage.prototype.buildFuseQuotes = function (stance) {
     var seen = {};
     var quotes = [];
-    var push = function (row) {
+    var push = function (row, campLabel) {
       var body = String((row && row.text) || "").replace(/\s+/gu, " ").trim();
       if (!body || body.length < 6 || seen[body]) return;
       seen[body] = true;
-      quotes.push({ name: row.authorName || "匿名", text: body, url: row.url || "" });
+      quotes.push({
+        name: (row && row.authorName) || "匿名用户",
+        text: body,
+        url: (row && row.url) || "",
+        votes: Number(row && row.votes) || 0,
+        camp: campLabel || "",
+      });
     };
-    (stance.camps || []).forEach(function (camp) {
-      (camp.members || []).slice(0, 2).forEach(push);
+    // 先取共识派成员（有赞数的排前面），再补上观众席里没表态的人
+    var camps = (stance.camps || []).slice().sort(function (a, b) { return (b.size || 0) - (a.size || 0); });
+    camps.forEach(function (camp) {
+      (camp.members || []).slice().sort(function (a, b) { return (b.votes || 0) - (a.votes || 0); }).forEach(function (member) {
+        push(member, camp.label);
+      });
     });
-    (stance.sidelines || []).forEach(push);
-    quotes = quotes.slice(0, 3);
+    (stance.sidelines || []).forEach(function (seat) { push(seat, "观众席"); });
+    quotes = quotes.slice(0, 2);
     if (!quotes.length) return null;
 
-    var box = el("div", "ds-fuse-quotes");
-    box.appendChild(text(el("h3"), "他们其实是这么说的"));
+    var box = el("div", "ds-quotes");
+    box.appendChild(text(el("h3", "ds-quotes-title"), "高赞神评 · 观众席"));
     quotes.forEach(function (quote) {
-      var row = el("p", "ds-fuse-quote");
-      row.appendChild(text(el("b"), quote.name));
-      row.appendChild(text(el("span"), quote.text));
+      var card = el("div", "ds-quote");
+      card.appendChild(text(el("span", "ds-quote-mark"), "💬"));
+      var body = el("div", "ds-quote-body");
+      body.appendChild(text(el("p", "ds-quote-text"), `“${quote.text}”`));
+      var foot = el("p", "ds-quote-foot");
+      foot.appendChild(text(el("span", "ds-quote-author"), `—— ${quote.name}`));
+      if (quote.votes > 0) foot.appendChild(text(el("span", "ds-quote-votes"), `👍 ${quote.votes}`));
       if (quote.url) {
         var link = el("a", "ds-fuse-link");
         link.href = quote.url;
         link.target = "_blank";
         link.rel = "noreferrer";
-        text(link, "看原帖");
-        row.appendChild(link);
+        text(link, "看原帖 ↗");
+        foot.appendChild(link);
       }
-      box.appendChild(row);
+      body.appendChild(foot);
+      card.appendChild(body);
+      box.appendChild(card);
     });
+    return box;
+  };
+
+  // 底部两个行动按钮：一个让人自己下场开战，一个换一盘更辣的。
+  // 两个都只在宿主（app.js）提供了回调时才可点，否则明确告诉用户「预览页没有这个能力」，
+  // 不做「点了没反应」的假按钮。
+  DebateStage.prototype.buildFuseActions = function (stance, claim) {
+    var self = this;
+    var box = el("div", "ds-cactions");
+
+    var challenge = el("button", "ds-cta is-primary");
+    challenge.type = "button";
+    challenge.appendChild(text(el("span", "ds-cta-emoji"), "🔥"));
+    challenge.appendChild(text(el("span", "ds-cta-text"), "我来当反方 · 强行开战"));
+    box.appendChild(challenge);
+
+    var swap = el("button", "ds-cta");
+    swap.type = "button";
+    swap.appendChild(text(el("span", "ds-cta-text"), "换个有火药味的话题"));
+    swap.appendChild(text(el("span", "ds-cta-arrow"), "→"));
+    box.appendChild(swap);
+
+    var note = el("p", "ds-cactions-note");
+    box.appendChild(note);
+
+    // 输入区默认收起：点主按钮才展开，免得一进来就是一张表单
+    var form = el("form", "ds-cform");
+    form.hidden = true;
+    var label = el("label", "ds-cform-label");
+    label.appendChild(text(el("span"), "你的反驳（一句话就行）"));
+    var input = document.createElement("textarea");
+    input.className = "ds-cform-input";
+    input.rows = 2;
+    input.maxLength = 120;
+    form.appendChild(label);
+    form.appendChild(input);
+    var row = el("div", "ds-cform-row");
+    var submit = text(el("button", "owner-btn"), "开战");
+    submit.type = "submit";
+    var cancel = text(el("button", "ds-cform-cancel"), "算了");
+    cancel.type = "button";
+    row.appendChild(submit);
+    row.appendChild(cancel);
+    form.appendChild(row);
+    box.appendChild(form);
+
+    var example = (this.options && this.options.challengeExample) || "如果我有独家低成本货源、房租也能谈到七折呢？";
+
+    var setNote = function (message, isError) {
+      text(note, message || "");
+      note.hidden = !message;
+      note.classList.toggle("is-error", Boolean(isError));
+    };
+
+    challenge.addEventListener("click", function () {
+      if (typeof self.options?.onChallenge !== "function") {
+        setNote("预览页没有接上「强行开战」，在真实界面里这里会直接开打。", true);
+        return;
+      }
+      form.hidden = false;
+      if (!input.value.trim()) input.value = example;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      setNote("AI 找不到反对派，那就你来当：这句说完，共识派会轮番回你。");
+    });
+
+    cancel.addEventListener("click", function () {
+      form.hidden = true;
+      setNote("");
+    });
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var body = String(input.value || "").replace(/\s+/gu, " ").trim();
+      if (body.length < 4) {
+        setNote("再写长一点，至少 4 个字，不然对方没法接。", true);
+        return;
+      }
+      if (typeof self.options?.onChallenge !== "function") {
+        setNote("预览页没有接上「强行开战」。", true);
+        return;
+      }
+      submit.disabled = true;
+      setNote("正在挂上反方席位…");
+      Promise.resolve(self.options.onChallenge(body))
+        .then(function (result) {
+          submit.disabled = false;
+          if (result && result.ok === false) {
+            setNote((result && result.message) || "开战失败，再试一次。", true);
+            return;
+          }
+          setNote("开战了：你是孤胆反方，共识派会一个个回你。");
+        })
+        .catch(function () {
+          submit.disabled = false;
+          setNote("开战失败，再试一次。", true);
+        });
+    });
+
+    swap.addEventListener("click", function () {
+      if (typeof self.options?.onSwitchTopic !== "function") {
+        setNote("预览页没有接上「换个话题」，在真实界面里这里会去换一盘更辣的。", true);
+        return;
+      }
+      swap.disabled = true;
+      setNote("正在找一盘能吵起来的…");
+      Promise.resolve(self.options.onSwitchTopic())
+        .then(function (result) {
+          swap.disabled = false;
+          if (result && result.ok === false) {
+            setNote((result && result.message) || "没找到能吵起来的选题，再试一次。", true);
+            return;
+          }
+          setNote("");
+        })
+        .catch(function () {
+          swap.disabled = false;
+          setNote("换话题失败，再试一次。", true);
+        });
+    });
+
     return box;
   };
 
@@ -420,60 +553,70 @@
     this.root.classList.add("ds-fuse-stage");
     // 街机主题下把舞台的网格/扫描线一起铺上：一张卡浮在纯黑里，看着像没做完
     this.mountFxLayer();
+
     var codes = (stance.fuse && stance.fuse.codes) || [];
-    // 归一化：lopsided 单独一型（有对手但太弱），其余按第一个原因
     var kind = codes.indexOf("lopsided") > -1 ? "lopsided" : (codes[0] || "one_sided");
     var copy = FUSE_KINDS[kind] || FUSE_KINDS.one_sided;
-    this.root.dataset.fuse = kind; // CSS 按类型换色，三种皮肤各自实现
+    this.root.dataset.fuse = kind;
+
+    var camps = (stance.camps || []).slice().sort(function (a, b) { return (b.size || 0) - (a.size || 0); });
+    var usable = Number(stance.stats && stance.stats.usable) || 0;
+    var ctx = {
+      useful: usable,
+      usable,
+      pct: consensusPct(stance),
+      gist: consensusGist(stance),
+      big: camps[0] ? (camps[0].size || 0) : 0,
+      small: camps[1] ? (camps[1].size || 0) : 0,
+    };
 
     var wrap = el("div", "ds-fuse");
     wrap.dataset.fuse = kind;
 
-    // ① 徽标：等号代替 VS，明确「这里没有对立面」
-    var seal = el("div", "ds-fuse-seal");
-    seal.appendChild(text(el("b"), kind === "lopsided" ? "≠" : "＝"));
-    var sealText = el("div", "ds-fuse-seal-text");
-    sealText.appendChild(text(el("strong"), copy.seal));
-    sealText.appendChild(text(el("span"), copy.en));
-    seal.appendChild(sealText);
+    // ① 裁判休战印章（替代「这场吵不起来」的生硬标题）
+    var seal = el("div", "ds-seal");
+    seal.appendChild(text(el("b", "ds-seal-main"), copy.seal));
+    seal.appendChild(text(el("span", "ds-seal-en"), copy.en));
     wrap.appendChild(seal);
 
-    // ② 主问题 + 一句话结论（结论随原因变，不写死「这场吵不起来」）
+    // ② 主问题 + 大号大白话判词
     var head = el("div", "ds-fuse-head");
     var question = (stance.proposition && stance.proposition.question) || this.debate.topicQuery || "";
     head.appendChild(text(el("h2", "ds-fuse-title"), question));
-    head.appendChild(text(el("p", "ds-fuse-lead"), copy.title));
+    head.appendChild(text(el("p", "ds-verdict"), copy.verdict(ctx)));
     wrap.appendChild(head);
 
-    // ③ 后端给的原始理由（保留，人都看得懂；跟结论重复的就跳过）
+    // ③ 共识度进度条（只有真跟立场有关的两型才画）
+    if (copy.bar && ctx.pct > 0) {
+      wrap.appendChild(this.buildConsensusBar(ctx.pct, copy.caption));
+    } else if (kind === "lopsided") {
+      wrap.appendChild(text(el("p", "ds-fuse-caption"), copy.caption));
+    }
+
+    // ④ 高赞金句
+    var quotes = this.buildFuseQuotes(stance);
+    if (quotes) wrap.appendChild(quotes);
+
+    // ⑤ 后端原始理由（保留一句，人话、可核对）
     var messages = ((stance.fuse && stance.fuse.messages) || []).filter(Boolean);
-    if (messages.length) {
+    if (messages.length && !copy.bar) {
       var reasons = el("ul", "ds-fuse-reasons");
-      messages.forEach(function (msg) {
+      messages.slice(0, 1).forEach(function (msg) {
         reasons.appendChild(text(el("li"), msg));
       });
       wrap.appendChild(reasons);
     }
 
-    // ④ 共识光谱（这一页的主角）—— 只在「立场太近」这类原因下画。
-    // 样本太少 / 跨题 / 纯经历 这三种跟「站在哪边」没关系，画一条 88% 的进度条
-    // 等于拿 2 篇回答编一个精确数字出来（实测就是这么假）。
-    if (kind === "one_sided" || kind === "lopsided") {
-      wrap.appendChild(this.buildConsensus(stance, kind));
+    // ⑥ 两个行动按钮
+    wrap.appendChild(this.buildFuseActions(stance, ""));
+    if (!copy.bar) {
+      wrap.appendChild(text(el("p", "ds-fuse-foot"), copy.caption));
     }
-
-    // ⑤ 原话证据
-    var evidence = this.buildFuseEvidence(stance);
-    if (evidence) wrap.appendChild(evidence);
-
-    // ⑥ 下一步（说的是「怎么才能吵起来」，不是「下一轮」）
-    var foot = el("div", "ds-fuse-foot");
-    foot.appendChild(text(el("span", "ds-fuse-foot-lead"), copy.foot));
-    wrap.appendChild(foot);
 
     this.root.appendChild(wrap);
     return this;
   };
+
   // ===================== 血条（阶段 6） =====================
   // 每阵营一条：被抓到逻辑谬误 = 暴击扣血，血条旁边飘「-12 逻辑漏洞」。
   DebateStage.prototype.buildHpRow = function (camps) {
@@ -1804,8 +1947,11 @@
   if (!window.DebateFx) window.DebateFx = { enabled: true };
 
   window.DebateStage = {
-    create: function (root, debate) {
+    create: function (root, debate, options) {
       var stage = new DebateStage(root);
+      // 宿主回调：共识页的两个行动按钮要用（强行开战 / 换个话题）。
+      // 没有就明确说「预览页没接上」，不做点了没反应的假按钮。
+      stage.options = options || {};
       stage.build(debate);
       // 挂到 window 上：等待条的按钮钩子、对照页、控制台调参都用得到
       window.stage = stage;

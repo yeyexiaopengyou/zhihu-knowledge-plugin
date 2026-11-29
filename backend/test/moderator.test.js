@@ -151,3 +151,39 @@ test("refineCamps：没有模型时原样返回，不抛错", async () => {
   const out = await engine.refineCamps(debate);
   assert.equal(out, debate);
 });
+
+
+// ---------- 强行开战：用户当孤胆反方，1 挑 N ----------
+test("startChallenge：用户那句成为场上一席，共识派轮番回它", () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  // 先把它做成「吵不起来」的样子（真实链路里这时的 stance.ok 是 false）
+  debate.stance = { ...debate.stance, ok: false, camps: [], fuse: { codes: ["one_sided"], messages: ["88% 的回答站在同一边。"] } };
+  const claim = "我有独家低成本货源，房租还能谈到七折。";
+  const out = engine.startChallenge(debate, claim);
+  assert.equal(out.stance.ok, true, "开战后必须是能打的局面");
+  assert.equal(out.stance.mode, "challenge");
+  assert.equal(out.stance.camps.length, 2, "两派：共识派 + 你");
+  assert.equal(out.stance.camps[1].campId, "you");
+  assert.equal(out.stance.camps[1].memberIds[0], "challenger");
+  assert.equal(out.stance.camps[1].members[0].text, claim, "你这句话原样上场，不改写");
+  assert.equal(out.challengerClaim, claim);
+  const challenger = out.personas.find((p) => p.personaId === "challenger");
+  assert.ok(challenger, "场上必须有 challenger 这一席");
+  assert.equal(challenger.campId, "you");
+  assert.equal(challenger.belief, claim);
+  assert.ok(Array.isArray(challenger.quotes) && challenger.quotes[0].text === claim, "接口要求 quotes 结构");
+  // 排期：只让 AI 打你，绝不出现「你」自己发言的轮次
+  assert.ok(out.roundPlan.length > 0, "要有排期，否则前端点下一轮会乱");
+  assert.ok(out.roundPlan.every((step) => step.target === "challenger"), "每一轮都该打在你这席上");
+  assert.ok(out.roundPlan.every((step) => step.attacker !== "challenger"), "不能替用户说话");
+  assert.deepEqual(Object.keys(out.hp).sort(), ["consensus", "you"], "血条两条：共识派 + 你");
+});
+
+test("startChallenge：空话/太短直接拒绝，不静默开一场空战", () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  assert.throws(() => engine.startChallenge(debate, ""), /至少/);
+  assert.throws(() => engine.startChallenge(debate, "嗯"), /至少/);
+  assert.throws(() => engine.startChallenge(debate, "x".repeat(130)), /120/);
+});

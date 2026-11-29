@@ -10544,6 +10544,68 @@ init();
     modal.querySelector(".ds-host")?.remove();
   }
 
+  // ===== 共识局的两个出口（按钮在舞台的共识页上） =====
+  // 出口 1：用户自己当孤胆反方，强行开战 → 后端把用户那句变成场上一席（1 挑 N）
+  async function challengeConsensusDebate(claim) {
+    const debate = debateCtl.debate;
+    if (!debate) return { ok: false, message: "这场还没准备好。" };
+    const body = String(claim || "").trim();
+    if (body.length < 4) return { ok: false, message: "再写长一点，至少 4 个字。" };
+    const res = await gatewayPost("/api/debate/challenge", { debate, claim: body });
+    if (!res.ok) {
+      const message = res.code === "invalid_claim"
+        ? (res.message || "这句接不上，换个说法再试。")
+        : (res.code === "client_timeout" ? "模型那头太慢了，再试一次。" : "开战失败，再试一次。");
+      return { ok: false, message };
+    }
+    const next = res.data && res.data.debate;
+    if (!next || !Array.isArray(next.personas) || next.personas.length < 2) {
+      return { ok: false, message: "开战失败：后端没给出可打的局面。" };
+    }
+    debateCtl.debate = next;
+    debateCtl.finished = false;
+    debateCtl.nextIndex = (next.rounds || []).length + 1;
+    debateCtl.prefetch = null;
+    debateCtl.sides = {};
+    setDebateStatus("你是孤胆反方：共识派会一个个回你，随时插话回击。");
+    // 重建舞台：这一局的 stance.ok 已经是 true，会自动切成正常辩论场（血条/阵营/插话）
+    renderDebatePersonas(next);
+    syncDebateControls();
+    return { ok: true };
+  }
+
+  // 出口 2：换一盘真能吵起来的。用内置的「火药味」题去检索，搜到就整盘重开。
+  const HOT_DEBATE_QUERIES = [
+    "年轻人该不该躺平？",
+    "彩礼该不该取消？",
+    "AI 会取代程序员吗？",
+    "要不要辞职去考公？",
+    "毕业该去大厂还是考公？",
+    "该不该听父母的安排？",
+  ];
+  async function switchToHotDebate() {
+    const current = String((debateCtl.debate && debateCtl.debate.topicQuery) || "");
+    const queue = HOT_DEBATE_QUERIES.filter((query) => !current || current.indexOf(query.slice(0, 4)) < 0);
+    let lastError = "";
+    for (const query of queue) {
+      let data = null;
+      try {
+        data = await gatewayGet(`/api/posts/search?q=${encodeURIComponent(query)}&limit=10`);
+      } catch (err) {
+        lastError = "检索失败";
+        continue;
+      }
+      const posts = Array.isArray(data && data.posts) ? data.posts : [];
+      const reason = data && data.meta && data.meta.fallbackReason;
+      if (reason) { lastError = "知乎检索被限流了（" + reason + "）"; continue; }
+      if (posts.length < 3) continue;
+      // 走标准流程：填池子 → 开局 → 名字归纳（和用户自己发起辩驳是同一条路）
+      fillDebateSlot(posts, null, workbenchSeq);
+      return { ok: true };
+    }
+    return { ok: false, message: lastError || "没搜到能吵起来的题，等一下再试。" };
+  }
+
   function mount(debate, rounds) {
     if (!debate || !Array.isArray(debate.personas) || !debate.personas.length || debate.personas.length > 4) return null;
     var host = stageHost();
@@ -10557,7 +10619,10 @@ init();
         // 必须把整个 debate 传进去：舞台要用 stance（阵营/轴条/散场卡）、hp（血条）、
         // roundPlan/roundTotal（混战排期）。之前只传了 topicQuery+personas，
         // 于是正式界面里永远是「1 派 / 两拨人各说各的」、也没有血条和散场卡。
-        stage: window.DebateStage.create(host, debate),
+        stage: window.DebateStage.create(host, debate, {
+          onChallenge: challengeConsensusDebate,
+          onSwitchTopic: switchToHotDebate,
+        }),
       };
       mounted.stage.enter();
       // 用户插话：用当前 debate，调 user-turn（用户那句 + 对方切碎后的回击）

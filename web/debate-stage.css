@@ -1830,19 +1830,20 @@ body:has(.dm-panel) { overflow: hidden; }
 
 /* ==========================================================================
    共识页（数据不支持开打 / 立场太接近）
-   设计原则：这一页**不是**辩论场，所以不能有 VS、血条、甲乙丙丁的任何视觉语言。
-   它的主角是一条「共识光谱」：同侧有多长，右边那条虚线空区就有多长。
+   设计口径：把「报错感」换成「裁判宣判休战 + 共识结论 + 下场找茬」。
+   所以这一页不是辩论场：没有 VS、没有血条、没有甲乙丙丁。
+   结构：休战印章 → 主问题 → 大黄字判词 → 共识度进度条 → 高赞金句 → 两个行动按钮。
    ========================================================================== */
 .ds-stage.ds-fuse-stage { display: flex; align-items: stretch; overflow: auto; }
 .ds-fuse {
-  /* 街机主题下舞台的网格/扫描线/杂物室是 absolute 定位的装饰层（z-index 0–3），
-     不给这里抬一层，共识卡会被它们盖住 —— 实测整块被像素杂物室压过去了。 */
+  /* 街机主题下舞台的网格/扫描线/杂物室是 absolute 装饰层（z-index 0–3），
+     不给这里抬一层，共识卡会被它们盖住。 */
   position: relative;
   z-index: 4;
   margin: auto;
   width: 100%;
-  max-width: 640px;
-  padding: 28px 26px 22px;
+  max-width: 660px;
+  padding: 26px 26px 20px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1851,152 +1852,191 @@ body:has(.dm-panel) { overflow: hidden; }
   border-radius: var(--radius, 0);
 }
 
-/* 徽标：等号代替 VS（一边倒是 ≠），左边一枚圆形印，右边两行小字 */
-.ds-fuse-seal { display: flex; align-items: center; gap: 12px; }
-.ds-fuse-seal > b {
-  flex: none;
-  width: 46px; height: 46px;
-  display: grid; place-items: center;
-  font-size: 26px; line-height: 1;
-  color: var(--muted, var(--ds-muted));
-  background: color-mix(in srgb, var(--muted, var(--ds-muted)) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--muted, var(--ds-muted)) 34%, transparent);
-  border-radius: 50%;
+/* ---------- 裁判休战印章 ---------- */
+.ds-seal {
+  align-self: flex-start;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 14px 6px;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  transform: rotate(-2deg);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
-.ds-fuse-seal-text { display: flex; flex-direction: column; gap: 2px; }
-.ds-fuse-seal-text strong { font-size: 14px; font-weight: 600; letter-spacing: 0.04em; color: var(--text, var(--ds-text)); }
-.ds-fuse-seal-text span { font-size: 10px; letter-spacing: 0.18em; color: var(--muted, var(--ds-muted)); }
+.ds-seal-main { font-size: 15px; font-weight: 700; letter-spacing: 0.06em; color: var(--accent); }
+.ds-seal-en { font-size: 9px; letter-spacing: 0.26em; color: color-mix(in srgb, var(--accent) 70%, var(--muted)); }
 
-.ds-fuse-head { display: flex; flex-direction: column; gap: 6px; }
-.ds-fuse-title { margin: 0; font-size: 18px; line-height: 1.45; color: var(--text, var(--ds-text)); }
-.ds-fuse-lead { margin: 0; font-size: 14px; line-height: 1.6; color: var(--text, var(--ds-text)); }
+.ds-fuse-head { display: flex; flex-direction: column; gap: 8px; }
+.ds-fuse-title { margin: 0; font-size: 15px; line-height: 1.5; color: var(--muted, var(--ds-muted)); font-weight: 500; }
+/* 判词：整页最该被读到的一句，大号加粗 */
+.ds-verdict {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.55;
+  font-weight: 700;
+  color: var(--text, var(--ds-text));
+}
 
+/* ---------- 共识度进度条 ---------- */
+.ds-cbar { display: flex; flex-direction: column; gap: 6px; }
+.ds-cbar-head { display: flex; align-items: baseline; gap: 8px; }
+.ds-cbar-label { font-size: 11px; letter-spacing: 0.08em; color: var(--muted, var(--ds-muted)); }
+.ds-cbar-pct { font-size: 17px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.ds-cbar-caption { font-size: 11px; color: var(--muted, var(--ds-muted)); }
+.ds-cbar-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 16px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted, var(--ds-muted)) 14%, transparent);
+  overflow: hidden;
+}
+.ds-cbar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 78%, #fff), var(--accent));
+}
+.ds-cbar-rest {
+  position: absolute;
+  right: 10px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: color-mix(in srgb, var(--muted, var(--ds-muted)) 90%, transparent);
+}
+
+/* ---------- 高赞金句 ---------- */
+.ds-quotes { display: flex; flex-direction: column; gap: 8px; }
+.ds-quotes-title { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: var(--muted, var(--ds-muted)); }
+.ds-quote {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, var(--ds-line));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--muted, var(--ds-muted)) 4%, transparent);
+}
+.ds-quote-mark { flex: none; font-size: 13px; line-height: 1.5; opacity: 0.75; }
+.ds-quote-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ds-quote-text { margin: 0; font-size: 13px; line-height: 1.65; color: var(--text, var(--ds-text)); }
+.ds-quote-foot { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted, var(--ds-muted)); }
+.ds-quote-votes { font-variant-numeric: tabular-nums; }
+.ds-fuse-link { color: var(--accent); text-decoration: none; border-bottom: 1px solid currentColor; white-space: nowrap; }
+
+/* ---------- 两个行动按钮 ---------- */
+.ds-cactions { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+.ds-cta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--text, var(--ds-text));
+  background: var(--card, var(--ds-panel));
+  border: 1px solid var(--line, var(--ds-line));
+  border-radius: 9px;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 120ms ease;
+}
+.ds-cta:hover { border-color: var(--accent); transform: translateY(-1px); }
+.ds-cta:active { transform: none; }
+.ds-cta:disabled { opacity: 0.55; cursor: default; transform: none; }
+/* 主按钮：这一页真正想让人点的那一下 */
+.ds-cta.is-primary {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 8px 20px -12px color-mix(in srgb, var(--accent) 80%, transparent);
+}
+.ds-cta.is-primary:hover { filter: brightness(1.05); }
+.ds-cta-emoji { font-size: 14px; }
+.ds-cta-text { flex: 1 1 auto; }
+.ds-cta-arrow { flex: none; opacity: 0.7; }
+.ds-cactions-note { margin: 0; font-size: 11px; line-height: 1.6; color: var(--muted, var(--ds-muted)); }
+.ds-cactions-note.is-error { color: #d9534f; }
+
+/* 反驳输入区：点主按钮才出现，默认收起 */
+.ds-cform { display: flex; flex-direction: column; gap: 7px; }
+/* 默认收起：类选择器的 display:flex 会盖掉浏览器给 [hidden] 的 display:none，必须显式写一条 */
+.ds-cform[hidden] { display: none; }
+.ds-cform-label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted, var(--ds-muted)); }
+.ds-cform-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text, var(--ds-text));
+  background: var(--bg, var(--ds-bg));
+  border: 1px solid var(--line, var(--ds-line));
+  border-radius: 8px;
+  resize: vertical;
+}
+.ds-cform-input:focus { outline: none; border-color: var(--accent); }
+.ds-cform-row { display: flex; align-items: center; gap: 8px; }
+.ds-cform-cancel {
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--muted, var(--ds-muted));
+  background: transparent;
+  border: 1px solid var(--line, var(--ds-line));
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+/* 非「立场」类原因的补充说明 */
 .ds-fuse-reasons {
-  margin: 0; padding: 10px 12px 10px 28px;
-  display: flex; flex-direction: column; gap: 4px;
+  margin: 0; padding: 9px 12px 9px 26px;
   font-size: 12px; line-height: 1.65;
   color: var(--muted, var(--ds-muted));
   background: color-mix(in srgb, var(--muted, var(--ds-muted)) 7%, transparent);
   border-radius: 8px;
 }
+.ds-fuse-caption, .ds-fuse-foot { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted, var(--ds-muted)); }
+.ds-fuse-foot { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line, var(--ds-line)); }
+.ds-fuse-foot::before { content: "→"; flex: none; }
 
-/* ---------- 共识光谱 ---------- */
-.ds-cs { display: flex; flex-direction: column; gap: 8px; }
-.ds-cs-bar { display: flex; align-items: stretch; gap: 6px; height: 38px; }
-.ds-cs-seg {
-  position: relative;
-  display: flex; flex-direction: column; justify-content: center; gap: 1px;
-  padding: 0 10px;
-  min-width: 0;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--text, var(--ds-text)) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--text, var(--ds-text)) 18%, transparent);
-  overflow: hidden;
-}
-.ds-cs-seg b { font-size: 13px; font-weight: 600; color: var(--text, var(--ds-text)); }
-.ds-cs-seg span {
-  font-size: 11px; color: var(--muted, var(--ds-muted));
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.ds-cs-seg[data-side="rival"] { background: color-mix(in srgb, var(--muted, var(--ds-muted)) 10%, transparent); }
-/* 空的反对区：整页的核心信息——右边什么都没人站 */
-.ds-cs-none {
-  flex: 1 1 auto;
-  min-width: 74px;
-  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1px;
-  border: 1px dashed color-mix(in srgb, var(--muted, var(--ds-muted)) 52%, transparent);
-  border-radius: 7px;
-  color: var(--muted, var(--ds-muted));
-  background: repeating-linear-gradient(
-    135deg,
-    transparent 0 6px,
-    color-mix(in srgb, var(--muted, var(--ds-muted)) 8%, transparent) 6px 12px
-  );
-}
-.ds-cs-none b { font-size: 13px; font-weight: 600; }
-.ds-cs-none span { font-size: 10px; letter-spacing: 0.06em; }
-
-.ds-cs-legend { display: flex; flex-wrap: wrap; gap: 6px; }
-.ds-cs-chip {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 3px 9px 3px 7px;
-  border: 1px solid var(--line, var(--ds-line));
-  border-radius: 999px;
-  font-size: 11px;
-  background: var(--card, var(--ds-panel));
-}
-.ds-cs-chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted, var(--ds-muted)); flex: none; }
-.ds-cs-chip b { font-weight: 600; color: var(--text, var(--ds-text)); }
-.ds-cs-chip em { font-style: normal; color: var(--muted, var(--ds-muted)); }
-
-/* ---------- 原话证据 ---------- */
-.ds-fuse-quotes { display: flex; flex-direction: column; gap: 8px; }
-.ds-fuse-quotes h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted, var(--ds-muted)); letter-spacing: 0.04em; }
-.ds-fuse-quote {
-  margin: 0;
-  padding: 9px 12px;
-  font-size: 12px; line-height: 1.65;
-  color: var(--muted, var(--ds-muted));
-  border-left: 2px solid color-mix(in srgb, var(--muted, var(--ds-muted)) 42%, transparent);
-  background: color-mix(in srgb, var(--muted, var(--ds-muted)) 5%, transparent);
-  border-radius: 0 7px 7px 0;
-}
-.ds-fuse-quote b { color: var(--text, var(--ds-text)); margin-right: 6px; }
-.ds-fuse-link { margin-left: 6px; color: var(--accent); text-decoration: none; border-bottom: 1px solid currentColor; white-space: nowrap; }
-
-.ds-fuse-foot {
-  display: flex; align-items: center; gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line, var(--ds-line));
-  font-size: 12px; line-height: 1.6;
-  color: var(--muted, var(--ds-muted));
-}
-.ds-fuse-foot::before { content: "→"; flex: none; color: var(--muted, var(--ds-muted)); }
-
-/* ---------- 街机皮肤：这一页做成「中场休息」，不是 KO，也不是胜负 ---------- */
+/* ---------- 街机皮肤：中场休息的宣判板，不是 KO ---------- */
 [data-theme="arcade"] .ds-fuse {
-  max-width: 660px;
-  padding: 26px 24px 20px;
+  max-width: 680px;
+  padding: 24px 24px 18px;
   gap: 14px;
   background: #14121c;
   border: 2px solid #2c2640;
   box-shadow: 0 0 0 4px #0b0a0e, 0 0 28px rgba(160, 120, 255, 0.14) inset;
 }
-[data-theme="arcade"] .ds-fuse-seal > b {
-  width: 52px; height: 52px;
-  font-size: 30px;
-  color: #bdb3d8;
-  background: #1b1826;
-  border: 2px solid #37304d;
-  border-radius: 4px;
-  box-shadow: 0 0 0 3px #0b0a0e;
+[data-theme="arcade"] .ds-seal {
+  border-radius: 2px;
+  border-color: #f0b429;
+  background: rgba(240, 180, 41, 0.1);
+  transform: rotate(-3deg);
 }
-[data-theme="arcade"] .ds-fuse-seal-text strong { color: #e8e2ff; font-size: 13px; letter-spacing: 0.16em; }
-[data-theme="arcade"] .ds-fuse-seal-text span { color: #6f678c; font-size: 9px; letter-spacing: 0.3em; }
-[data-theme="arcade"] .ds-fuse-title { color: #efe9ff; font-size: 17px; }
-[data-theme="arcade"] .ds-fuse-lead { color: #b6accf; font-size: 13px; }
+[data-theme="arcade"] .ds-seal-main { color: #ffd166; font-size: 14px; letter-spacing: 0.12em; }
+[data-theme="arcade"] .ds-seal-en { color: #8a7a4a; letter-spacing: 0.3em; }
+[data-theme="arcade"] .ds-fuse-title { color: #8c83a8; font-size: 13px; }
+[data-theme="arcade"] .ds-verdict { color: #ffe9b0; font-size: 18px; }
+[data-theme="arcade"] .ds-cbar-label, [data-theme="arcade"] .ds-cbar-caption { color: #8c83a8; }
+[data-theme="arcade"] .ds-cbar-pct { color: #ffd166; }
+[data-theme="arcade"] .ds-cbar-track { border-radius: 2px; background: #221d33; }
+[data-theme="arcade"] .ds-cbar-fill { border-radius: 2px; background: linear-gradient(90deg, #ff8fab, #f0b429); }
+[data-theme="arcade"] .ds-cbar-rest { color: #6f678c; }
+[data-theme="arcade"] .ds-quotes-title { color: #8c83a8; letter-spacing: 0.16em; }
+[data-theme="arcade"] .ds-quote { background: #191524; border-color: #2f2846; border-radius: 3px; }
+[data-theme="arcade"] .ds-quote-text { color: #d6cff0; }
+[data-theme="arcade"] .ds-quote-foot { color: #6f678c; }
+[data-theme="arcade"] .ds-cta { background: #1b1826; border-color: #3a3354; border-radius: 3px; color: #d6cff0; }
+[data-theme="arcade"] .ds-cta.is-primary { background: #f0b429; border-color: #f0b429; color: #1a1408; }
+[data-theme="arcade"] .ds-cactions-note { color: #8c83a8; }
+[data-theme="arcade"] .ds-cform-input { background: #100d18; border-color: #3a3354; color: #d6cff0; border-radius: 3px; }
+[data-theme="arcade"] .ds-cform-cancel { border-color: #3a3354; color: #8c83a8; border-radius: 3px; }
 [data-theme="arcade"] .ds-fuse-reasons { background: #1a1725; color: #8c83a8; border: 1px solid #2a2440; border-radius: 3px; }
-[data-theme="arcade"] .ds-cs-seg {
-  border-radius: 3px;
-  background: #211d30;
-  border: 1px solid #3a3354;
-}
-[data-theme="arcade"] .ds-cs-seg b { color: #efe9ff; }
-[data-theme="arcade"] .ds-cs-seg span { color: #8c83a8; }
-[data-theme="arcade"] .ds-cs-seg[data-side="rival"] { background: #1b1826; }
-[data-theme="arcade"] .ds-cs-none {
-  border-radius: 3px;
-  border-color: #3f3760;
-  color: #6f678c;
-  background: repeating-linear-gradient(135deg, transparent 0 6px, #1a1725 6px 12px);
-}
-[data-theme="arcade"] .ds-cs-chip { background: #1b1826; border-color: #37304d; border-radius: 3px; }
-[data-theme="arcade"] .ds-cs-chip b { color: #e8e2ff; }
-[data-theme="arcade"] .ds-cs-chip em { color: #6f678c; }
-[data-theme="arcade"] .ds-fuse-quotes h3 { color: #8c83a8; letter-spacing: 0.16em; }
-[data-theme="arcade"] .ds-fuse-quote { background: #181523; border-left-color: #453b66; color: #8c83a8; border-radius: 0 3px 3px 0; }
-[data-theme="arcade"] .ds-fuse-quote b { color: #cfc6e8; }
-[data-theme="arcade"] .ds-fuse-foot { border-top-color: #2a2440; color: #8c83a8; }
+[data-theme="arcade"] .ds-fuse-caption, [data-theme="arcade"] .ds-fuse-foot { color: #8c83a8; border-top-color: #2a2440; }
 
 /* ---------- 阵营血条 ---------- */
 .ds-hp-row {
