@@ -1,0 +1,10 @@
+{
+  "image": "liukanshan-jump-sheet-8x.png",
+  "frameWidth": 296,
+  "frameHeight": 424,
+  "frames": 8,
+  "columns": 8,
+  "rows": 1,
+  "fps": 10,
+  "loop": true
+}

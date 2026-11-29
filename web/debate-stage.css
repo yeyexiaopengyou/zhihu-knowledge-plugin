@@ -1383,7 +1383,9 @@
   overscroll-behavior: contain;
 }
 /* 弹层打开时锁住背后的知乎页（避免往上滚全滚到帖子） */
-body:has(.dm-panel) { overflow: hidden; }
+html.is-debate-open,
+html.is-debate-open body,
+body:has(#debate-modal:not([hidden]) .dm-panel) { overflow: hidden; }
 
 /* 派别 chip + 观点两行不省略 */
 .ds-bar .ds-camp {

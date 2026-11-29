@@ -8,10 +8,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261127e" />
+  <link rel="stylesheet" href="./styles.css?v=20261129p" />
   <link rel="stylesheet" href="./cardtape.css?v=20261126d" />
   <link rel="stylesheet" href="./cover.css?v=20261121e" />
-  <link rel="stylesheet" href="./debate-stage.css?v=21" />
+  <link rel="stylesheet" href="./debate-stage.css?v=22" />
   <link rel="stylesheet" href="./debate-stage-themes.css?v=6" />
   <link rel="stylesheet" href="./debate-collect.css?v=1" />
   <link rel="stylesheet" href="./owner-card.css?v=2" />
@@ -244,6 +244,11 @@
           <p id="account-arcade-stats" class="account-arcade-stats" hidden></p>
           <button type="button" class="btn-primary js-connect-zhihu">连接知乎账户</button>
           <p class="user-hint">正式版需要你在知乎开放平台完成授权后，才能读取公开账户信息。本演示不会打开真实授权页，也不会收集账号或密码。</p>
+          <div class="hut-entry-block">
+            <h2 class="hut-entry-title">看山小屋</h2>
+            <p class="mode-lead hut-entry-lead">刘看山的房间。点按钮后从这里原位展开，关上会收回到这个按钮。</p>
+            <button type="button" id="nav-hut" class="account-entry hut-entry">看山小屋</button>
+          </div>
         </article>
         <article class="account-card">
           <h2>显示模式</h2>
@@ -263,6 +268,124 @@
             </button>
           </div>
         </article>
+      </div>
+    </section>
+
+    <section id="view-hut" class="view" data-view="hut">
+      <div class="page-bar">
+        <button type="button" class="page-back js-back-results" id="hut-back" aria-label="返回账户">
+          <span>返回账户</span>
+        </button>
+      </div>
+      <h1 class="account-title hut-title">看山小屋</h1>
+      <div class="hut-stage">
+        <div class="hut-room" aria-label="看山小屋场景">
+          <div class="hut-wall">
+            <div class="hut-window" aria-hidden="true">
+              <div class="hut-window-glass"></div>
+            </div>
+            <div class="hut-cabinet" aria-hidden="true">
+              <div class="hut-shelf"></div>
+              <div class="hut-shelf"></div>
+            </div>
+          </div>
+          <div class="hut-floor">
+            <div class="hut-fox-slot" id="hut-fox-slot">
+              <div class="hut-fox-shadow" aria-hidden="true"></div>
+              <div class="hut-speech" id="hut-speech" hidden aria-hidden="true">
+                <span id="hut-speech-text"></span>
+              </div>
+              <div class="hut-fox" id="hut-fox" role="button" aria-label="刘看山"><img class="hut-fox-sheet" id="hut-fox-sheet" alt="" draggable="false" /></div>
+              <span class="hut-feed-pop" id="hut-feed-pop" hidden></span>
+            </div>
+            <div class="hut-floor-foods" id="hut-floor-foods"></div>
+            <div class="hut-crumbs" id="hut-crumbs" aria-hidden="true"></div>
+          </div>
+          <div class="hut-room-ui hut-status">
+            <div class="hut-coins" title="街机阅历金币">
+              <span class="hut-coin-dot" aria-hidden="true"></span>
+              <span id="hut-coins-value">0</span>
+              <span>金币</span>
+            </div>
+            <div class="hut-intimacy" title="看山亲密度（示意）">
+              <span class="hut-heart" aria-hidden="true"></span>
+              <span id="hut-intimacy-value">0</span>
+              <span>亲密度</span>
+            </div>
+          </div>
+          <button type="button" class="hut-room-ui hut-pack-open" id="hut-pack-open" aria-expanded="false" aria-controls="hut-pack">背包</button>
+          <button type="button" class="hut-room-ui hut-shop-open" id="hut-shop-open" aria-expanded="false" aria-controls="hut-shop">金币商城</button>
+          <div class="hut-room-hint" id="hut-room-hint" hidden aria-live="polite">
+            <span id="hut-room-hint-text"></span>
+          </div>
+          <div class="hut-pack" id="hut-pack" hidden aria-hidden="true">
+            <button type="button" class="hut-shop-backdrop" id="hut-pack-backdrop" aria-label="关闭背包"></button>
+            <div class="hut-shop-stack">
+              <div class="hut-shop-prelayers" aria-hidden="true">
+                <div class="hut-shop-prelayer hut-shop-prelayer-a"></div>
+                <div class="hut-shop-prelayer hut-shop-prelayer-b"></div>
+              </div>
+              <aside class="hut-shop-panel" aria-label="背包">
+                <div class="hut-shop-head">
+                  <h2>背包</h2>
+                  <button type="button" class="hut-shop-close" id="hut-pack-close">关闭</button>
+                </div>
+                <div class="hut-shop-tabs" role="tablist" aria-label="背包分类">
+                  <button type="button" class="hut-shop-tab" role="tab" data-pack-tab="skin" aria-selected="false">形象</button>
+                  <button type="button" class="hut-shop-tab" role="tab" data-pack-tab="food" aria-selected="true">美食</button>
+                  <button type="button" class="hut-shop-tab" role="tab" data-pack-tab="ride" aria-selected="false">交通工具</button>
+                </div>
+                <div class="hut-shop-panels">
+                  <div class="hut-shop-pane" data-pack-pane="skin" hidden>
+                    <p class="hut-shop-empty">还没有形象。有像素图以后，一件第一次换上会加亲密度。</p>
+                  </div>
+                  <div class="hut-shop-pane" data-pack-pane="food">
+                    <div class="hut-shop-grid" id="hut-pack-food-grid"></div>
+                  </div>
+                  <div class="hut-shop-pane" data-pack-pane="ride" hidden>
+                    <p class="hut-shop-empty">还没有交通工具。有像素图以后，一件第一次换上会加亲密度。</p>
+                  </div>
+                </div>
+                <p class="hut-shop-hint">点投喂会把美食放到地板上，件数先少一件。拖到看山身上它才会吃，再加卡片上的亲密度。地上放着超过 8 秒没拖，会收回背包。</p>
+              </aside>
+            </div>
+          </div>
+          <div class="hut-shop" id="hut-shop" hidden aria-hidden="true">
+            <button type="button" class="hut-shop-backdrop" id="hut-shop-backdrop" aria-label="关闭商城"></button>
+            <div class="hut-shop-stack">
+              <div class="hut-shop-prelayers" aria-hidden="true">
+                <div class="hut-shop-prelayer hut-shop-prelayer-a"></div>
+                <div class="hut-shop-prelayer hut-shop-prelayer-b"></div>
+              </div>
+              <aside class="hut-shop-panel" aria-label="金币商城">
+                <div class="hut-shop-notice" id="hut-shop-notice" hidden aria-live="polite">
+                  <span id="hut-shop-notice-text"></span>
+                </div>
+                <div class="hut-shop-head">
+                  <h2>金币商城</h2>
+                  <button type="button" class="hut-shop-close" id="hut-shop-close">关闭</button>
+                </div>
+                <div class="hut-shop-tabs" role="tablist" aria-label="商城分类">
+                  <button type="button" class="hut-shop-tab" role="tab" data-shop-tab="skin" aria-selected="false">形象</button>
+                  <button type="button" class="hut-shop-tab" role="tab" data-shop-tab="food" aria-selected="true">美食</button>
+                  <button type="button" class="hut-shop-tab" role="tab" data-shop-tab="ride" aria-selected="false">交通工具</button>
+                </div>
+                <div class="hut-shop-panels">
+                  <div class="hut-shop-pane" data-shop-pane="skin" hidden>
+                    <p class="hut-shop-empty">形象还没有像素图，先空着。以后一件第一次换上会加亲密度。</p>
+                  </div>
+                  <div class="hut-shop-pane" data-shop-pane="food">
+                    <div class="hut-shop-grid" id="hut-shop-food-grid"></div>
+                  </div>
+                  <div class="hut-shop-pane" data-shop-pane="ride" hidden>
+                    <p class="hut-shop-empty">交通工具还没有像素图，先空着。以后一件第一次换上会加亲密度。</p>
+                  </div>
+                </div>
+                <p class="hut-shop-hint">金币来自街机阅历：看一篇帖子得 8 枚，用一次工具得 5 枚。亲密度是示意数值，标在卡片上。形象和交通工具还没有像素图，以后第一次换上会加亲密度。美食像素图来自像素坊图库（CC0）。</p>
+              </aside>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -357,7 +480,7 @@
   <script src="./pixel-hero.js?v=4"></script>
   <script src="./debate-stage.js?v=25"></script>
   <script src="./cover.js?v=20261125b"></script>
-  <script src="./app.js?v=20261129m"></script>
+  <script src="./app.js?v=20261129v"></script>
   <script src="./debate-collect.js?v=3"></script>
   <dialog id="tape-dialog" class="pane" aria-labelledby="tape-title">
     <h2 id="tape-title">选择要保存的片段</h2>

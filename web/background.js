@@ -201,6 +201,106 @@ chrome.action.onClicked.addListener(function () {
   });
 });
 
+var HK_WEATHER_URL = "https://api.open-meteo.com/v1/forecast?latitude=22.3373&longitude=114.1747&current=temperature_2m,apparent_temperature,weather_code,precipitation,is_day,relative_humidity_2m&hourly=uv_index&timezone=Asia%2FHong_Kong&forecast_days=1";
+var HK_WEATHER_CACHE_KEY = "zhtanHkWeather";
+var HK_WEATHER_TTL_MS = 45 * 60 * 1000;
+var hkWeatherMem = null;
+
+function pickHourlyUv(hourly, timeIso) {
+  if (!hourly || !hourly.time || !hourly.uv_index) return null;
+  var stamp = String(timeIso || "").slice(0, 13);
+  var i = -1;
+  var j;
+  for (j = 0; j < hourly.time.length; j += 1) {
+    if (String(hourly.time[j]).slice(0, 13) === stamp) {
+      i = j;
+      break;
+    }
+  }
+  if (i < 0) return null;
+  var uv = Number(hourly.uv_index[i]);
+  return isFinite(uv) ? uv : null;
+}
+
+function parseHkWeather(data, prev) {
+  if (!data || !data.current) return null;
+  var cur = data.current;
+  var temp = Number(cur.temperature_2m);
+  var apparent = Number(cur.apparent_temperature);
+  var code = Number(cur.weather_code);
+  var precip = Number(cur.precipitation);
+  if (!isFinite(temp) || !isFinite(code)) return null;
+  var uv = pickHourlyUv(data.hourly, cur.time);
+  return {
+    fetchedAt: Date.now(),
+    place: "香港",
+    temp: temp,
+    apparent: isFinite(apparent) ? apparent : temp,
+    code: code,
+    precip: isFinite(precip) ? precip : 0,
+    uv: uv,
+    isDay: cur.is_day === 1,
+    observedAt: cur.time || "",
+    prevTemp: prev && isFinite(Number(prev.temp)) ? Number(prev.temp) : null,
+    prevFetchedAt: prev && prev.fetchedAt ? prev.fetchedAt : null
+  };
+}
+
+function readWeatherCache(done) {
+  if (hkWeatherMem && (Date.now() - hkWeatherMem.fetchedAt) < HK_WEATHER_TTL_MS) {
+    done(hkWeatherMem);
+    return;
+  }
+  if (!chrome.storage || !chrome.storage.local) {
+    done(hkWeatherMem);
+    return;
+  }
+  chrome.storage.local.get([HK_WEATHER_CACHE_KEY], function (data) {
+    if (chrome.runtime.lastError) {
+      done(hkWeatherMem);
+      return;
+    }
+    var cached = data && data[HK_WEATHER_CACHE_KEY];
+    if (cached && cached.fetchedAt && (Date.now() - cached.fetchedAt) < HK_WEATHER_TTL_MS && isFinite(Number(cached.temp))) {
+      hkWeatherMem = cached;
+      done(cached);
+      return;
+    }
+    done(cached || hkWeatherMem || null);
+  });
+}
+
+function saveWeatherCache(parsed) {
+  hkWeatherMem = parsed;
+  if (!chrome.storage || !chrome.storage.local) return;
+  var obj = {};
+  obj[HK_WEATHER_CACHE_KEY] = parsed;
+  chrome.storage.local.set(obj);
+}
+
+function fetchHkWeather(done) {
+  readWeatherCache(function (cached) {
+    if (cached && cached.fetchedAt && (Date.now() - cached.fetchedAt) < HK_WEATHER_TTL_MS && isFinite(Number(cached.temp))) {
+      done({ ok: true, weather: cached });
+      return;
+    }
+    fetch(HK_WEATHER_URL)
+      .then(function (res) {
+        if (!res || !res.ok) throw new Error("weather http");
+        return res.json();
+      })
+      .then(function (data) {
+        var parsed = parseHkWeather(data, cached);
+        if (!parsed) throw new Error("weather parse");
+        saveWeatherCache(parsed);
+        done({ ok: true, weather: parsed });
+      })
+      .catch(function () {
+        done({ ok: false });
+      });
+  });
+}
+
 chrome.runtime.onMessage.addListener(function (message, _sender, sendResponse) {
   if (!message || !message.type) return;
   if (message.type === "zhtan-open") {
@@ -221,6 +321,13 @@ chrome.runtime.onMessage.addListener(function (message, _sender, sendResponse) {
       openOriginal(message.url, !!message.keep);
     });
     sendResponse({ ok: true });
+    return;
+  }
+  if (message.type === "zhtan-hk-weather") {
+    fetchHkWeather(function (result) {
+      sendResponse(result || { ok: false });
+    });
+    return true;
   }
 });
 

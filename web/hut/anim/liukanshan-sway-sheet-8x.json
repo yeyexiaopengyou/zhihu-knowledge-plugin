@@ -1,0 +1,10 @@
+{
+  "image": "liukanshan-sway-sheet-8x.png",
+  "frameWidth": 312,
+  "frameHeight": 336,
+  "frames": 8,
+  "columns": 8,
+  "rows": 1,
+  "fps": 10,
+  "loop": true
+}

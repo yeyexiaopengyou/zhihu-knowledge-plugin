@@ -1024,7 +1024,8 @@ const KW_FUNCTION = new Set([
   "哪些", "哪个", "还是", "怎样", "为何", "为什么", "多少", "几个", "以及", "或者",
   "如果", "如果有", "因为", "所以", "然后", "还有", "不是", "就是", "真的", "比较", "大家",
   "感觉", "觉得", "应该", "需要", "知道", "看看", "说说", "问问", "有人", "有没有",
-  "要不要", "是不是", "好不好", "会不会", "能不能", "该不该", "什么样", "手里",
+  "要不要", "是不是", "好不好", "会不会", "能不能", "该不该", "不该", "该", "多久", "要", "会",
+  "什么样", "手里",
   "里面", "方面", "情况", "时候", "地方", "东西", "自己", "我们", "你们", "他们",
   "现在", "已经", "一种", "一些", "一起", "一直", "一手", "不要", "没有",
   "之后", "之前", "以后", "以前", "然后", "为了", "对于", "关于", "通过",
@@ -1040,6 +1041,7 @@ const KW_NOUNS = new Set([
   "合同", "实习", "证件", "签注", "医保", "暴雨", "地铁", "海关", "宵夜", "外卖",
   "关口", "早餐", "广告", "房子", "买房", "开店", "租房", "通车", "延误",
   "房价", "楼价", "楼盘", "物业",
+  "程序员", "美军", "贫铀弹", "劣化铀",
 ]);
 
 const KW_VERBS = new Set([
@@ -1047,6 +1049,7 @@ const KW_VERBS = new Set([
   "挂号", "租房", "买房", "就医", "通车", "恢复", "开通", "延误", "北上",
   "购买", "买入", "卖掉", "出租", "求租", "入住", "搬家", "办理", "申请",
   "报名", "投资", "贷款", "还款", "通勤", "换乘",
+  "引爆", "取代", "考研", "受控",
 ]);
 
 const KW_ADJECTIVES = new Set([
@@ -1054,18 +1057,28 @@ const KW_ADJECTIVES = new Set([
 ]);
 
 const KW_UNITS = new Set(["万", "亿", "千万", "百万", "元", "块", "年", "天", "小时", "分钟"]);
+const KW_MEASURE = new Set([
+  ...KW_UNITS,
+  "吨", "岁", "个", "次", "台", "件", "条", "张", "辆", "座", "所", "家", "间",
+  "遍", "趟", "名", "杯", "碗", "份", "套", "圈", "层", "步", "项", "期", "届",
+  "米", "斤", "克", "升", "度", "倍", "本", "篇", "只", "支", "棵", "颗", "粒",
+  "公斤", "千克", "公里", "千米", "厘米", "毫升",
+]);
 const KW_NUMERALS = new Set("一二三四五六七八九十百千万两零半0123456789".split(""));
 const KW_VERB_CHARS = new Set("买卖开关租住吃喝走看找换转办报读考打跑乘骑退订选购置投存取汇缴申签备挂搬拍住".split(""));
-const KW_NOUN_SUFFIX = new Set("房店铺屋楼馆场站园街路巷港口岸证卡费税险餐饭菜业市镇村区湾岛山河湖海线网课班车船机票门厦宅岗塔桥咀价盘".split(""));
+const KW_NOUN_SUFFIX = new Set("房店铺屋楼馆场站园街路巷港口岸证卡费税险餐饭菜业市镇村区湾岛山河湖海线网课班车船机票门厦宅岗塔桥咀价盘员".split(""));
+
+const KW_PUNCT = /^[\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+$/;
+
+function keywordDictTerms() {
+  return [...KW_NOUNS, ...KW_VERBS].filter((word) => word.length >= 2);
+}
 
 function isFunctionWord(word) {
   const token = String(word || "").trim();
-  return !token || QUERY_STOP_WORDS.has(token) || KW_FUNCTION.has(token);
-}
-
-function isQuantity(word) {
-  const token = String(word || "").replace(/\s+/g, "");
-  return /^(?:\d+[万亿]?|[一二三四五六七八九十百千万两零半]+[万亿]?)$/.test(token) && token.length >= 2;
+  if (!token || QUERY_STOP_WORDS.has(token) || KW_FUNCTION.has(token)) return true;
+  if (/^(不|没)(该|要|会|能|好|是|有)$/.test(token)) return true;
+  return false;
 }
 
 function isNumeralToken(word) {
@@ -1073,10 +1086,19 @@ function isNumeralToken(word) {
   return /^\d+$/.test(token) || (token.length >= 1 && [...token].every((ch) => KW_NUMERALS.has(ch)));
 }
 
+function isQuantity(word) {
+  const token = String(word || "").replace(/\s+/g, "");
+  if (!token || token.length < 2) return false;
+  if (/^(?:\d+|[一二三四五六七八九十百千万两零半]+)[万亿]?$/.test(token)) return true;
+  const hit = token.match(/^((?:\d+|[一二三四五六七八九十百千万两零半]+))(.+)$/);
+  return Boolean(hit && isNumeralToken(hit[1]) && KW_MEASURE.has(hit[2]));
+}
+
 function isNounWord(word) {
   const token = String(word || "").trim();
   if (!token || isFunctionWord(token)) return false;
   if (KW_NOUNS.has(token) || isQuantity(token)) return true;
+  if (/^[A-Za-z][A-Za-z0-9]{1,15}$/.test(token)) return true;
   if (token.length >= 2 && KW_NOUN_SUFFIX.has(token.slice(-1))) return true;
   if (/^[\u4e00-\u9fff]{2,4}$/.test(token) && !KW_VERBS.has(token) && !KW_ADJECTIVES.has(token)) {
     return !KW_VERB_CHARS.has(token[0]) || KW_NOUN_SUFFIX.has(token.slice(-1));
@@ -1111,18 +1133,35 @@ function segmentQueryWords(query) {
   return q.split(/([\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+)/).filter(Boolean);
 }
 
+function nextContentToken(tokens, i) {
+  for (let j = i + 1; j < tokens.length; j += 1) {
+    if (!/^[\s]+$/.test(tokens[j]) && !/^[，。！？、；：,.!?]+$/.test(tokens[j])) return { token: tokens[j], index: j };
+  }
+  return null;
+}
+
 function mergeKeywordTokens(tokens) {
+  const dict = keywordDictTerms().sort((a, b) => b.length - a.length);
   const out = [];
   for (let i = 0; i < tokens.length; i += 1) {
     const cur = tokens[i];
-    if (/^[\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+$/.test(cur)) continue;
-    const next = (() => {
-      for (let j = i + 1; j < tokens.length; j += 1) {
-        if (!/^[\s]+$/.test(tokens[j]) && !/^[，。！？、；：,.!?]+$/.test(tokens[j])) return { token: tokens[j], index: j };
-      }
-      return null;
-    })();
-    if (next && isNumeralToken(cur) && KW_UNITS.has(next.token)) {
+    if (KW_PUNCT.test(cur)) continue;
+
+    let joined = "";
+    let dictHit = null;
+    for (let j = i; j < tokens.length && j - i < 6; j += 1) {
+      if (KW_PUNCT.test(tokens[j])) break;
+      joined += tokens[j];
+      if (dict.some((term) => term === joined)) dictHit = { token: joined, index: j };
+    }
+    if (dictHit) {
+      out.push(dictHit.token);
+      i = dictHit.index;
+      continue;
+    }
+
+    const next = nextContentToken(tokens, i);
+    if (next && isNumeralToken(cur) && KW_MEASURE.has(next.token)) {
       out.push(`${cur}${next.token}`.replace(/\s+/g, ""));
       i = next.index;
       continue;
@@ -1156,6 +1195,27 @@ function extractRankKeywords(query) {
     seen.add(id);
     found.push(token);
   };
+
+  const used = new Array(q.length).fill(false);
+  keywordDictTerms()
+    .sort((a, b) => b.length - a.length)
+    .forEach((term) => {
+      let from = 0;
+      while (from <= q.length - term.length) {
+        const at = q.indexOf(term, from);
+        if (at < 0) break;
+        let overlap = false;
+        for (let k = 0; k < term.length; k += 1) {
+          if (used[at + k]) { overlap = true; break; }
+        }
+        if (!overlap) {
+          add(term);
+          for (let k = 0; k < term.length; k += 1) used[at + k] = true;
+        }
+        from = at + 1;
+      }
+    });
+
   mergeKeywordTokens(segmentQueryWords(q)).forEach((word) => {
     if (word.startsWith("如果") && word.length > 2) return;
     add(word);
@@ -1163,7 +1223,8 @@ function extractRankKeywords(query) {
   if (!found.length) {
     queryKeywords(q).forEach((word) => add(word));
   }
-  found.sort((a, b) => {
+  const covered = found.filter((word) => !found.some((other) => other !== word && other.includes(word) && other.length > word.length));
+  covered.sort((a, b) => {
     const ia = q.indexOf(a);
     const ib = q.indexOf(b);
     const posA = ia < 0 ? 999 : ia;
@@ -1171,7 +1232,7 @@ function extractRankKeywords(query) {
     if (b.length !== a.length) return b.length - a.length;
     return posA - posB;
   });
-  return found.slice(0, 8);
+  return covered.slice(0, 8);
 }
 
 function syncRankKeywords(query, force) {
@@ -1224,6 +1285,7 @@ function clearKwDrag() {
   drag.ghost?.remove();
   drag.pill.classList.remove("kw-placeholder");
   if (drag.list.hasPointerCapture(drag.id)) drag.list.releasePointerCapture(drag.id);
+  unlockKwDragScroll();
 }
 
 function renderKwBar() {
@@ -1299,7 +1361,38 @@ function moveKwPlaceholder(drag, index) {
 
 function updateKwDrag(drag) {
   drag.frame = 0;
-  drag.ghost.style.transform = `translate3d(${drag.x - drag.grabX}px, ${drag.y - drag.grabY}px, 0)`;
+  const w = drag.ghost.offsetWidth || 0;
+  const h = drag.ghost.offsetHeight || 0;
+  let left = drag.x - drag.grabX;
+  let top = drag.y - drag.grabY;
+  const box = drag.bounds || kwDragBoundsRect();
+  let hitX = 0;
+  let hitY = 0;
+  if (box) {
+    const maxL = Math.max(box.left, box.right - w);
+    const maxT = Math.max(box.top, box.bottom - h);
+    if (left < box.left) { left = box.left; hitX = -1; }
+    else if (left > maxL) { left = maxL; hitX = 1; }
+    if (top < box.top) { top = box.top; hitY = -1; }
+    else if (top > maxT) { top = maxT; hitY = 1; }
+    const hit = !!(hitX || hitY);
+    if (hit && !drag.atBound) bumpKwGhost(hitX, hitY);
+    drag.atBound = hit;
+    drag.x = Math.max(box.left, Math.min(box.right, drag.x));
+    drag.y = Math.max(box.top, Math.min(box.bottom, drag.y));
+  }
+  let sx = 1;
+  let sy = 1;
+  if (drag.bump && performance.now() < drag.bump.until) {
+    sx = drag.bump.sx;
+    sy = drag.bump.sy;
+    drag.frame = requestAnimationFrame(function () { updateKwDrag(drag); });
+  } else {
+    drag.bump = null;
+  }
+  const ox = (1 - sx) * w / 2;
+  const oy = (1 - sy) * h / 2;
+  drag.ghost.style.transform = "translate3d(" + (left + ox) + "px, " + (top + oy) + "px, 0) scale(" + sx + ", " + sy + ")";
   const index = kwDropIndex(drag);
   moveKwPlaceholder(drag, index < 0 ? drag.originalIndex : index);
   return index;
@@ -1342,6 +1435,7 @@ function bindKeywordDrag() {
   list.addEventListener("pointermove", event => {
     const drag = kwDrag;
     if (!drag || event.pointerId !== drag.id) return;
+    if (drag.ghost) event.preventDefault();
     drag.x = event.clientX;
     drag.y = event.clientY;
     if (!drag.ghost) {
@@ -1356,11 +1450,14 @@ function bindKeywordDrag() {
       drag.pill.classList.add("kw-placeholder");
       document.body.append(ghost);
       drag.ghost = ghost;
+      drag.bounds = kwDragBoundsRect();
+      drag.atBound = false;
+      lockKwDragScroll();
       updateKwDrag(drag);
     } else if (!drag.frame) {
       drag.frame = requestAnimationFrame(() => updateKwDrag(drag));
     }
-  });
+  }, { passive: false });
   list.addEventListener("pointerup", event => {
     if (event.pointerId !== kwDrag?.id) return;
     kwDrag.x = event.clientX;
@@ -2436,11 +2533,7 @@ function setSurface(view) {
   document.body.dataset.view = view;
   const dock = $("results-assistant");
   const assistant = $("pet");
-  if (view === "results" && assistant.parentElement !== dock) {
-    dock.open = false;
-    dock.dataset.serious = String(/坠|遇难|身亡|死亡|灾|伤亡|失踪|案件|事故|袭击|刑事|性侵|通报/.test(state.query));
-    dock.append(assistant);
-  } else if (view !== "results" && assistant.parentElement === dock) {
+  if (assistant && dock && assistant.parentElement === dock) {
     document.body.append(assistant);
   }
   if (surface === "zhihu") {
@@ -2457,6 +2550,7 @@ function setSurface(view) {
   syncArcadeDotField();
   syncSoftScrollInertia();
   syncSoftEnterMotion();
+  noteHutWeatherView(view);
 }
 
 function syncChromeHeight() {
@@ -2684,6 +2778,7 @@ function renderArcadeHud(opts) {
     if (levelEl) levelEl.textContent = String(info.level);
     if (fill) fill.style.width = `${Math.round(Math.max(0, Math.min(1, ratio)) * 100)}%`;
     if (coins) coins.textContent = String(arcadeProgress.coins);
+    syncHutCoins();
     if (bar) {
       bar.setAttribute("aria-valuenow", String(maxed ? info.need : info.into));
       bar.setAttribute("aria-valuemax", String(info.need));
@@ -2852,6 +2947,2092 @@ function showRevealUnderlay(dest) {
       el.classList.remove("is-active", "is-under-reveal");
     }
   });
+}
+
+
+
+let hutReveal = null;
+
+function hutRevealOrigin() {
+  const btn = $("nav-hut");
+  if (!btn) return null;
+  const box = btn.getBoundingClientRect();
+  if (!box.width || !box.height) return null;
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+}
+
+function hutRevealItems() {
+  const root = $("view-hut");
+  if (!root) return [];
+  return Array.from(root.querySelectorAll(":scope > .page-bar, :scope > .hut-title, :scope > .hut-stage"));
+}
+
+function clearHutRevealItems() {
+  hutRevealItems().forEach((el) => {
+    el.getAnimations().forEach((anim) => {
+      try { anim.cancel(); } catch (err) {}
+    });
+    el.classList.remove("is-reveal-item");
+    el.style.opacity = "";
+    el.style.transform = "";
+  });
+}
+
+function cancelHutReveal(keepLayer) {
+  if (hutReveal && hutReveal.anim) {
+    try { hutReveal.anim.cancel(); } catch (err) {}
+  }
+  clearHutRevealItems();
+  const hut = $("view-hut");
+  if (hut && !keepLayer) {
+    hut.classList.remove("is-reveal", "is-reveal-out", "is-arcade-glitch-view");
+    hut.style.clipPath = "";
+  }
+  if (!keepLayer) hutReveal = null;
+}
+
+function rememberHutFrom(view) {
+  const from = view && view !== "hut" ? view : "account";
+  state.hutFromView = from;
+  return from;
+}
+
+function hutReturnView() {
+  const from = (hutReveal && hutReveal.fromView) || state.hutFromView || "account";
+  if (from && from !== "hut" && document.querySelector('.view[data-view="' + from + '"]')) {
+    return from;
+  }
+  return "account";
+}
+
+function openHutReveal() {
+  const origin = hutRevealOrigin();
+  const hut = $("view-hut");
+  if (!origin || !hut) {
+    showView("hut", { skipReveal: true });
+    return;
+  }
+  cancelHutReveal(false);
+  const fromView = rememberHutFrom(state.view);
+  const prev = document.querySelector('.view[data-view="' + fromView + '"]');
+  const radius = accountRevealRadius(origin.x, origin.y);
+  if (prev) {
+    prev.classList.add("is-under-reveal");
+    prev.classList.remove("is-active", "is-leaving", "is-expand-enter");
+  }
+  hut.classList.add("is-active", "is-reveal");
+  hut.classList.remove("is-leaving", "is-under-expand", "is-under-reveal", "is-expand-enter", "is-reveal-out");
+  applyAccountClip(hut, origin.x, origin.y, 0);
+  const items = hutRevealItems();
+  items.forEach((el) => {
+    el.getAnimations().forEach((anim) => {
+      try { anim.cancel(); } catch (err) {}
+    });
+    el.classList.add("is-reveal-item");
+  });
+  state.view = "hut";
+  setSurface("hut");
+  setBubble(bubbleForView("hut"));
+  closePetMenu();
+  closePetMood();
+  onPetViewChange("hut");
+  syncViewInert("hut");
+  syncHutLive("hut");
+  const anim = hut.animate(
+    [
+      { clipPath: "circle(0px at " + origin.x + "px " + origin.y + "px)" },
+      { clipPath: "circle(" + radius + "px at " + origin.x + "px " + origin.y + "px)" },
+    ],
+    { duration: REVEAL_MS, easing: REVEAL_EASE, fill: "forwards" },
+  );
+  hutReveal = { x: origin.x, y: origin.y, r: radius, anim, fromView };
+  const itemDelay = REVEAL_MS * 0.85;
+  items.forEach((el, i) => {
+    const itemAnim = el.animate(
+      [
+        { opacity: 0, transform: "translateY(14px)" },
+        { opacity: 1, transform: "translateY(0)" },
+      ],
+      {
+        duration: 420,
+        delay: itemDelay + i * REVEAL_ITEM_STAGGER,
+        easing: "ease-out",
+        fill: "both",
+      },
+    );
+    const clear = function () {
+      try { itemAnim.cancel(); } catch (err) {}
+      el.classList.remove("is-reveal-item");
+      el.style.opacity = "";
+      el.style.transform = "";
+    };
+    itemAnim.finished.then(clear, clear);
+  });
+  const done = function () {
+    if (hutReveal && hutReveal.anim === anim) {
+      hut.style.clipPath = "";
+      hut.classList.add("is-active", "is-reveal");
+      hut.classList.remove("is-reveal-out");
+    }
+  };
+  anim.finished.then(done, done);
+}
+
+function closeHutReveal(name, opts) {
+  const hut = $("view-hut");
+  const dest = name || hutReturnView();
+  if (!hut) {
+    showView(dest, Object.assign({}, opts || {}, { skipReveal: true }));
+    return;
+  }
+  const saved = hutReveal;
+  const origin = saved && saved.x != null
+    ? { x: saved.x, y: saved.y, r: saved.r }
+    : (hutRevealOrigin() || { x: window.innerWidth - 48, y: 28 });
+  if (origin.r == null) origin.r = accountRevealRadius(origin.x, origin.y);
+  if (saved && saved.anim) {
+    try { saved.anim.cancel(); } catch (err) {}
+  }
+  closeHutShop({ instant: true });
+  closeHutPack({ instant: true });
+  stopHutIdle();
+  clearHutRevealItems();
+  document.querySelectorAll(".view").forEach((el) => {
+    const isDest = el.getAttribute("data-view") === dest;
+    el.classList.remove("is-leaving", "is-expand-enter", "is-under-expand");
+    if (isDest) {
+      el.classList.add("is-active", "is-under-reveal");
+    } else if (el !== hut) {
+      el.classList.remove("is-active", "is-under-reveal");
+    }
+  });
+  hut.classList.add("is-reveal", "is-reveal-out", "is-active");
+  const startR = currentAccountClipRadius(hut, origin.r);
+  applyAccountClip(hut, origin.x, origin.y, startR);
+  const anim = hut.animate(
+    [
+      { clipPath: "circle(" + startR + "px at " + origin.x + "px " + origin.y + "px)" },
+      { clipPath: "circle(0px at " + origin.x + "px " + origin.y + "px)" },
+    ],
+    { duration: REVEAL_MS, easing: REVEAL_EASE, fill: "forwards" },
+  );
+  hutReveal = { x: origin.x, y: origin.y, r: origin.r, anim, fromView: saved && saved.fromView, closing: true };
+  const finish = function () {
+    if (hutReveal && hutReveal.anim === anim) hutReveal = null;
+    hut.classList.remove("is-active", "is-reveal", "is-reveal-out", "is-leaving");
+    hut.style.clipPath = "";
+    state.view = dest;
+    setSurface(dest);
+    setBubble(bubbleForView(dest));
+    closePetMenu();
+    closePetMood();
+    onPetViewChange(dest);
+    const stay = document.querySelector('.view[data-view="' + dest + '"]');
+    if (stay) {
+      stay.classList.add("is-active");
+      stay.classList.remove("is-under-reveal", "is-leaving", "is-expand-enter");
+    }
+    finishAccountUnderlay();
+    syncViewInert(dest);
+  };
+  anim.finished.then(finish, finish);
+}
+
+const HUT_SHOP_FOODS = [
+  { id: "carrot", name: "胡萝卜", price: 6, intimacy: 2, src: "./hut/food/carrot.png" },
+  { id: "apple", name: "苹果", price: 8, intimacy: 3, src: "./hut/food/apple.png" },
+  { id: "fried-egg", name: "煎蛋", price: 8, intimacy: 3, src: "./hut/food/fried-egg.png" },
+  { id: "banana", name: "香蕉", price: 10, intimacy: 4, src: "./hut/food/banana.png" },
+  { id: "rice", name: "米饭", price: 10, intimacy: 4, src: "./hut/food/rice.png" },
+  { id: "jiaozi", name: "饺子", price: 12, intimacy: 5, src: "./hut/food/jiaozi.png" },
+  { id: "hanbao", name: "汉堡", price: 12, intimacy: 5, src: "./hut/food/hanbao.png" },
+  { id: "onigiri", name: "饭团", price: 16, intimacy: 6, src: "./hut/food/onigiri.png" },
+  { id: "ramen", name: "拉面", price: 18, intimacy: 7, src: "./hut/food/ramen.png" },
+  { id: "donut", name: "甜甜圈", price: 20, intimacy: 8, src: "./hut/food/donut.png" },
+  { id: "drumstick", name: "鸡腿", price: 24, intimacy: 10, src: "./hut/food/drumstick.png" },
+  { id: "cake", name: "生日蛋糕", price: 32, intimacy: 12, src: "./hut/food/cake.png" }
+];
+/* 形象 / 交通工具还没有像素图，先占位。每件形状：{ id, name, price, intimacy, src }。第一次换上时按 intimacy 加一次亲密度，再穿同一件不再加。 */
+const HUT_SHOP_SKINS = [];
+const HUT_SHOP_RIDES = [];
+const HUT_SHOP_OWNED_KEY = "zhtan-hut-shop-owned";
+const HUT_INTIMACY_KEY = "zhtan-hut-intimacy";
+const HUT_SHOP_EASE_OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
+const HUT_SHOP_EASE_IN = "cubic-bezier(0.32, 0, 0.67, 0)";
+/* 待机与点击动画。
+   原图 web/hut/liukanshan-idle.png 作为 rest，以及系统开了「减少动效」时的静帧。
+   主待机用 web/hut/anim/ 里像素坊导出的 8 帧呼吸表（10fps，288x344）。
+   点击可播 jump（296x424，跳跃已画在帧里，不要再加 CSS 位移）或 sway（312x336）。
+   以后若有新的待机或点击表：把 PNG 放到 web/hut/anim/，在 HUT_ANIMS 里加一项
+   { src, fw, fh, frames, cols, fps, loop }，再到 HUT_IDLE_FRAMES / HUT_IDLE_LOOPS
+   或 HUT_CLICK_ACTS 里引用这个键即可，不必改播放逻辑。
+   旧的单帧 breathe/blink/tail/hop 仍可作偶尔点缀。 */
+const HUT_IDLE_REST = "./hut/liukanshan-idle.png";
+const HUT_ANIMS = {
+  rest: { src: HUT_IDLE_REST, fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
+  breath: { src: "./hut/anim/liukanshan-breath-sheet-8x.png", fw: 288, fh: 344, frames: 8, cols: 8, fps: 10, loop: true },
+  jump: { src: "./hut/anim/liukanshan-jump-sheet-8x.png", fw: 296, fh: 424, frames: 8, cols: 8, fps: 10, loop: false },
+  sway: { src: "./hut/anim/liukanshan-sway-sheet-8x.png", fw: 312, fh: 336, frames: 8, cols: 8, fps: 10, loop: false },
+  breathe: { src: "./hut/liukanshan-idle-breathe.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
+  blink: { src: "./hut/liukanshan-idle-blink.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
+  tail: { src: "./hut/liukanshan-idle-tail.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
+  hop: { src: "./hut/liukanshan-idle-hop.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false }
+};
+const HUT_IDLE_FRAMES = {
+  rest: HUT_ANIMS.rest.src,
+  breath: HUT_ANIMS.breath.src,
+  jump: HUT_ANIMS.jump.src,
+  sway: HUT_ANIMS.sway.src,
+  breathe: HUT_ANIMS.breathe.src,
+  blink: HUT_ANIMS.blink.src,
+  tail: HUT_ANIMS.tail.src,
+  hop: HUT_ANIMS.hop.src
+};
+const HUT_IDLE_LOOPS = [
+  { name: "breath", weight: 8, sheet: "breath" },
+  { name: "blink", weight: 2, frames: [["blink", 140], ["rest", 200]] },
+  { name: "tail", weight: 2, frames: [["tail", 260], ["rest", 200]] },
+  { name: "sway", weight: 1, sheet: "sway" }
+];
+const HUT_CLICK_ACTS = [
+  { name: "jump", sheet: "jump", lines: ["再戳我可要跳起来了。", "跳一下给你看。", "哎，轻一点。"] },
+  { name: "sway", sheet: "sway", lines: ["尾巴很怕痒的。", "嘿嘿。", "我在呢。"] },
+  { name: "blink", frames: [["blink", 160], ["rest", 180], ["blink", 140], ["rest", 200]], lines: ["嗯？", "有事吗？", "我在看你呀。"] }
+];
+const HUT_WEATHER_SPOKE_KEY = "zhtan-hk-weather-spoke";
+
+let hutShopOpen = false;
+let hutShopBusy = false;
+let hutShopTab = "food";
+let hutInventory = {};
+let hutShopAnims = [];
+let hutPackOpen = false;
+let hutPackBusy = false;
+let hutPackTab = "food";
+let hutPackAnims = [];
+let hutIntimacy = 0;
+let hutEquipGranted = { skin: {}, ride: {} };
+let hutIdleTimer = 0;
+let hutIdleOn = false;
+let hutIdleLocked = false;
+let hutFeedTimer = 0;
+let hutShopCloseWait = null;
+let hutPackCloseWait = null;
+let hutShopNoticeTimer = 0;
+let hutSpeechTimer = 0;
+let hutReactTimer = 0;
+let hutSheetTimer = 0;
+let hutSheetName = "";
+let hutSheetIndex = 0;
+let hutClickSeq = 0;
+let hutWeather = null;
+let hutWeatherSpoke = { hutEnterAt: 0, petAt: 0, clickAt: 0 };
+let hutWeatherTalkTimer = 0;
+let hutPetBubbleTimer = 0;
+
+
+function syncViewInert(name) {
+  document.querySelectorAll(".view").forEach((el) => {
+    el.inert = el.dataset.view !== name;
+  });
+}
+
+function isHutShopOpen() {
+  return hutShopOpen;
+}
+
+function isHutPackOpen() {
+  return hutPackOpen;
+}
+
+function hutFoodCount(id) {
+  return hutInventory[id] || 0;
+}
+
+function loadHutInventory() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HUT_SHOP_OWNED_KEY) || "{}");
+    const counts = {};
+    if (Array.isArray(raw)) {
+      raw.forEach((id) => {
+        const key = String(id);
+        counts[key] = (counts[key] || 0) + 1;
+      });
+    } else if (raw && typeof raw === "object") {
+      Object.keys(raw).forEach((id) => {
+        const n = Math.floor(Number(raw[id]));
+        if (n > 0) counts[String(id)] = n;
+      });
+    }
+    hutInventory = counts;
+  } catch (err) {
+    hutInventory = {};
+  }
+}
+
+function saveHutInventory() {
+  try {
+    localStorage.setItem(HUT_SHOP_OWNED_KEY, JSON.stringify(hutInventory));
+  } catch (err) {
+    /* ignore quota */
+  }
+}
+
+function loadHutIntimacy() {
+  hutIntimacy = 0;
+  hutEquipGranted = { skin: {}, ride: {} };
+  try {
+    const raw = JSON.parse(localStorage.getItem(HUT_INTIMACY_KEY) || "0");
+    if (typeof raw === "number") {
+      hutIntimacy = Math.max(0, Math.floor(raw));
+    } else if (raw && typeof raw === "object") {
+      hutIntimacy = Math.max(0, Math.floor(Number(raw.score) || 0));
+      const granted = raw.granted || {};
+      hutEquipGranted = {
+        skin: Object.assign({}, granted.skin),
+        ride: Object.assign({}, granted.ride)
+      };
+    }
+  } catch (err) {
+    hutIntimacy = 0;
+  }
+}
+
+function saveHutIntimacy() {
+  try {
+    localStorage.setItem(HUT_INTIMACY_KEY, JSON.stringify({
+      score: hutIntimacy,
+      granted: hutEquipGranted
+    }));
+  } catch (err) {
+    /* ignore quota */
+  }
+}
+
+function grantEquipIntimacy(kind, item) {
+  if (!item || (kind !== "skin" && kind !== "ride")) return 0;
+  if (!hutEquipGranted[kind]) hutEquipGranted[kind] = {};
+  if (hutEquipGranted[kind][item.id]) return 0;
+  const add = Math.max(0, item.intimacy || 0);
+  hutEquipGranted[kind][item.id] = true;
+  hutIntimacy += add;
+  saveHutIntimacy();
+  syncHutIntimacy();
+  return add;
+}
+
+function syncHutCoins() {
+  const el = $("hut-coins-value");
+  if (el) el.textContent = String(arcadeProgress.coins);
+}
+
+function syncHutIntimacy() {
+  const el = $("hut-intimacy-value");
+  if (el) el.textContent = String(hutIntimacy);
+}
+
+function syncHutLive(name) {
+  if (name === "hut") {
+    syncHutCoins();
+    syncHutIntimacy();
+    applyHutFoxX();
+    startHutIdle();
+    startHutWanderCycle();
+    resumeHutFloorFoodTimers();
+    return;
+  }
+  hideHutSpeech();
+  hideHutShopNotice();
+  hideHutRoomHint();
+  stopHutWander();
+  clearHutWanderResume();
+  pauseHutFloorFoodTimers();
+  stopHutIdle();
+  closeHutShop({ instant: true });
+  closeHutPack({ instant: true });
+}
+
+function cancelSideAnims(list) {
+  list.forEach((anim) => {
+    try { anim.cancel(); } catch (err) {}
+  });
+}
+
+function resetHutSideMotion(root) {
+  if (!root) return;
+  root.querySelectorAll(".hut-shop-prelayer, .hut-shop-panel, .hut-shop-item, .hut-shop-empty, .hut-shop-hint").forEach((el) => {
+    el.getAnimations().forEach((anim) => {
+      try { anim.cancel(); } catch (err) {}
+    });
+    el.style.transform = "";
+    el.style.opacity = "";
+  });
+}
+
+function playHutSideOpen(root, fromX) {
+  if (!root) return [];
+  resetHutSideMotion(root);
+  const layers = Array.from(root.querySelectorAll(".hut-shop-prelayer"));
+  const panel = root.querySelector(".hut-shop-panel");
+  const items = Array.from(root.querySelectorAll(".hut-shop-pane:not([hidden]) .hut-shop-item, .hut-shop-pane:not([hidden]) .hut-shop-empty, .hut-shop-hint"));
+  const anims = [];
+  const from = "translateX(" + fromX + ")";
+  layers.forEach((el, i) => {
+    anims.push(el.animate(
+      [{ transform: from }, { transform: "translateX(0)" }],
+      { duration: 500, delay: i * 70, easing: HUT_SHOP_EASE_OUT, fill: "both" }
+    ));
+  });
+  if (panel) {
+    const panelDelay = layers.length ? (layers.length - 1) * 70 + 80 : 0;
+    anims.push(panel.animate(
+      [{ transform: from }, { transform: "translateX(0)" }],
+      { duration: 650, delay: panelDelay, easing: HUT_SHOP_EASE_OUT, fill: "both" }
+    ));
+    const itemsStart = panelDelay + 650 * 0.15;
+    items.forEach((el, i) => {
+      anims.push(el.animate(
+        [
+          { transform: "translateY(24px) rotate(8deg)", opacity: 0 },
+          { transform: "translateY(0) rotate(0deg)", opacity: 1 }
+        ],
+        { duration: 1000, delay: itemsStart + i * 80, easing: HUT_SHOP_EASE_OUT, fill: "both" }
+      ));
+    });
+  }
+  return anims;
+}
+
+function playHutSideClose(root, toX) {
+  if (!root) return [];
+  const layers = Array.from(root.querySelectorAll(".hut-shop-prelayer"));
+  const panel = root.querySelector(".hut-shop-panel");
+  const all = panel ? layers.concat([panel]) : layers;
+  return all.map((el) => el.animate(
+    [{ transform: "translateX(0)" }, { transform: "translateX(" + toX + ")" }],
+    { duration: 320, easing: HUT_SHOP_EASE_IN, fill: "forwards" }
+  ));
+}
+
+function hutFoodCardHtml(item, opts) {
+  const count = hutFoodCount(item.id);
+  const short = !!(opts && opts.shop && arcadeProgress.coins < item.price);
+  const feed = count > 0
+    ? '<button type="button" class="hut-shop-feed" data-shop-feed="' + item.id + '">投喂（' + count + '）</button>'
+    : "";
+  const buy = opts && opts.shop
+    ? '<button type="button" class="hut-shop-buy" data-shop-buy="' + item.id + '">兑换</button>'
+    : "";
+  const priceLine = opts && opts.shop
+    ? item.price + " 金币 · +" + item.intimacy + " 亲密度"
+    : "拥有 " + count + " · +" + item.intimacy + " 亲密度";
+  const ownedLine = opts && opts.shop ? '<span class="hut-shop-owned">拥有 ' + count + "</span>" : "";
+  return (
+    '<div class="hut-shop-itemWrap">' +
+      '<div class="hut-shop-item' + (short ? " is-short" : "") + (count ? " is-owned" : "") + '">' +
+        '<span class="hut-shop-pix"><img src="' + item.src + '" alt="" width="16" height="16" draggable="false" /></span>' +
+        '<span class="hut-shop-item-name">' + item.name + "</span>" +
+        '<span class="hut-shop-price">' + priceLine + "</span>" +
+        ownedLine +
+        '<div class="hut-shop-actions">' + buy + feed + "</div>" +
+      "</div>" +
+    "</div>"
+  );
+}
+
+function renderHutShopFoods() {
+  const grid = $("hut-shop-food-grid");
+  if (!grid) return;
+  grid.innerHTML = HUT_SHOP_FOODS.map((item) => hutFoodCardHtml(item, { shop: true })).join("");
+}
+
+function renderHutPackFoods() {
+  const grid = $("hut-pack-food-grid");
+  if (!grid) return;
+  const owned = HUT_SHOP_FOODS.filter((item) => hutFoodCount(item.id) > 0);
+  if (!owned.length) {
+    grid.innerHTML = '<p class="hut-shop-empty">背包里还没有美食，去商城兑换吧。</p>';
+    return;
+  }
+  grid.innerHTML = owned.map((item) => hutFoodCardHtml(item, { shop: false })).join("");
+}
+
+function showHutShopTab(name) {
+  hutShopTab = name === "skin" || name === "ride" ? name : "food";
+  document.querySelectorAll("#hut-shop .hut-shop-tab").forEach((tab) => {
+    tab.setAttribute("aria-selected", tab.getAttribute("data-shop-tab") === hutShopTab ? "true" : "false");
+  });
+  document.querySelectorAll("#hut-shop .hut-shop-pane").forEach((pane) => {
+    const on = pane.getAttribute("data-shop-pane") === hutShopTab;
+    pane.hidden = !on;
+  });
+}
+
+function showHutPackTab(name) {
+  hutPackTab = name === "skin" || name === "ride" ? name : "food";
+  document.querySelectorAll("#hut-pack .hut-shop-tab").forEach((tab) => {
+    tab.setAttribute("aria-selected", tab.getAttribute("data-pack-tab") === hutPackTab ? "true" : "false");
+  });
+  document.querySelectorAll("#hut-pack .hut-shop-pane").forEach((pane) => {
+    const on = pane.getAttribute("data-pack-pane") === hutPackTab;
+    pane.hidden = !on;
+  });
+}
+
+function openHutShop() {
+  const shop = $("hut-shop");
+  const room = document.querySelector("#view-hut .hut-room");
+  const btn = $("hut-shop-open");
+  if (!shop || hutShopOpen || hutShopBusy) return;
+  if (hutPackOpen || hutPackBusy) closeHutPack({ instant: true });
+  stopHutWander();
+  clearHutWanderResume();
+  hutShopOpen = true;
+  shop.hidden = false;
+  shop.setAttribute("aria-hidden", "false");
+  shop.classList.add("is-open");
+  if (room) room.classList.add("is-shop");
+  if (btn) btn.setAttribute("aria-expanded", "true");
+  showHutShopTab("food");
+  renderHutShopFoods();
+  syncHutCoins();
+  if (prefersUiMotionReduce()) return;
+  hutShopAnims = playHutSideOpen(shop, "100%");
+}
+
+function closeHutShop(opts) {
+  const shop = $("hut-shop");
+  const room = document.querySelector("#view-hut .hut-room");
+  const btn = $("hut-shop-open");
+  if (!shop || !hutShopOpen) {
+    if (shop) {
+      shop.hidden = true;
+      shop.classList.remove("is-open");
+      shop.setAttribute("aria-hidden", "true");
+    }
+    if (room) room.classList.remove("is-shop");
+    hutShopOpen = false;
+    hutShopBusy = false;
+    return hutShopCloseWait || Promise.resolve();
+  }
+  const instant = (opts && opts.instant) || prefersUiMotionReduce();
+  const finish = function () {
+    cancelSideAnims(hutShopAnims);
+    hutShopAnims = [];
+    resetHutSideMotion(shop);
+    hideHutShopNotice();
+    shop.hidden = true;
+    shop.classList.remove("is-open");
+    shop.setAttribute("aria-hidden", "true");
+    if (room) room.classList.remove("is-shop");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+    hutShopOpen = false;
+    hutShopBusy = false;
+    hutShopCloseWait = null;
+    if (state.view === "hut" && !instant) scheduleHutWanderResume(600);
+  };
+  if (instant) {
+    finish();
+    return Promise.resolve();
+  }
+  if (hutShopBusy && hutShopCloseWait) return hutShopCloseWait;
+  hutShopBusy = true;
+  cancelSideAnims(hutShopAnims);
+  hutShopAnims = playHutSideClose(shop, "100%");
+  hutShopCloseWait = Promise.all(hutShopAnims.map((anim) => anim.finished.catch(function () {}))).then(finish);
+  return hutShopCloseWait;
+}
+
+function openHutPack() {
+  const pack = $("hut-pack");
+  const room = document.querySelector("#view-hut .hut-room");
+  const btn = $("hut-pack-open");
+  if (!pack || hutPackOpen || hutPackBusy) return;
+  if (hutShopOpen || hutShopBusy) closeHutShop({ instant: true });
+  stopHutWander();
+  clearHutWanderResume();
+  hutPackOpen = true;
+  pack.hidden = false;
+  pack.setAttribute("aria-hidden", "false");
+  pack.classList.add("is-open");
+  if (room) room.classList.add("is-pack");
+  if (btn) btn.setAttribute("aria-expanded", "true");
+  showHutPackTab("food");
+  renderHutPackFoods();
+  syncHutIntimacy();
+  if (prefersUiMotionReduce()) return;
+  hutPackAnims = playHutSideOpen(pack, "-100%");
+}
+
+function closeHutPack(opts) {
+  const pack = $("hut-pack");
+  const room = document.querySelector("#view-hut .hut-room");
+  const btn = $("hut-pack-open");
+  if (!pack || !hutPackOpen) {
+    if (pack) {
+      pack.hidden = true;
+      pack.classList.remove("is-open");
+      pack.setAttribute("aria-hidden", "true");
+    }
+    if (room) room.classList.remove("is-pack");
+    hutPackOpen = false;
+    hutPackBusy = false;
+    return hutPackCloseWait || Promise.resolve();
+  }
+  const instant = (opts && opts.instant) || prefersUiMotionReduce();
+  const finish = function () {
+    cancelSideAnims(hutPackAnims);
+    hutPackAnims = [];
+    resetHutSideMotion(pack);
+    pack.hidden = true;
+    pack.classList.remove("is-open");
+    pack.setAttribute("aria-hidden", "true");
+    if (room) room.classList.remove("is-pack");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+    hutPackOpen = false;
+    hutPackBusy = false;
+    hutPackCloseWait = null;
+    if (state.view === "hut" && !instant) scheduleHutWanderResume(600);
+  };
+  if (instant) {
+    finish();
+    return Promise.resolve();
+  }
+  if (hutPackBusy && hutPackCloseWait) return hutPackCloseWait;
+  hutPackBusy = true;
+  cancelSideAnims(hutPackAnims);
+  hutPackAnims = playHutSideClose(pack, "-100%");
+  hutPackCloseWait = Promise.all(hutPackAnims.map((anim) => anim.finished.catch(function () {}))).then(finish);
+  return hutPackCloseWait;
+}
+
+function buyHutShopFood(id) {
+  const item = HUT_SHOP_FOODS.find((row) => row.id === id);
+  if (!item) return;
+  if (arcadeProgress.coins < item.price) {
+    renderHutShopFoods();
+    return;
+  }
+  arcadeProgress.coins -= item.price;
+  saveArcadeProgress();
+  renderArcadeHud();
+  hutInventory[item.id] = hutFoodCount(item.id) + 1;
+  saveHutInventory();
+  syncHutCoins();
+  renderHutShopFoods();
+  renderHutPackFoods();
+  showHutShopNotice("已兑换" + item.name + " ×1，现在拥有 " + hutFoodCount(item.id));
+}
+
+function feedHutFood(id) {
+  const item = HUT_SHOP_FOODS.find((row) => row.id === id);
+  if (!item || hutFoodCount(item.id) < 1) return;
+  hutInventory[item.id] = hutFoodCount(item.id) - 1;
+  if (hutInventory[item.id] <= 0) delete hutInventory[item.id];
+  saveHutInventory();
+  syncHutCoins();
+  renderHutShopFoods();
+  renderHutPackFoods();
+  const needShop = hutShopOpen || hutShopBusy;
+  const needPack = hutPackOpen || hutPackBusy;
+  const start = function () {
+    if (state.view !== "hut") return;
+    dropHutFloorFood(item.id);
+  };
+  if (!needShop && !needPack) {
+    start();
+    return;
+  }
+  const jobs = [];
+  if (needShop) jobs.push(closeHutShop());
+  if (needPack) jobs.push(closeHutPack());
+  Promise.all(jobs).then(start);
+}
+
+function setHutFoxSheet(name, index) {
+  const fox = $("hut-fox");
+  if (!fox) return;
+  const anim = HUT_ANIMS[name] || HUT_ANIMS.rest;
+  const frames = Math.max(1, anim.frames || 1);
+  const cols = Math.max(1, anim.cols || frames);
+  const i = ((index % frames) + frames) % frames;
+  fox.style.setProperty("--hut-fox-fw", String(anim.fw || 288));
+  fox.style.setProperty("--hut-fox-fh", String(anim.fh || 344));
+  fox.style.setProperty("--hut-fox-cols", String(cols));
+  fox.style.setProperty("--hut-fox-i", String(i));
+  const src = anim.src;
+  const sheet = $("hut-fox-sheet");
+  if (fox.dataset.sheet !== src) {
+    fox.dataset.sheet = src;
+    fox.style.backgroundImage = "none";
+    if (sheet) sheet.setAttribute("src", src);
+  }
+  fox.dataset.anim = name;
+}
+
+function setHutFoxFrame(name) {
+  setHutFoxSheet(name, 0);
+}
+
+function preloadHutIdleFrames() {
+  Object.keys(HUT_ANIMS).forEach((name) => {
+    const img = new Image();
+    img.src = HUT_ANIMS[name].src;
+  });
+}
+
+function stopHutSheet() {
+  if (hutSheetTimer) {
+    window.clearTimeout(hutSheetTimer);
+    hutSheetTimer = 0;
+  }
+  if (hutReactTimer) {
+    window.clearTimeout(hutReactTimer);
+    hutReactTimer = 0;
+  }
+}
+
+function playHutSheet(name, opts) {
+  const anim = HUT_ANIMS[name];
+  if (!anim) {
+    if (opts && typeof opts.onDone === "function") opts.onDone();
+    return;
+  }
+  stopHutSheet();
+  const frames = Math.max(1, anim.frames || 1);
+  const fps = (opts && opts.fps) || anim.fps || 10;
+  const step = Math.max(16, Math.round(1000 / fps));
+  const loop = !!(opts && Object.prototype.hasOwnProperty.call(opts, "loop") ? opts.loop : anim.loop);
+  const onDone = opts && opts.onDone;
+  hutSheetName = name;
+  hutSheetIndex = 0;
+  setHutFoxSheet(name, 0);
+  if (frames <= 1) {
+    if (typeof onDone === "function") {
+      hutSheetTimer = window.setTimeout(onDone, step);
+    }
+    return;
+  }
+  const tick = function () {
+    hutSheetIndex += 1;
+    if (hutSheetIndex >= frames) {
+      if (loop) {
+        hutSheetIndex = 0;
+        setHutFoxSheet(name, 0);
+        hutSheetTimer = window.setTimeout(tick, step);
+        return;
+      }
+      hutSheetTimer = 0;
+      if (typeof onDone === "function") onDone();
+      return;
+    }
+    setHutFoxSheet(name, hutSheetIndex);
+    hutSheetTimer = window.setTimeout(tick, step);
+  };
+  hutSheetTimer = window.setTimeout(tick, step);
+}
+
+function stopHutIdle() {
+  hutIdleOn = false;
+  if (hutIdleTimer) {
+    window.clearTimeout(hutIdleTimer);
+    hutIdleTimer = 0;
+  }
+  if (!hutIdleLocked) {
+    stopHutSheet();
+    setHutFoxSheet("rest", 0);
+  }
+}
+
+function hutIdlePickLoop() {
+  const total = HUT_IDLE_LOOPS.reduce((sum, loop) => sum + loop.weight, 0);
+  let n = Math.random() * total;
+  for (let i = 0; i < HUT_IDLE_LOOPS.length; i += 1) {
+    n -= HUT_IDLE_LOOPS[i].weight;
+    if (n <= 0) return HUT_IDLE_LOOPS[i];
+  }
+  return HUT_IDLE_LOOPS[0];
+}
+
+function playHutBreathLoop() {
+  if (!hutIdleOn || hutIdleLocked) return;
+  playHutSheet("breath", { loop: true });
+  const cycleMs = 8 * 100;
+  const cycles = 3 + Math.floor(Math.random() * 4);
+  hutIdleTimer = window.setTimeout(function () {
+    if (!hutIdleOn || hutIdleLocked) return;
+    playHutIdleAccent();
+  }, cycles * cycleMs);
+}
+
+function playHutIdleAccent() {
+  if (!hutIdleOn || hutIdleLocked) return;
+  if (hutWanderMode === "walk") {
+    playHutBreathLoop();
+    return;
+  }
+  const loop = hutIdlePickLoop();
+  const resume = function () {
+    if (!hutIdleOn || hutIdleLocked) return;
+    playHutBreathLoop();
+  };
+  if (loop && loop.sheet === "breath") {
+    playHutBreathLoop();
+    return;
+  }
+  if (loop && loop.sheet) {
+    playHutSheet(loop.sheet, { loop: false, onDone: resume });
+    return;
+  }
+  if (loop && loop.frames && loop.frames.length) {
+    let index = 0;
+    const tick = function () {
+      if (!hutIdleOn || hutIdleLocked) return;
+      if (index >= loop.frames.length) {
+        hutIdleTimer = 0;
+        resume();
+        return;
+      }
+      const step = loop.frames[index];
+      index += 1;
+      setHutFoxSheet(step[0], 0);
+      hutIdleTimer = window.setTimeout(tick, step[1]);
+    };
+    stopHutSheet();
+    tick();
+    return;
+  }
+  resume();
+}
+
+function hutIdleSchedule(immediate) {
+  if (!hutIdleOn || hutIdleLocked) return;
+  const pause = immediate ? 120 : 400 + Math.floor(Math.random() * 800);
+  hutIdleTimer = window.setTimeout(function () {
+    playHutBreathLoop();
+  }, pause);
+}
+
+function startHutIdle() {
+  preloadHutIdleFrames();
+  hutIdleLocked = false;
+  stopHutIdle();
+  if (prefersUiMotionReduce()) {
+    setHutFoxSheet("rest", 0);
+    return;
+  }
+  hutIdleOn = true;
+  hutIdleSchedule(true);
+}
+
+function playHutFeed(item) {
+  const layer = $("hut-feed");
+  const img = $("hut-feed-food");
+  const pop = $("hut-feed-pop");
+  if (hutFeedTimer) {
+    window.clearTimeout(hutFeedTimer);
+    hutFeedTimer = 0;
+  }
+  if (img) {
+    img.getAnimations().forEach((anim) => {
+      try { anim.cancel(); } catch (err) {}
+    });
+    img.src = item.src;
+    img.style.transform = "";
+    img.style.opacity = "";
+  }
+  if (pop) pop.textContent = "+" + item.intimacy;
+  if (layer) {
+    layer.hidden = false;
+    layer.setAttribute("aria-hidden", "false");
+  }
+  hutIdleLocked = true;
+  if (hutIdleTimer) {
+    window.clearTimeout(hutIdleTimer);
+    hutIdleTimer = 0;
+  }
+  if (!prefersUiMotionReduce()) {
+    playHutSheet("jump", { loop: false });
+  } else {
+    setHutFoxSheet("rest", 0);
+  }
+  if (img && !prefersUiMotionReduce()) {
+    img.animate(
+      [
+        { transform: "translateY(8px)", opacity: 0 },
+        { transform: "translateY(0px)", opacity: 1 },
+        { transform: "translateY(-10px)", opacity: 1 },
+        { transform: "translateY(0px)", opacity: 1 },
+        { transform: "translateY(-6px)", opacity: 1 },
+        { transform: "translateY(2px)", opacity: 1 },
+        { transform: "translateY(6px)", opacity: 0 }
+      ],
+      { duration: 920, easing: "steps(7, end)", fill: "forwards" }
+    );
+  }
+  hutFeedTimer = window.setTimeout(function () {
+    hutFeedTimer = 0;
+    if (layer) {
+      layer.hidden = true;
+      layer.setAttribute("aria-hidden", "true");
+    }
+    if (img) {
+      img.style.transform = "";
+      img.style.opacity = "";
+    }
+    hutIdleLocked = false;
+    if (state.view === "hut" && !prefersUiMotionReduce()) {
+      hutIdleOn = true;
+      playHutBreathLoop();
+    } else {
+      setHutFoxSheet("rest", 0);
+    }
+  }, 1000);
+}
+
+function hideHutShopNotice() {
+  const el = $("hut-shop-notice");
+  if (hutShopNoticeTimer) {
+    window.clearTimeout(hutShopNoticeTimer);
+    hutShopNoticeTimer = 0;
+  }
+  if (!el) return;
+  el.getAnimations().forEach((anim) => {
+    try { anim.cancel(); } catch (err) {}
+  });
+  el.hidden = true;
+  el.style.transform = "";
+  el.style.opacity = "";
+}
+
+function showHutShopNotice(text) {
+  const el = $("hut-shop-notice");
+  const span = $("hut-shop-notice-text");
+  if (!el || !span || !text) return;
+  span.textContent = text;
+  el.hidden = false;
+  el.getAnimations().forEach((anim) => {
+    try { anim.cancel(); } catch (err) {}
+  });
+  el.style.transform = "";
+  el.style.opacity = "";
+  if (!prefersUiMotionReduce()) {
+    el.animate(
+      [
+        { transform: "translateY(-100%)", opacity: 0 },
+        { transform: "translateY(0)", opacity: 1 }
+      ],
+      { duration: 420, easing: HUT_SHOP_EASE_OUT, fill: "forwards" }
+    );
+  }
+  if (hutShopNoticeTimer) window.clearTimeout(hutShopNoticeTimer);
+  hutShopNoticeTimer = window.setTimeout(function () {
+    hutShopNoticeTimer = 0;
+    const hide = function () {
+      el.hidden = true;
+      el.style.transform = "";
+      el.style.opacity = "";
+    };
+    if (prefersUiMotionReduce()) {
+      hide();
+      return;
+    }
+    const anim = el.animate(
+      [
+        { transform: "translateY(0)", opacity: 1 },
+        { transform: "translateY(-100%)", opacity: 0 }
+      ],
+      { duration: 280, easing: HUT_SHOP_EASE_IN, fill: "forwards" }
+    );
+    anim.finished.then(hide, hide);
+  }, 1800);
+}
+
+function hideHutSpeech() {
+  const box = $("hut-speech");
+  if (hutSpeechTimer) {
+    window.clearTimeout(hutSpeechTimer);
+    hutSpeechTimer = 0;
+  }
+  if (!box) return;
+  box.hidden = true;
+  box.setAttribute("aria-hidden", "true");
+}
+
+function showHutSpeech(text, ms) {
+  const box = $("hut-speech");
+  const span = $("hut-speech-text");
+  if (!box || !span || !text) return;
+  span.textContent = text;
+  box.hidden = false;
+  box.setAttribute("aria-hidden", "false");
+  if (hutSpeechTimer) window.clearTimeout(hutSpeechTimer);
+  hutSpeechTimer = window.setTimeout(function () {
+    hutSpeechTimer = 0;
+    box.hidden = true;
+    box.setAttribute("aria-hidden", "true");
+  }, ms || 2800);
+}
+
+function playHutFoxAct(act) {
+  if (!act) return;
+  stopHutWander();
+  clearHutWanderResume();
+  stopHutSheet();
+  if (hutIdleTimer) {
+    window.clearTimeout(hutIdleTimer);
+    hutIdleTimer = 0;
+  }
+  hutIdleLocked = true;
+  const finish = function () {
+    hutIdleLocked = false;
+    if (state.view === "hut" && !prefersUiMotionReduce()) {
+      hutIdleOn = true;
+      playHutBreathLoop();
+      scheduleHutWanderResume();
+    } else {
+      setHutFoxSheet("rest", 0);
+    }
+  };
+  if (prefersUiMotionReduce()) {
+    setHutFoxSheet("rest", 0);
+    window.setTimeout(finish, 200);
+    return;
+  }
+  if (act.sheet && HUT_ANIMS[act.sheet]) {
+    playHutSheet(act.sheet, { loop: false, onDone: finish });
+    return;
+  }
+  const steps = act.frames && act.frames.length ? act.frames : [["blink", 160], ["rest", 200]];
+  let index = 0;
+  const tick = function () {
+    if (index >= steps.length) {
+      hutReactTimer = 0;
+      finish();
+      return;
+    }
+    const step = steps[index];
+    index += 1;
+    setHutFoxSheet(step[0], 0);
+    hutReactTimer = window.setTimeout(tick, step[1]);
+  };
+  if (hutReactTimer) {
+    window.clearTimeout(hutReactTimer);
+    hutReactTimer = 0;
+  }
+  tick();
+}
+
+function hutClickLine(act) {
+  const lines = (act && act.lines) || [];
+  if (!lines.length) return "我在呢。";
+  return lines[Math.floor(Math.random() * lines.length)];
+}
+
+function onHutFoxClick() {
+  if (state.view !== "hut") return;
+  if (hutIdleLocked || hutEating || hutShopOpen || hutPackOpen || hutShopBusy || hutPackBusy) return;
+  const act = HUT_CLICK_ACTS[hutClickSeq % HUT_CLICK_ACTS.length] || HUT_CLICK_ACTS[0];
+  hutClickSeq += 1;
+  let line = hutClickLine(act);
+  if (hutWeather && isWeatherNotable(hutWeather)) {
+    const weather = weatherLine(hutWeather, "hut-click");
+    if (weather && Date.now() - hutWeatherSpoke.clickAt > 120000 && Math.random() < 0.45) {
+      line = weather;
+      hutWeatherSpoke.clickAt = Date.now();
+      saveHutWeatherSpoke();
+    }
+  }
+  showHutSpeech(line, 2800);
+  playHutFoxAct(act);
+}
+
+function formatWeatherTemp(temp) {
+  const n = Number(temp);
+  if (!isFinite(n)) return "";
+  const rounded = Math.round(n * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+function isWeatherRain(w) {
+  if (!w) return false;
+  const code = Number(w.code);
+  const precip = Number(w.precip);
+  return (code >= 51 && code <= 99) || (isFinite(precip) && precip > 0.2);
+}
+
+function isWeatherCold(w) {
+  return !!(w && (w.temp <= 16 || w.apparent <= 15));
+}
+
+function isWeatherVeryCold(w) {
+  return !!(w && (w.temp <= 12 || w.apparent <= 11));
+}
+
+function isWeatherHot(w) {
+  return !!(w && (w.temp >= 30 || w.apparent >= 32));
+}
+
+function isWeatherHighUv(w) {
+  return !!(w && w.uv != null && Number(w.uv) >= 6);
+}
+
+function isWeatherDrop(w) {
+  if (!w || w.prevTemp == null || !isFinite(Number(w.prevTemp)) || !w.prevFetchedAt) return false;
+  const age = (w.fetchedAt || 0) - w.prevFetchedAt;
+  if (age > 12 * 60 * 60 * 1000) return false;
+  return w.temp <= Number(w.prevTemp) - 3;
+}
+
+function isWeatherNotable(w) {
+  return !!(w && (isWeatherCold(w) || isWeatherHot(w) || isWeatherHighUv(w) || isWeatherRain(w) || isWeatherDrop(w)));
+}
+
+function weatherLine(w, reason) {
+  if (!w || !isFinite(Number(w.temp)) || w.place !== "香港") return "";
+  const t = formatWeatherTemp(w.temp);
+  if (!t) return "";
+  const drop = isWeatherDrop(w);
+  const veryCold = isWeatherVeryCold(w);
+  const cold = isWeatherCold(w);
+  const hot = isWeatherHot(w);
+  const uv = isWeatherHighUv(w);
+  const rain = isWeatherRain(w);
+  if (drop && (veryCold || cold)) return "降温了，香港现在 " + t + " 度。阿秋，好冷，想要加衣服。";
+  if (veryCold) return "阿秋，好冷，想要加衣服。香港现在 " + t + " 度。";
+  if (drop) return "降温了，香港现在 " + t + " 度，记得添件衣服。";
+  if (cold && rain) return "香港现在 " + t + " 度，还在下雨，出门添衣，别忘了带伞。";
+  if (cold) return "香港现在 " + t + " 度，有点凉，记得增添衣物，注意保暖。";
+  if (hot && uv) return "好热，香港已经 " + t + " 度了，紫外线也高，记得防晒。";
+  if (hot) return "好热，香港已经 " + t + " 度了，记得防晒，别晒着。";
+  if (uv) return "今天紫外线有点高，出门记得防晒。";
+  if (rain) return "外面在下雨，记得带伞。";
+  if (reason === "hut-enter") {
+    if (w.isDay) return "香港现在 " + t + " 度，天气还好。";
+    return "香港现在 " + t + " 度，晚上还好。";
+  }
+  return "";
+}
+
+function loadHutWeatherSpoke() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HUT_WEATHER_SPOKE_KEY) || "null");
+    if (raw && typeof raw === "object") {
+      hutWeatherSpoke = {
+        hutEnterAt: Math.max(0, Number(raw.hutEnterAt) || 0),
+        petAt: Math.max(0, Number(raw.petAt) || 0),
+        clickAt: Math.max(0, Number(raw.clickAt) || 0)
+      };
+    }
+  } catch (err) {
+    hutWeatherSpoke = { hutEnterAt: 0, petAt: 0, clickAt: 0 };
+  }
+}
+
+function saveHutWeatherSpoke() {
+  try {
+    localStorage.setItem(HUT_WEATHER_SPOKE_KEY, JSON.stringify(hutWeatherSpoke));
+  } catch (err) {
+    /* ignore quota */
+  }
+}
+
+function requestHkWeather() {
+  return new Promise(function (resolve) {
+    try {
+      if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.sendMessage) {
+        resolve(null);
+        return;
+      }
+      chrome.runtime.sendMessage({ type: "zhtan-hk-weather" }, function (res) {
+        if ((typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.lastError) || !res || !res.ok || !res.weather) {
+          resolve(null);
+          return;
+        }
+        resolve(res.weather);
+      });
+    } catch (err) {
+      resolve(null);
+    }
+  });
+}
+
+function ensureHkWeather() {
+  return requestHkWeather().then(function (w) {
+    if (w && isFinite(Number(w.temp))) hutWeather = w;
+    return hutWeather;
+  });
+}
+
+function maybeSpeakHutWeather(reason) {
+  if (state.view !== "hut") return;
+  const line = weatherLine(hutWeather, reason || "hut-enter");
+  if (!line) return;
+  const now = Date.now();
+  if (reason !== "hut-click" && now - hutWeatherSpoke.hutEnterAt < 20 * 60 * 1000) return;
+  hutWeatherSpoke.hutEnterAt = now;
+  saveHutWeatherSpoke();
+  showHutSpeech(line, 3600);
+}
+
+function speakPetTemporarily(text, ms) {
+  if (!text) return;
+  if (document.documentElement.dataset.surface !== "app") return;
+  if (state.view === "hut" || state.view === "questionnaire") return;
+  if (pet.mode === "goHome" || pet.mode === "held" || pet.mode === "falling") return;
+  if (typeof isPetPanelOpen === "function" && isPetPanelOpen()) return;
+  setBubble(text);
+  if (hutPetBubbleTimer) window.clearTimeout(hutPetBubbleTimer);
+  hutPetBubbleTimer = window.setTimeout(function () {
+    hutPetBubbleTimer = 0;
+    if (state.view === "hut" || document.documentElement.dataset.surface !== "app") return;
+    if (pet.mode === "goHome" && pet.sad) return;
+    if (typeof isPetPanelOpen === "function" && isPetPanelOpen()) return;
+    if (pet.mode === "idle" || pet.mode === "stare") setBubble(bubbleForView(state.view));
+  }, ms || 5000);
+}
+
+function maybeSpeakPetWeather() {
+  if (document.documentElement.dataset.surface !== "app") return;
+  if (state.view === "hut" || state.view === "questionnaire") return;
+  if (!isWeatherNotable(hutWeather)) return;
+  const now = Date.now();
+  if (now - hutWeatherSpoke.petAt < 30 * 60 * 1000) return;
+  const line = weatherLine(hutWeather, "pet");
+  if (!line) return;
+  hutWeatherSpoke.petAt = now;
+  saveHutWeatherSpoke();
+  speakPetTemporarily(line, 5200);
+}
+
+function noteHutWeatherView(view) {
+  const now = Date.now();
+  const last = noteHutWeatherView._last;
+  const lastAt = noteHutWeatherView._at || 0;
+  if (last === view && now - lastAt < 2000) return;
+  const changed = last !== view;
+  noteHutWeatherView._last = view;
+  noteHutWeatherView._at = now;
+  if (!changed && view !== "hut") return;
+  if (hutWeatherTalkTimer) window.clearTimeout(hutWeatherTalkTimer);
+  hutWeatherTalkTimer = window.setTimeout(function () {
+    hutWeatherTalkTimer = 0;
+    ensureHkWeather().then(function (w) {
+      if (!w) return;
+      if (view === "hut" && state.view === "hut") {
+        maybeSpeakHutWeather("hut-enter");
+        return;
+      }
+      if (view !== "hut" && state.view === view) maybeSpeakPetWeather();
+    });
+  }, 700);
+}
+
+
+const HUT_FOOD_IDLE_MS = 8000;
+const HUT_WANDER_RESUME_MS = 3000;
+const HUT_WANDER_SPEED = 11;
+const HUT_WANDER_MIN_X = 36;
+const HUT_WANDER_MAX_X = 90;
+const HUT_WANDER_START_X = 77;
+
+let hutFloorFoods = [];
+let hutFloorFoodSeq = 0;
+let hutFloorFoodDrag = null;
+let hutEating = false;
+let hutRoomHintTimer = 0;
+let hutFoodPalette = Object.create(null);
+let hutCrumbRaf = 0;
+let hutCrumbsLive = [];
+let hutWanderMode = "off";
+let hutWanderDir = 1;
+let hutWanderX = HUT_WANDER_START_X;
+let hutWanderRaf = 0;
+let hutWanderTimer = 0;
+let hutWanderResumeTimer = 0;
+let hutWanderLast = 0;
+let hutWanderTargetX = HUT_WANDER_START_X;
+let hutKwScrollLock = null;
+
+function hutFoxSlotEl() {
+  return $("hut-fox-slot") || document.querySelector("#view-hut .hut-fox-slot");
+}
+
+function applyHutFoxX() {
+  const slot = hutFoxSlotEl();
+  if (!slot) return;
+  slot.style.setProperty("--hut-fox-x", hutWanderX.toFixed(2) + "%");
+  slot.classList.toggle("is-flip", hutWanderDir < 0);
+}
+
+function hutWanderBounds() {
+  const floor = document.querySelector("#view-hut .hut-floor");
+  const cabinet = document.querySelector("#view-hut .hut-cabinet");
+  let minX = HUT_WANDER_MIN_X;
+  let maxX = HUT_WANDER_MAX_X;
+  if (floor) {
+    const floorRect = floor.getBoundingClientRect();
+    if (floorRect.width > 8) {
+      const slot = hutFoxSlotEl();
+      const half = slot ? (slot.getBoundingClientRect().width * 0.5 / floorRect.width) * 100 : 5;
+      minX = Math.max(8 + half, half + 3);
+      maxX = 100 - half - 3;
+      if (cabinet) {
+        const cab = cabinet.getBoundingClientRect();
+        if (cab.width > 4) {
+          const cabRight = ((cab.right - floorRect.left) / floorRect.width) * 100;
+          minX = Math.max(minX, cabRight + half + 2);
+        }
+      }
+    }
+  }
+  if (maxX - minX < 10) {
+    minX = HUT_WANDER_MIN_X;
+    maxX = HUT_WANDER_MAX_X;
+  }
+  return { min: minX, max: maxX };
+}
+
+function stopHutWander() {
+  hutWanderMode = "stopped";
+  if (hutWanderRaf) {
+    window.cancelAnimationFrame(hutWanderRaf);
+    hutWanderRaf = 0;
+  }
+  if (hutWanderTimer) {
+    window.clearTimeout(hutWanderTimer);
+    hutWanderTimer = 0;
+  }
+}
+
+function clearHutWanderResume() {
+  if (hutWanderResumeTimer) {
+    window.clearTimeout(hutWanderResumeTimer);
+    hutWanderResumeTimer = 0;
+  }
+}
+
+function hutWanderMayRun() {
+  return state.view === "hut"
+    && !prefersUiMotionReduce()
+    && !hutIdleLocked
+    && !hutEating
+    && !hutShopOpen
+    && !hutPackOpen
+    && !hutShopBusy
+    && !hutPackBusy;
+}
+
+function scheduleHutWanderResume(ms) {
+  clearHutWanderResume();
+  const wait = typeof ms === "number" ? ms : HUT_WANDER_RESUME_MS;
+  hutWanderResumeTimer = window.setTimeout(function () {
+    hutWanderResumeTimer = 0;
+    startHutWanderCycle();
+  }, wait);
+}
+
+function startHutWanderCycle() {
+  if (!hutWanderMayRun()) {
+    stopHutWander();
+    return;
+  }
+  clearHutWanderResume();
+  if (hutWanderMode === "walk" || hutWanderMode === "pause") return;
+  applyHutFoxX();
+  beginHutWanderPause(700 + Math.floor(Math.random() * 900));
+}
+
+function beginHutWanderPause(ms) {
+  if (!hutWanderMayRun()) {
+    stopHutWander();
+    return;
+  }
+  stopHutWander();
+  hutWanderMode = "pause";
+  applyHutFoxX();
+  const wait = typeof ms === "number" ? ms : (2400 + Math.floor(Math.random() * 2600));
+  hutWanderTimer = window.setTimeout(function () {
+    hutWanderTimer = 0;
+    beginHutWanderWalk();
+  }, wait);
+}
+
+function beginHutWanderWalk() {
+  if (!hutWanderMayRun()) {
+    stopHutWander();
+    return;
+  }
+  if (hutWanderTimer) {
+    window.clearTimeout(hutWanderTimer);
+    hutWanderTimer = 0;
+  }
+  const bounds = hutWanderBounds();
+  hutWanderX = Math.max(bounds.min, Math.min(bounds.max, hutWanderX));
+  const maxStep = Math.max(8, Math.min(18, bounds.max - bounds.min - 2));
+  const minStep = Math.min(8, maxStep);
+  let step = minStep + Math.random() * (maxStep - minStep);
+  let next = hutWanderX + hutWanderDir * step;
+  if (next >= bounds.max) {
+    next = bounds.max;
+    if (hutWanderX >= bounds.max - 0.4) hutWanderDir = -1;
+  } else if (next <= bounds.min) {
+    next = bounds.min;
+    if (hutWanderX <= bounds.min + 0.4) hutWanderDir = 1;
+  }
+  hutWanderTargetX = next;
+  hutWanderMode = "walk";
+  hutWanderLast = 0;
+  applyHutFoxX();
+  hutWanderRaf = window.requestAnimationFrame(hutWanderTick);
+}
+
+function hutWanderTick(now) {
+  if (hutWanderMode !== "walk") return;
+  if (!hutWanderMayRun()) {
+    stopHutWander();
+    applyHutFoxX();
+    return;
+  }
+  if (!hutWanderLast) hutWanderLast = now;
+  const dt = Math.min(0.05, (now - hutWanderLast) / 1000);
+  hutWanderLast = now;
+  const bounds = hutWanderBounds();
+  hutWanderX += hutWanderDir * HUT_WANDER_SPEED * dt;
+  let turn = false;
+  if (hutWanderX >= bounds.max) {
+    hutWanderX = bounds.max;
+    hutWanderDir = -1;
+    turn = true;
+  } else if (hutWanderX <= bounds.min) {
+    hutWanderX = bounds.min;
+    hutWanderDir = 1;
+    turn = true;
+  }
+  const arrived = hutWanderDir > 0
+    ? hutWanderX >= hutWanderTargetX
+    : hutWanderX <= hutWanderTargetX;
+  applyHutFoxX();
+  if (turn || arrived) {
+    hutWanderX = turn ? hutWanderX : hutWanderTargetX;
+    applyHutFoxX();
+    beginHutWanderPause();
+    return;
+  }
+  hutWanderRaf = window.requestAnimationFrame(hutWanderTick);
+}
+
+function hideHutRoomHint() {
+  const box = $("hut-room-hint");
+  if (hutRoomHintTimer) {
+    window.clearTimeout(hutRoomHintTimer);
+    hutRoomHintTimer = 0;
+  }
+  if (!box) return;
+  box.hidden = true;
+}
+
+function showHutRoomHint(text) {
+  const box = $("hut-room-hint");
+  const span = $("hut-room-hint-text");
+  if (!box || !span || !text) return;
+  span.textContent = text;
+  box.hidden = false;
+  if (hutRoomHintTimer) window.clearTimeout(hutRoomHintTimer);
+  if (prefersUiMotionReduce()) {
+    box.style.opacity = "1";
+    box.style.transform = "none";
+  } else {
+    box.getAnimations().forEach(function (anim) { try { anim.cancel(); } catch (err) {} });
+    box.animate(
+      [
+        { opacity: 0, transform: "translateY(-8px)" },
+        { opacity: 1, transform: "translateY(0)" }
+      ],
+      { duration: 280, easing: "ease-out", fill: "forwards" }
+    );
+  }
+  hutRoomHintTimer = window.setTimeout(function () {
+    hutRoomHintTimer = 0;
+    box.hidden = true;
+  }, 2200);
+}
+
+function hutFloorRect() {
+  const floor = document.querySelector("#view-hut .hut-floor");
+  return floor ? floor.getBoundingClientRect() : null;
+}
+
+function hutFloorFoodClamp(left, bottom, size) {
+  const floor = document.querySelector("#view-hut .hut-floor");
+  const cabinet = document.querySelector("#view-hut .hut-cabinet");
+  const w = floor ? floor.clientWidth : 0;
+  const h = floor ? floor.clientHeight : 0;
+  const pad = 8;
+  const foodW = size || 32;
+  const foodH = size || 32;
+  let minL = pad;
+  let maxL = Math.max(pad, w - foodW - pad);
+  let minB = pad;
+  let maxB = Math.max(pad, Math.floor(h * 0.62) - foodH);
+  if (cabinet && floor && w > 0) {
+    const floorRect = floor.getBoundingClientRect();
+    const cab = cabinet.getBoundingClientRect();
+    const cabRight = cab.right - floorRect.left;
+    minL = Math.max(minL, cabRight + 6);
+  }
+  if (minL > maxL) {
+    minL = pad;
+    maxL = Math.max(pad, w - foodW - pad);
+  }
+  return {
+    left: Math.max(minL, Math.min(maxL, left)),
+    bottom: Math.max(minB, Math.min(maxB, bottom))
+  };
+}
+
+function hutDefaultFoodPos() {
+  const floor = document.querySelector("#view-hut .hut-floor");
+  const slot = hutFoxSlotEl();
+  if (!floor || !slot) return hutFloorFoodClamp(floor ? floor.clientWidth * 0.5 : 200, 18);
+  const floorRect = floor.getBoundingClientRect();
+  const slotRect = slot.getBoundingClientRect();
+  const beside = hutWanderDir >= 0 ? 18 : -(32 + 18);
+  const left = slotRect.left - floorRect.left + slotRect.width / 2 + beside;
+  const bottom = Math.max(10, floorRect.bottom - slotRect.bottom + 8);
+  return hutFloorFoodClamp(left, bottom);
+}
+
+function clearHutFloorFoodTimer(item) {
+  if (item && item.timer) {
+    window.clearTimeout(item.timer);
+    item.timer = 0;
+  }
+}
+
+function armHutFloorFoodTimer(item) {
+  clearHutFloorFoodTimer(item);
+  if (!item || item.eating || item.dragging) return;
+  item.timer = window.setTimeout(function () {
+    item.timer = 0;
+    returnHutFloorFood(item, true);
+  }, HUT_FOOD_IDLE_MS);
+}
+
+function pauseHutFloorFoodTimers() {
+  hutFloorFoods.forEach(function (item) {
+    if (!item.dragging) clearHutFloorFoodTimer(item);
+  });
+}
+
+function resumeHutFloorFoodTimers() {
+  hutFloorFoods.forEach(function (item) {
+    if (!item.dragging && !item.eating) armHutFloorFoodTimer(item);
+  });
+}
+
+function hutFoodById(id) {
+  return HUT_SHOP_FOODS.filter(function (food) { return food.id === id; })[0] || null;
+}
+
+function returnHutFloorFood(item, showHint) {
+  if (!item || item.eating) return;
+  clearHutFloorFoodTimer(item);
+  if (item.el && item.el.parentNode) item.el.parentNode.removeChild(item.el);
+  hutFloorFoods = hutFloorFoods.filter(function (other) { return other !== item; });
+  hutInventory[item.id] = (hutInventory[item.id] || 0) + 1;
+  saveHutInventory();
+  renderHutShopFoods();
+  renderHutPackFoods();
+  if (showHint) {
+    const name = item.name || "食物";
+    showHutRoomHint(name + "收回背包了。拖到看山身边才能喂。");
+  }
+}
+
+function dropHutFloorFood(id) {
+  const food = hutFoodById(id);
+  const layer = $("hut-floor-foods");
+  if (!food || !layer) return;
+  hutFloorFoodSeq += 1;
+  const token = "floor-food-" + hutFloorFoodSeq;
+  const pos = hutDefaultFoodPos();
+  const el = document.createElement("button");
+  el.type = "button";
+  el.className = "hut-floor-food";
+  el.id = token;
+  el.setAttribute("data-floor-food", id);
+  el.setAttribute("aria-label", food.name);
+  el.style.left = pos.left + "px";
+  el.style.bottom = pos.bottom + "px";
+  const img = document.createElement("img");
+  img.src = food.src;
+  img.alt = "";
+  img.width = 32;
+  img.height = 32;
+  img.draggable = false;
+  el.appendChild(img);
+  layer.appendChild(el);
+  const item = {
+    token: token,
+    id: food.id,
+    name: food.name,
+    src: food.src,
+    intimacy: food.intimacy,
+    el: el,
+    left: pos.left,
+    bottom: pos.bottom,
+    timer: 0,
+    dragging: false,
+    eating: false
+  };
+  hutFloorFoods.push(item);
+  if (!prefersUiMotionReduce()) {
+    el.animate(
+      [
+        { transform: "translateY(-10px)", opacity: 0.4 },
+        { transform: "translateY(2px)", opacity: 1, offset: 0.7 },
+        { transform: "translateY(0)", opacity: 1 }
+      ],
+      { duration: 320, easing: "ease-out" }
+    );
+  }
+  armHutFloorFoodTimer(item);
+  return item;
+}
+
+function hutPointerOnFox(clientX, clientY) {
+  const fox = $("hut-fox");
+  if (!fox) return false;
+  const rect = fox.getBoundingClientRect();
+  const pad = 8;
+  return clientX >= rect.left - pad
+    && clientX <= rect.right + pad
+    && clientY >= rect.top - pad
+    && clientY <= rect.bottom + pad;
+}
+
+function setHutFloorFoodPos(item, left, bottom, settle) {
+  const next = hutFloorFoodClamp(left, bottom);
+  item.left = next.left;
+  item.bottom = next.bottom;
+  if (!item.el) return;
+  item.el.style.left = next.left + "px";
+  item.el.style.bottom = next.bottom + "px";
+  if (settle && !prefersUiMotionReduce()) {
+    item.el.animate(
+      [
+        { transform: "translateY(-6px)" },
+        { transform: "translateY(1px)", offset: 0.7 },
+        { transform: "translateY(0)" }
+      ],
+      { duration: 180, easing: "ease-out" }
+    );
+  }
+}
+
+function onHutFloorFoodPointerDown(event) {
+  const el = event.target.closest && event.target.closest(".hut-floor-food");
+  if (!el || hutEating) return;
+  const item = hutFloorFoods.filter(function (row) { return row.el === el; })[0];
+  if (!item || item.eating) return;
+  event.preventDefault();
+  event.stopPropagation();
+  clearHutFloorFoodTimer(item);
+  item.dragging = true;
+  el.classList.add("is-dragging");
+  const floor = hutFloorRect();
+  hutFloorFoodDrag = {
+    item: item,
+    offsetX: event.clientX - el.getBoundingClientRect().left,
+    offsetY: floor ? floor.bottom - event.clientY - item.bottom : 0
+  };
+  try { el.setPointerCapture(event.pointerId); } catch (err) {}
+}
+
+function onHutFloorFoodPointerMove(event) {
+  if (!hutFloorFoodDrag) return;
+  const item = hutFloorFoodDrag.item;
+  const floor = hutFloorRect();
+  if (!item || !floor) return;
+  event.preventDefault();
+  const left = event.clientX - floor.left - hutFloorFoodDrag.offsetX;
+  const bottom = floor.bottom - event.clientY - hutFloorFoodDrag.offsetY;
+  setHutFloorFoodPos(item, left, bottom, false);
+}
+
+function onHutFloorFoodPointerUp(event) {
+  if (!hutFloorFoodDrag) return;
+  const item = hutFloorFoodDrag.item;
+  const drag = hutFloorFoodDrag;
+  hutFloorFoodDrag = null;
+  if (!item) return;
+  item.dragging = false;
+  if (item.el) {
+    item.el.classList.remove("is-dragging");
+    try { item.el.releasePointerCapture(event.pointerId); } catch (err) {}
+  }
+  const floor = hutFloorRect();
+  if (floor) {
+    const left = event.clientX - floor.left - drag.offsetX;
+    const bottom = floor.bottom - event.clientY - drag.offsetY;
+    setHutFloorFoodPos(item, left, bottom, true);
+  }
+  if (hutPointerOnFox(event.clientX, event.clientY)) {
+    eatHutFloorFood(item);
+    return;
+  }
+  armHutFloorFoodTimer(item);
+}
+
+function showHutIntimacyPop(amount) {
+  const pop = $("hut-feed-pop");
+  if (!pop) return;
+  pop.textContent = "+" + amount;
+  pop.hidden = false;
+  window.setTimeout(function () {
+    pop.hidden = true;
+  }, 900);
+}
+
+function sampleHutFoodColors(src, done) {
+  if (hutFoodPalette[src]) {
+    done(hutFoodPalette[src]);
+    return;
+  }
+  const img = new Image();
+  img.onload = function () {
+    try {
+      const canvas = document.createElement("canvas");
+      const w = Math.max(1, img.naturalWidth || 16);
+      const h = Math.max(1, img.naturalHeight || 16);
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, w, h).data;
+      const colors = [];
+      const seen = Object.create(null);
+      for (let i = 0; i < data.length; i += 16) {
+        const a = data[i + 3];
+        if (a < 180) continue;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        if (r > 245 && g > 245 && b > 245) continue;
+        const key = (r >> 4) + "," + (g >> 4) + "," + (b >> 4);
+        if (seen[key]) continue;
+        seen[key] = 1;
+        colors.push([r, g, b]);
+      }
+      hutFoodPalette[src] = colors.length ? colors : [[196, 92, 54], [226, 177, 74], [255, 248, 230]];
+    } catch (err) {
+      hutFoodPalette[src] = [[196, 92, 54], [226, 177, 74], [255, 248, 230]];
+    }
+    done(hutFoodPalette[src]);
+  };
+  img.onerror = function () {
+    hutFoodPalette[src] = [[196, 92, 54], [226, 177, 74], [255, 248, 230]];
+    done(hutFoodPalette[src]);
+  };
+  img.src = src;
+}
+
+function spawnHutCrumbs(origin, colors) {
+  if (prefersUiMotionReduce()) return;
+  const layer = $("hut-crumbs");
+  if (!layer || !origin) return;
+  const palette = colors && colors.length ? colors : [[196, 92, 54], [226, 177, 74]];
+  const count = 12 + Math.floor(Math.random() * 6);
+  for (let i = 0; i < count; i++) {
+    const el = document.createElement("span");
+    el.className = "hut-crumb";
+    const size = 3 + Math.floor(Math.random() * 4);
+    const col = palette[Math.floor(Math.random() * palette.length)];
+    el.style.width = size + "px";
+    el.style.height = size + "px";
+    el.style.background = "rgb(" + col[0] + "," + col[1] + "," + col[2] + ")";
+    const crumb = {
+      el: el,
+      x: origin.x - size / 2,
+      y: origin.y - size / 2,
+      vx: (Math.random() * 2 - 1) * 160,
+      vy: -80 - Math.random() * 160,
+      life: 0.55 + Math.random() * 0.4,
+      age: 0,
+      bounced: 0,
+      size: size
+    };
+    el.style.left = crumb.x + "px";
+    el.style.top = crumb.y + "px";
+    layer.appendChild(el);
+    hutCrumbsLive.push(crumb);
+  }
+  if (!hutCrumbRaf) hutCrumbRaf = window.requestAnimationFrame(tickHutCrumbs);
+}
+
+function tickHutCrumbs(now) {
+  if (!tickHutCrumbs.last) tickHutCrumbs.last = now;
+  const dt = Math.min(0.04, (now - tickHutCrumbs.last) / 1000);
+  tickHutCrumbs.last = now;
+  const floor = document.querySelector("#view-hut .hut-floor");
+  const ground = floor ? floor.clientHeight - 6 : 80;
+  const next = [];
+  hutCrumbsLive.forEach(function (crumb) {
+    crumb.age += dt;
+    crumb.vy += 620 * dt;
+    crumb.x += crumb.vx * dt;
+    crumb.y += crumb.vy * dt;
+    if (crumb.y > ground - crumb.size && crumb.vy > 0) {
+      crumb.y = ground - crumb.size;
+      crumb.vy *= -0.38;
+      crumb.vx *= 0.72;
+      crumb.bounced += 1;
+      if (crumb.bounced > 2 || Math.abs(crumb.vy) < 30) crumb.vy = 0;
+    }
+    const remain = 1 - crumb.age / crumb.life;
+    if (remain <= 0 || !crumb.el) {
+      if (crumb.el && crumb.el.parentNode) crumb.el.parentNode.removeChild(crumb.el);
+      return;
+    }
+    crumb.el.style.left = crumb.x + "px";
+    crumb.el.style.top = crumb.y + "px";
+    crumb.el.style.opacity = String(Math.max(0, remain));
+    next.push(crumb);
+  });
+  hutCrumbsLive = next;
+  if (hutCrumbsLive.length) {
+    hutCrumbRaf = window.requestAnimationFrame(tickHutCrumbs);
+  } else {
+    hutCrumbRaf = 0;
+    tickHutCrumbs.last = 0;
+  }
+}
+
+function finishHutEat(item) {
+  if (item && item.el && item.el.parentNode) item.el.parentNode.removeChild(item.el);
+  hutFloorFoods = hutFloorFoods.filter(function (other) { return other !== item; });
+  hutEating = false;
+  hutIdleLocked = false;
+  if (state.view === "hut" && !prefersUiMotionReduce()) {
+    hutIdleOn = true;
+    playHutBreathLoop();
+    scheduleHutWanderResume();
+  } else {
+    setHutFoxSheet("rest", 0);
+  }
+}
+
+function eatHutFloorFood(item) {
+  if (!item || item.eating || hutEating) return;
+  item.eating = true;
+  hutEating = true;
+  clearHutFloorFoodTimer(item);
+  stopHutWander();
+  clearHutWanderResume();
+  hutIdleLocked = true;
+  hutInventory[item.id] = hutInventory[item.id] || 0;
+  hutIntimacy += item.intimacy || 0;
+  saveHutIntimacy();
+  syncHutIntimacy();
+  showHutIntimacyPop(item.intimacy || 0);
+  const floor = hutFloorRect();
+  const fox = $("hut-fox");
+  if (floor && fox && item.el) {
+    const foxRect = fox.getBoundingClientRect();
+    const side = hutWanderDir >= 0 ? foxRect.right - floor.left + 4 : foxRect.left - floor.left - 36;
+    const bottom = Math.max(10, floor.bottom - foxRect.bottom + 4);
+    setHutFloorFoodPos(item, side, bottom, false);
+  }
+  const origin = { x: item.left + 16, y: (floor ? floor.height : 120) - item.bottom - 16 };
+  const chew = function (colors) {
+    if (!prefersUiMotionReduce()) spawnHutCrumbs(origin, colors);
+    if (item.el && !prefersUiMotionReduce()) {
+      item.el.classList.add("is-eating");
+      item.el.animate(
+        [
+          { transform: "scale(1)", opacity: 1 },
+          { transform: "scale(0.72)", opacity: 1, offset: 0.35 },
+          { transform: "scale(0.4)", opacity: 0.7, offset: 0.7 },
+          { transform: "scale(0.15)", opacity: 0 }
+        ],
+        { duration: 720, easing: "ease-in", fill: "forwards" }
+      );
+    }
+    if (!prefersUiMotionReduce() && HUT_ANIMS.jump) {
+      playHutSheet("jump", {
+        loop: false,
+        onDone: function () {
+          window.setTimeout(function () { finishHutEat(item); }, 80);
+        }
+      });
+    } else {
+      window.setTimeout(function () { finishHutEat(item); }, prefersUiMotionReduce() ? 200 : 760);
+    }
+  };
+  sampleHutFoodColors(item.src, chew);
+}
+
+function kwDragBoundsRect() {
+  const block = document.querySelector("#view-results .query-block") || $("kw-bar");
+  const view = $("view-results");
+  if (!block) return null;
+  const rect = block.getBoundingClientRect();
+  const pad = 20;
+  let left = rect.left - pad;
+  let top = rect.top - pad;
+  let right = rect.right + pad;
+  let bottom = rect.bottom + pad;
+  if (view) {
+    const box = view.getBoundingClientRect();
+    left = Math.max(left, box.left + 8);
+    top = Math.max(top, box.top + 8);
+    right = Math.min(right, box.right - 8);
+    bottom = Math.min(bottom, box.bottom - 8);
+  }
+  left = Math.max(8, left);
+  top = Math.max(8, top);
+  right = Math.min(window.innerWidth - 8, right);
+  bottom = Math.min(window.innerHeight - 8, bottom);
+  if (right - left < 40 || bottom - top < 24) return null;
+  return { left: left, top: top, right: right, bottom: bottom };
+}
+
+function lockKwDragScroll() {
+  if (hutKwScrollLock) return;
+  const block = function (event) {
+    if (!kwDrag || !kwDrag.ghost) return;
+    event.preventDefault();
+  };
+  window.addEventListener("wheel", block, { passive: false, capture: true });
+  window.addEventListener("touchmove", block, { passive: false, capture: true });
+  hutKwScrollLock = block;
+  document.documentElement.classList.add("is-kw-dragging");
+}
+
+function unlockKwDragScroll() {
+  if (!hutKwScrollLock) return;
+  window.removeEventListener("wheel", hutKwScrollLock, { capture: true });
+  window.removeEventListener("touchmove", hutKwScrollLock, { capture: true });
+  hutKwScrollLock = null;
+  document.documentElement.classList.remove("is-kw-dragging");
+}
+
+function bumpKwGhost(hitX, hitY) {
+  if (!kwDrag || !kwDrag.ghost || prefersUiMotionReduce()) return;
+  const ghost = kwDrag.ghost;
+  const sx = hitX ? 0.86 : 1;
+  const sy = hitY ? 0.86 : 1;
+  ghost.getAnimations().forEach(function (anim) {
+    if (anim.effect && String(anim.effect.target || anim) && anim._kwBump) {
+      try { anim.cancel(); } catch (err) {}
+    }
+  });
+  const anim = ghost.animate(
+    [
+      { filter: "brightness(1)" },
+      { filter: "brightness(1.08)" },
+      { filter: "brightness(1)" }
+    ],
+    { duration: 140, easing: "ease-out" }
+  );
+  anim._kwBump = true;
+  kwDrag.bump = { sx: sx, sy: sy, until: performance.now() + 140 };
+}
+
+function bindHutShop() {
+  loadHutInventory();
+  loadHutIntimacy();
+  saveHutInventory();
+  renderHutShopFoods();
+  renderHutPackFoods();
+  syncHutCoins();
+  syncHutIntimacy();
+  preloadHutIdleFrames();
+  loadHutWeatherSpoke();
+  ensureHkWeather();
+  const fox = $("hut-fox");
+  if (fox) fox.addEventListener("click", function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    onHutFoxClick();
+  });
+  const floorFoods = $("hut-floor-foods");
+  if (floorFoods && floorFoods.dataset.bound !== "1") {
+    floorFoods.dataset.bound = "1";
+    floorFoods.addEventListener("pointerdown", onHutFloorFoodPointerDown);
+    floorFoods.addEventListener("pointermove", onHutFloorFoodPointerMove);
+    floorFoods.addEventListener("pointerup", onHutFloorFoodPointerUp);
+    floorFoods.addEventListener("pointercancel", onHutFloorFoodPointerUp);
+  }
+  const openBtn = $("hut-shop-open");
+  if (openBtn) openBtn.addEventListener("click", function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    openHutShop();
+  });
+  const closeBtn = $("hut-shop-close");
+  if (closeBtn) closeBtn.addEventListener("click", function (event) {
+    event.preventDefault();
+    closeHutShop();
+  });
+  const backdrop = $("hut-shop-backdrop");
+  if (backdrop) backdrop.addEventListener("click", function () {
+    closeHutShop();
+  });
+  document.querySelectorAll("#hut-shop .hut-shop-tab").forEach((tab) => {
+    tab.addEventListener("click", function () {
+      showHutShopTab(tab.getAttribute("data-shop-tab"));
+    });
+  });
+  const grid = $("hut-shop-food-grid");
+  if (grid) grid.addEventListener("click", function (event) {
+    const buy = event.target.closest("[data-shop-buy]");
+    if (buy) {
+      event.preventDefault();
+      buyHutShopFood(buy.getAttribute("data-shop-buy"));
+      return;
+    }
+    const feed = event.target.closest("[data-shop-feed]");
+    if (feed) {
+      event.preventDefault();
+      feedHutFood(feed.getAttribute("data-shop-feed"));
+    }
+  });
+  const packOpen = $("hut-pack-open");
+  if (packOpen) packOpen.addEventListener("click", function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    openHutPack();
+  });
+  const packClose = $("hut-pack-close");
+  if (packClose) packClose.addEventListener("click", function (event) {
+    event.preventDefault();
+    closeHutPack();
+  });
+  const packBack = $("hut-pack-backdrop");
+  if (packBack) packBack.addEventListener("click", function () {
+    closeHutPack();
+  });
+  document.querySelectorAll("#hut-pack .hut-shop-tab").forEach((tab) => {
+    tab.addEventListener("click", function () {
+      showHutPackTab(tab.getAttribute("data-pack-tab"));
+    });
+  });
+  const packGrid = $("hut-pack-food-grid");
+  if (packGrid) packGrid.addEventListener("click", function (event) {
+    const feed = event.target.closest("[data-shop-feed]");
+    if (!feed) return;
+    event.preventDefault();
+    feedHutFood(feed.getAttribute("data-shop-feed"));
+  });
+}
+
+function debateWheelScroller(start) {
+  const modal = typeof debateModal === "function" ? debateModal() : $("debate-modal");
+  if (!modal || modal.hidden) return null;
+  if (start && modal.contains(start)) return null;
+  return modal.querySelector(".ds-chat-log, .ds-msgs, .dm-panel, .ds-stage") || modal;
 }
 
 function openAccountReveal() {
@@ -3265,6 +5446,14 @@ function showView(name, opts) {
     if (name !== stay) cancelArcadeAccountTear();
   }
   if (!(opts && opts.skipReveal)) {
+    if (name === "hut" && canAccountReveal()) {
+      openHutReveal();
+      return;
+    }
+    if (state.view === "hut" && canAccountReveal()) {
+      closeHutReveal(name, opts);
+      return;
+    }
     if (name === "account" && canAccountReveal()) {
       openAccountReveal();
       return;
@@ -3342,6 +5531,7 @@ function showView(name, opts) {
   closePetMenu();
   closePetMood();
   onPetViewChange(name);
+  syncHutLive(name);
   document.querySelectorAll(".view").forEach((el) => {
     el.inert = el.dataset.view !== name;
   });
@@ -6156,8 +8346,17 @@ function onSoftScrollWheel(event) {
   if (document.querySelector(".kw-pill.is-dragging")) return;
   const delta = softWheelDelta(event);
   if (!delta.dx && !delta.dy) return;
-  const scroller = softScrollParent(event.target, delta.dx, delta.dy);
+  let wheelStart = event.target;
+  if (typeof isDebateModalOpen === "function" && isDebateModalOpen()) {
+    const forced = debateWheelScroller(event.target);
+    if (forced) wheelStart = forced;
+  }
+  const scroller = softScrollParent(wheelStart, delta.dx, delta.dy);
   if (!scroller) return;
+  if (typeof isDebateModalOpen === "function" && isDebateModalOpen()) {
+    const modal = typeof debateModal === "function" ? debateModal() : $("debate-modal");
+    if (modal && scroller !== modal && !modal.contains(scroller)) return;
+  }
   event.preventDefault();
   let session = softScrollMap.get(scroller);
   if (!session) {
@@ -6560,7 +8759,7 @@ function renderCards() {
     save.onclick = e => { e.stopPropagation(); toggleComparison(post); };
     foot.append(save);
     const href = safeHttpUrl(post.url);
-    if (href) appendOriginalActions(foot, href, "打开原帖", { keep: false });
+    if (href) appendOriginalActions(foot, href, "打开原帖");
     article.append(foot, original);
     article.addEventListener("click", () => openWorkbench(post, article));
     list.append(article);
@@ -9110,7 +11309,8 @@ function closeConnectDialog() {
 
 function wantsArcadeFoxOutline() {
   const root = document.documentElement;
-  return root.getAttribute("data-theme") === "arcade" && root.dataset.surface === "app";
+  const theme = root.getAttribute("data-theme");
+  return (theme === "arcade" || theme === "dark") && root.dataset.surface === "app";
 }
 
 function drawFox(poseName) {
@@ -10108,11 +12308,22 @@ function bindChrome() {
     const back = event.target.closest(".js-back-results");
     if (!back) return;
     event.preventDefault();
+    if (state.view === "hut" && back.closest("#view-hut")) {
+      showView(hutReturnView());
+      return;
+    }
     if (state.view === "account" && back.closest("#view-account")) {
       showView(accountReturnView());
       return;
     }
     showView("results");
+  });
+  document.addEventListener("click", (event) => {
+    const hutBtn = event.target.closest && event.target.closest("#nav-hut");
+    if (!hutBtn) return;
+    event.preventDefault();
+    event.stopPropagation();
+    showView("hut");
   });
   $("replay-entry").addEventListener("click", () => replayCover());
   document.querySelectorAll(".js-connect-zhihu").forEach((btn) => {
@@ -10132,6 +12343,18 @@ function bindChrome() {
       closePetMenu();
       closePetMood();
       closeFilterPopover();
+      if (state.view === "hut") {
+        if (isHutShopOpen()) {
+          closeHutShop();
+          return;
+        }
+        if (isHutPackOpen()) {
+          closeHutPack();
+          return;
+        }
+        showView(hutReturnView());
+        return;
+      }
     }
   });
   const arcadeRead = $("arcade-read");
@@ -10144,6 +12367,7 @@ function bindChrome() {
   bindArcadeDotField();
   bindSoftScrollInertia();
   bindSoftEnterObserver();
+  bindHutShop();
 }
 
 

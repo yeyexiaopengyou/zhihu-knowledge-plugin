@@ -1,0 +1,10 @@
+{
+  "image": "liukanshan-breath-sheet-8x.png",
+  "frameWidth": 288,
+  "frameHeight": 344,
+  "frames": 8,
+  "columns": 8,
+  "rows": 1,
+  "fps": 10,
+  "loop": true
+}

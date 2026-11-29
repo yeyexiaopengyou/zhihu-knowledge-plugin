@@ -5,7 +5,7 @@
 //   node backend/tools/snap-real.mjs --q "30岁该不该考研？" --source majority
 //
 // 每一步都是真实链路：检索 → 开局（规则） → 模型归纳立场（1 次） → N 轮对轰。
-// 产物：web/_real-debate.json（含 debate + rounds），然后：
+// 产物：web/real-debate.json（含 debate + rounds），然后：
 //   chrome --headless --screenshot=docs/screenshots/真实.png "http://127.0.0.1:4321/stage-real.html?freeze=1"
 // 调用数：1 次起名 + 每轮约 2 次（主发言 + 裁判批），别反复刷。
 
@@ -24,7 +24,7 @@ const base = argOf("base", "http://127.0.0.1:3000").replace(/\/+$/, "");
 const query = argOf("q", "30岁该不该考研？");
 const roundsWanted = Math.min(Math.max(Number(argOf("rounds", "3")) || 3, 1), 16);
 const sourceMode = argOf("source", "first");
-const outFile = argOf("out", path.join(ROOT_DIR, "web", "_real-debate.json"));
+const outFile = argOf("out", path.join(ROOT_DIR, "web", "real-debate.json"));
 
 async function getJson(p) {
   const res = await fetch(`${base}${p}`);
