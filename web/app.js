@@ -7657,11 +7657,14 @@ function syncDebateControls() {
   const next = modal.querySelector(".dm-next");
   const auto = modal.querySelector(".dm-auto");
   const digest = modal.querySelector(".dm-digest");
+  // 共识局没有回合可推进：两个按钮直接收起来，而不是留个灰的点不动
   if (next) {
+    next.hidden = fused;
     next.disabled = busy || finished || !ready || fused;
-    setText(next, fused ? "这场吵不起来" : (busy ? "推理中" : "下一轮"));
+    setText(next, busy ? "推理中" : "下一轮");
   }
   if (auto) {
+    auto.hidden = fused;
     auto.disabled = ((!ready || finished) && !debateCtl.autoplay) || fused;
     setText(auto, debateCtl.autoplay ? "暂停" : "自动播放");
   }

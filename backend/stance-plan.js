@@ -288,6 +288,10 @@ function analyzePost(post, order, fallbackObject, forceObject = "") {
     authorName: String(post.authorName || ""),
     votes: Number(post.voteUpCount) || 0,
     clause: stanceClause(raw),
+    // 原话整句（不改写）：观众席、共识页的证据条、主持人抛的弹药都用这个。
+    // clause 是「从原话里挑一个有方向的分句当立场」，当证据显示会出现
+    // 「我觉得最重要的一个考虑因素」这种半截话（真实数据里就这么难看）。
+    quote: quoteOf(raw),
     object,
     attitude: attitudeOf(raw, object),
     plan: planSignature(raw),
@@ -385,6 +389,10 @@ function quoteOf(raw) {
     .map((part) => part.replace(/\s+/gu, " ").trim())
     .filter((part) => part.length >= 8 && part.length <= 60)
     .filter((part) => !/[.…]{2,}/u.test(part));
+  // 以「因为/所以/但是」开头的整句，摘出来当证据读者会懵（「因为两个都干过。」）：
+  // 优先挑一句不靠连词起头的，实在没有再用第一句。
+  const standalone = sentences.find((part) => !/^(因为|所以|但是|不过|而且|然后|其实|可是|虽然|如果|因此|另外|还有|后来|同时|于是|总之|至于|比如|然而|并且|就是|这|那)/u.test(part));
+  if (standalone) return standalone;
   if (sentences.length) return sentences[0];
   return clampText(body, 40);
 }

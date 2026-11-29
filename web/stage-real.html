@@ -6,7 +6,7 @@
 <!-- 和 stage-preview.html 的区别：这里没有任何假数据，全部来自 real-debate.json
      那是 backend/tools/snap-real.mjs 用真实知乎帖 + 真实模型跑出来的。 -->
 <link rel="stylesheet" href="./styles.css">
-<link rel="stylesheet" href="./debate-stage.css?v=21">
+<link rel="stylesheet" href="./debate-stage.css?v=22">
 <link rel="stylesheet" href="./debate-stage-themes.css?v=6">
 <style>
   html, body { margin: 0; padding: 0; background: #0b0a0e; }
@@ -30,6 +30,17 @@
   </section>
 </div>
 <script>
+  // 截图页也会写 JS，出错就白屏、而且无头浏览器看不到 console。
+  // 这里把第一个错误直接画到页面上，截图就能看见（只在预览页，不进产品）。
+  window.__pageError = true;
+  window.addEventListener("error", function (event) {
+    var box = document.createElement("pre");
+    box.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:99999;margin:0;padding:8px 10px;background:#400;color:#fcc;font:11px/1.5 monospace;white-space:pre-wrap";
+    box.textContent = "PAGE ERROR: " + (event.message || "") + "\n" + (event.filename || "") + ":" + (event.lineno || "");
+    document.body.appendChild(box);
+  });
+</script>
+<script>
   // headless 截图环境常报告 prefers-reduced-motion: reduce，会把街机特效整体关掉
   (function () {
     var raw = window.matchMedia;
@@ -42,7 +53,7 @@
   })();
 </script>
 <script src="./pixel-hero.js?v=4"></script>
-<script src="./debate-stage.js?v=25"></script>
+<script src="./debate-stage.js?v=26"></script>
 <script>
 (async function () {
   var params = new URLSearchParams(location.search);
@@ -71,6 +82,11 @@
   }
 
   var debate = data.debate;
+  // 共识局（吵不起来）时顶部不该还挂着 CROSS 00/16：真实 App 里这行是 app.js 改的
+  if (debate.stance && debate.stance.ok === false) {
+    var counterEl = document.querySelector(".dm-counter");
+    if (counterEl) { counterEl.textContent = "共识局"; counterEl.classList.add("is-consensus"); }
+  }
   // 只留渲染需要的字段（真实 debate 里还有一大堆轮次状态）
   debate.rounds = data.rounds || [];
   var stage = window.DebateStage.create(document.querySelector(".ds-host"), debate);

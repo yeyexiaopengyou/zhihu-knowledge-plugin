@@ -1083,7 +1083,7 @@ function publicStance(plan, mode) {
     attitude: item.attitude,
     plan: item.plan || "",
     reason: item.reason || "",
-    text: item.clause || "",
+    text: item.quote || item.clause || "",
     title: item.title || "",
     url: item.url || "",
     authorName: item.authorName || "",

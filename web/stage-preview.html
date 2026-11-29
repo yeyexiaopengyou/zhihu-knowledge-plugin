@@ -5,7 +5,7 @@
 <title>像素街机辩驳舞台 · 预览</title>
 <!-- 只是给截图/对照用的静态页：?n=2|3|4&theme=warm|dark|arcade -->
 <link rel="stylesheet" href="./styles.css">
-<link rel="stylesheet" href="./debate-stage.css?v=21">
+<link rel="stylesheet" href="./debate-stage.css?v=22">
 <link rel="stylesheet" href="./debate-stage-themes.css?v=6">
 <style>
   html, body { margin: 0; padding: 0; background: #0b0a0e; }
@@ -29,6 +29,17 @@
   </section>
 </div>
 <script>
+  // 截图页也会写 JS，出错就白屏、而且无头浏览器看不到 console。
+  // 这里把第一个错误直接画到页面上，截图就能看见（只在预览页，不进产品）。
+  window.__pageError = true;
+  window.addEventListener("error", function (event) {
+    var box = document.createElement("pre");
+    box.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:99999;margin:0;padding:8px 10px;background:#400;color:#fcc;font:11px/1.5 monospace;white-space:pre-wrap";
+    box.textContent = "PAGE ERROR: " + (event.message || "") + "\n" + (event.filename || "") + ":" + (event.lineno || "");
+    document.body.appendChild(box);
+  });
+</script>
+<script>
   // headless 截图环境可能报告 prefers-reduced-motion: reduce，那会把街机特效（CRT / 暴击飘字）整体关掉，
   // 截图就永远拍不到动画帧。预览页里显式声明「没有减少动效」。
   (function () {
@@ -42,7 +53,7 @@
   })();
 </script>
 <script src="./pixel-hero.js?v=4"></script>
-<script src="./debate-stage.js?v=25"></script>
+<script src="./debate-stage.js?v=26"></script>
 <script>
 (function () {
   var params = new URLSearchParams(location.search);
@@ -112,23 +123,58 @@
   };
 
   var stage = window.DebateStage.create(document.querySelector(".ds-host"), debate);
+  // 共识页：?mode=fuse&reason=one_sided|lopsided|too_few|mixed_topic|experience_only
+  // 每种原因都有一套真实形状的数据（camps / stats / fuse / sidelines），用来核对「这一页不像辩论场」。
   if (mode === "fuse") {
-    // 散场卡：把数据换成「吵不起来」的样子，再看一次
+    var reason = params.get("reason") || "one_sided";
+    var Q = "手里有 50 万，要不要辞职去开店？";
+    var quote1 = "真正决定能不能辞职的，是开业后 6 个月的现金流。";
+    var quote2 = "我表姐在巷口开店，旺季一天流水八千，但她从没算过淡季。";
+    var quote3 = "先把摊位摆起来测一个月客流，再决定签不签。";
+    var member = function (name, body) {
+      return { contentId: "m" + name, authorName: name, text: body, url: "https://www.zhihu.com/" };
+    };
+    var camps = [];
+    var stats = { total: 10, others: 9, usable: 9, decisive: 9, directionShare: 0.88, topShare: 0.88 };
+    var fuse = { codes: [reason], messages: [] };
+    if (reason === "one_sided") {
+      camps = [{ campId: "c1", label: "先小规模试试", headline: "把开店理解成一次小规模验证", size: 8,
+        memberIds: ["a", "b", "c", "d"], members: [member("匿名用户一", quote1), member("匿名用户二", quote2)] }];
+      fuse.messages = ["88% 的回答站在同一边，没有真反对，吵起来就是演戏。"];
+    } else if (reason === "lopsided") {
+      camps = [
+        { campId: "c1", label: "支持开店", headline: "位置空着就是在等你", size: 3, memberIds: ["a", "b", "c"], members: [member("匿名用户一", quote1)] },
+        { campId: "c2", label: "先测客流再签", headline: "旺季流水不等于能活", size: 1, memberIds: ["d"], members: [member("匿名用户三", quote3)] }
+      ];
+      stats.directionShare = 0.75;
+      fuse.messages = ["3 个人是一个声音，对面只剩 1 个，这不是混战，是围观。"];
+    } else if (reason === "too_few") {
+      stats.usable = 2;
+      fuse.messages = ["能当证据的回答只有 2 篇，样本太少，吵不出东西。"];
+    } else if (reason === "mixed_topic") {
+      fuse.messages = ["这几篇在聊不同的事，硬凑一桌是耍流氓。"];
+    } else {
+      stats.decisive = 0;
+      fuse.messages = ["这些回答在讲自己的经历，没人下判断，辩不起来。"];
+    }
     debate.stance = {
       ok: false,
       mode: "legacy",
       axis: "",
-      proposition: { object: "创业", question: QUESTION },
-      camps: [{ campId: "c1", label: "先小规模试试", headline: "把开店理解成一次小规模验证", size: 4, memberIds: ["a", "b", "c", "d"] }],
-      fuse: { codes: ["one_sided"], messages: ["这几篇基本是一个意思：把「开店」理解成一次小规模验证。找不出对立面，这场吵不起来。"] },
-      sidelines: [
-        { contentId: "x1", authorName: "匿名用户一", text: "真正决定能不能辞职的，是开业后 6 个月的现金流。", url: "https://www.zhihu.com/" },
-        { contentId: "x2", authorName: "匿名用户二", text: "我表姐在巷口开店，旺季一天流水八千，但她从没算过淡季。", url: "https://www.zhihu.com/" }
-      ]
+      proposition: { object: "创业", question: Q },
+      camps: camps,
+      fuse: fuse,
+      stats: stats,
+      sidelines: [member("匿名用户三", quote1), member("匿名用户四", quote3)]
     };
+    // 顶部计数换成「共识局」：真实 App 里是 app.js 改的，这里复刻一份，截图能一起看。
+    // 卡区（.dm-cards）在 .dm.is-stage 下是隐藏的，不用复刻。
+    var counter = document.querySelector(".dm-counter");
+    if (counter) { counter.textContent = "共识局"; counter.classList.add("is-consensus"); }
     window.DebateStage.create(document.querySelector(".ds-host"), debate);
     return;
   }
+
   stage.enter();
 
   // 四轮对话：每个人只说自己的立场，开场第一句不盖任何章（对方还没说话）
