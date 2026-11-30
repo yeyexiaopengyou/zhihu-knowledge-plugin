@@ -2022,7 +2022,7 @@ DebateStage.prototype.youPlaceholder = function () {
   var pick = this.youPick;
   var target = pick && personas[Number(pick.value)] ? personas[Number(pick.value)] : personas[0];
   var claim = target ? String(target.claim || target.headline || "").trim() : "";
-  if (claim) return "反驳「" + (claim.length > 16 ? claim.slice(0, 16) + "…" : claim) + "」：写下你的理由";
+  if (claim) return "反驳「" + claim + "」：写下你的理由";
   return "写下你的反驳：说清你反对哪一点、为什么";
 };
 
@@ -2043,6 +2043,10 @@ DebateStage.prototype.youPlaceholder = function () {
     var input = el("input", "ds-you-input");
     input.type = "text";
     input.placeholder = this.youPlaceholder();
+    // 换回击对象时提示跟着变（否则一直写着第一个人的主张）
+    pick.addEventListener("change", function () {
+      input.placeholder = self.youPlaceholder();
+    });
     var send = text(el("button", "ds-btn ds-you-send"), "说");
     send.type = "button";
     this.youLog = log;

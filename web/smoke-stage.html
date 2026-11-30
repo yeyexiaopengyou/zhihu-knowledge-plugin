@@ -32,7 +32,7 @@
 <div id="summary">跑起来了…</div>
 <div id="hosts"></div>
 <script src="./pixel-hero.js?v=4"></script>
-<script src="./debate-stage.js?v=31"></script>
+<script src="./debate-stage.js?v=32"></script>
 <script>
 (function () {
   var logEl = document.getElementById("log");
@@ -143,9 +143,9 @@
       persona("p1", "甲", "consensus", "共识派", "位置空着就是在等你"),
       persona("p2", "乙", "consensus", "共识派", "先摆摊测客流"),
       persona("p3", "丙", "consensus", "共识派", "旺季一天流水八千"),
-      persona("challenger", "你", "you", "你（孤胆反方）", "我有独家低成本货源，房租还能谈到七折。")
+      persona("challenger", "你", "you", "你（孤胆反方）", "这事没那么绝对，我先说一句。")
     ];
-    base.challengerClaim = "我有独家低成本货源，房租还能谈到七折。";
+    base.challengerClaim = "这事没那么绝对，我先说一句。";
     base.hp = { consensus: 100, you: 100 };
     base.roundPlan = [{ attacker: "p1", target: "challenger" }, { attacker: "p2", target: "challenger" }];
     return base;

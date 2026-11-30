@@ -53,7 +53,7 @@
   })();
 </script>
 <script src="./pixel-hero.js?v=4"></script>
-<script src="./debate-stage.js?v=31"></script>
+<script src="./debate-stage.js?v=32"></script>
 <script>
 (async function () {
   var params = new URLSearchParams(location.search);
@@ -89,7 +89,25 @@
   }
   // 只留渲染需要的字段（真实 debate 里还有一大堆轮次状态）
   debate.rounds = data.rounds || [];
-  var stage = window.DebateStage.create(document.querySelector(".ds-host"), debate);
+  // ?stub=1：这三个按钮接到本地真实接口（点「我来当反方」会真的去要参考反驳）
+  var api = (location.search.match(/stub=1/) ? {
+    onChallenge: function (claim) {
+      return fetch("http://127.0.0.1:3000/api/debate/challenge", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ debate: debate, claim: claim }),
+      }).then(function (res) { return res.json(); }).then(function () { return { ok: true }; }).catch(function () { return { ok: false, message: "后端没起" }; });
+    },
+    onSwitchTopic: function () { return Promise.resolve({ ok: true }); },
+    onSuggestRebuttals: function () {
+      return fetch("http://127.0.0.1:3000/api/debate/rebuttals", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ debate: debate }),
+      }).then(function (res) { return res.json(); }).then(function (data) {
+        return Array.isArray(data && data.rebuttals) ? data.rebuttals : [];
+      }).catch(function () { return []; });
+    },
+  } : undefined);
+  var stage = window.DebateStage.create(document.querySelector(".ds-host"), debate, api);
   stage.enter();
   (data.rounds || []).forEach(function (round) { stage.push(round); });
 
@@ -108,6 +126,12 @@
     }
   }, 1500);
 
+  if (params.get("open") === "1") {
+    setTimeout(function () {
+      var cta = document.querySelector(".ds-cta.is-primary");
+      if (cta) cta.click();
+    }, 800);
+  }
   if (params.get("drawer") === "1" && stage.toggleCampDrawer && debate.stance && debate.stance.camps[0]) {
     setTimeout(function () {
       stage.toggleCampDrawer(debate.stance.camps[0].campId, document.querySelector(".ds-chat-member"));
