@@ -4661,7 +4661,7 @@ function applyPetWornLook() {
        而不透明内容都在帧内 8px 处开始（实测 8,8 .. 279,335 = 272×328），
        即四周各留 8px 空白。object-fit:fill 把整帧塞进 96×117 后，
        狐狸只有盒子的 272/288 = 94.4%、还整体偏右下约 2.67px ——
-       这是「佩戴后表情位置不对」的一半来源（另一半是五官锚点，见 PET_NOSE_CELL）。
+       这是「佩戴后表情位置不对」的一半来源（另一半是脸在贴图里的偏移，见 PET_FACE_ANCHOR）。
        修法：按**实际帧尺寸**算出显示尺寸与偏移，一次缩放到位：
          k = 96 / (fw - 16)      → 内容宽正好 96
          显示宽 = fw * k，左移 = 8 * k（把内容左边界推到 0）
@@ -12915,105 +12915,123 @@ function syncPetClass() {
 
    背景：整身形象（连帽衫、毛衣、雨衣…）会把 #pet-canvas 换成一张 8 帧贴图
    （skin-*-sheet-8x.png），原生 canvas 上的狐狸就被盖住了，表情也一起没了。
-   所以需要一个透明的 #pet-face 叠在上面，把眼睛/嘴/眉重新画出来。
+   所以需要一个透明的 #pet-face 叠在上面。
 
-   ★ 这里踩过的三个坑，写下来免得再犯：
+   做法（2026-12-01 按用户要求重做）：
+     ① 抹掉：贴图自己烘焙在脸上的那块鼻子，用脸白色盖掉
+     ② 复制：把「不佩戴时那张脸」——FOX_POSES[mood] 里的五官暗像素——
+        逐个像素等比点上去（不搬脸白，所以贴图的脸和配件原样保留）
+     ③ 锚点：以**鼻子**对齐。裸脸画布上鼻子中心固定在 px(45,30)，
+        每个形象贴图自己的鼻子位置实测见 PET_FACE_ANCHOR，两者之差就是平移量
 
-   ① 贴图上只有一块**鼻子**，没有眼睛也没有嘴。
-      把 skin-*-rest 按 32×39 重采样，脸区除那块黑之外全是白。
-      原生 canvas 也一样素：idle 只有鼻子，happy 只多 5 个嘴角点。
-      所以「只把表情的差异格搬过来画」在 idle 下等于一格都不画 —— 白脸。
+   ★ 为什么不再「按形状重画五官」：
+     裸脸本身是有表情的 —— happy 多 5 个嘴角点、angry 额头 3 格、
+     sad / sleep 会动鼻子。这些差异格是画师定的，重画永远画不像；
+     直接复制原脸才是用户要的「恢复最初的表情」。
 
-   ② 贴图上鼻子的位置，用「贴图自己的 32 格」和「叠加层画布格」量出来**不一样**。
-      因为 showPetSheet 是按 96/(288-16) 缩放的，缩放后不透明区并不正好落在 0..96，
-      两者差约 0.6 格。混用这两套坐标 = 永远差半格 = 用户说的「表情错位」。
+   ★ 为什么只复制暗像素、不整块搬脸白：
+     整块搬会把贴图的脸一起刷成纯白 —— 插画风那 5 个形象脸上的灰面阴影没了，
+     glasses 的镜片也会整块消失（戴了眼镜却看不见）。只点暗像素就两全。
 
-   ③ 叠加层如果把鼻子那几格按表情重画，sad/blink/sleep 的差异格是「把鼻子擦成 w」，
-      于是黑鼻子被涂成**白鼻子**（用户反馈了四次）。
+   ★ 为什么必须按形象分别给锚点：
+     11 个形象分两族，脸在贴图里的位置不一样 ——
+       像素风（bow-small / glasses / raincoat-yellow / scarf-green /
+              sweater-brick / sweatshirt-zhtan）→ 比裸脸低 1px
+       插画风（hoodie-fog / hoodie-wine / scarf-bow / sweater-apricot /
+              vest-black）→ 比裸脸低 5px、右移 2px
+     用同一个锚点必然一族对、一族错，这就是之前「怎么调都错位」的根因。
 
-   现在的做法：
-     · 锚点用**画布格**（下表的实测值），不碰贴图网格坐标
-     · 鼻子整块跳过，永远由贴图提供
-     · 眼睛/眉/嘴按 PET_FACE_ART 的形状枚举，围绕锚点整脸重画
-     · 坐标一律取整，半格会被抗锯齿糊掉
+   ★ 坐标口径：叠加层 canvas 的 backing store 与 CSS 尺寸都是 96×117，
+     和 #pet-canvas 的显示框 1:1，所以这里可以直接用 px 写死，不用再换算格。 */
 
-   叠加层 canvas 尺寸与原生 canvas 一致：32×3 = 96 宽，39×3 = 117 高，
-   每格正好 3px，无舍入误差。 */
-/* 贴图鼻子在**叠加层画布**里的真实位置（格），量渲染结果得到的，不是推算的：
-   把佩戴状态的桌宠按 96×117 抓图 → 在脸白区内部找黑色连通块 →
-   鼻块落在 px x132..148 / y97..111（每格 9px）= 格 x14.67..16.56 / y10.78..12.44。
-   所以水平中心 15.6、纵向中心 11.6；保护框取整数格 x14..16 / y10..12。
-   ★ 外扩会把眉毛/嘴一起吞掉，内缩会漏出鼻子的下沿被画白 —— 边界要贴死。 */
-const PET_NOSE_CELL = { cx: 15.6, cy: 11.6 };
-const PET_NOSE_BOX = { x0: 14, x1: 16, y0: 10, y1: 12 };
+/* 裸脸画布（96×117 = 32×39 格 × FOX_SCALE 3）上「脸」的矩形：
+   格 x9..23 / y6..15 → px x27..72 / y18..48（宽 45、高 30）。
+   四边都贴着黑轮廓留了一格余量：左边避 x8（px24..27）、右边避 x24（px72..75），
+   上边避耳朵与额头顶 s 灰（y3），下边避领口（y16 起是衣服）。
+   裸脸的全部表情差异格都落在这个框里（鼻子 y9..10、angry 眉 y8、
+   happy 嘴角 x19..23 y11..13），框住它就等于框住了整张脸。 */
+const PET_FACE_BOX = { x: 27, y: 18, w: 45, h: 30 };
 
+/* 裸脸鼻子的实测包围盒（px）：px x42..47 / y27..32，中心 (45,30)。
+   抹除贴图自带鼻子时就用这个 6×6 的框 —— 抹多大、随后就画多大，边上一格白都不留。 */
+const PET_NOSE_BOX = { x: 42, y: 27, w: 6, h: 6 };
 
-/* 每种表情的「眼睛 / 眉毛 / 嘴」形状枚举。
-   具体画法见 drawPetFaceOverlay 里的 drawEye 与嘴部 switch ——
-   形状字符串只是标签，不携带坐标；坐标由 PET_FACE_GEOM 统一给出。 */
-const PET_FACE_ART = {
-  eyes: {
-    idle:    { style: "open" },
-    blink:   { style: "closed" },
-    happy:   { style: "arcUp" },
-    sad:     { style: "arcDown" },
-    angry:   { style: "narrow" },
-    curious: { style: "round" },
-    sleep:   { style: "closed" },
-    nod:     { style: "open" },
-    ear:     { style: "open" },
-    peek:    { style: "open" }
-  },
-  brows: {
-    idle: null, blink: null, happy: null, ear: null, nod: null, peek: null,
-    sad: "slantOut",
-    angry: "slantIn",
-    curious: "slantIn",
-    sleep: null
-  },
-  mouth: {
-    idle:    "flat",
-    blink:   "flat",
-    happy:   "smile",
-    sad:     "frown",
-    angry:   "grit",
-    curious: "o",
-    sleep:   "flat",
-    nod:     "flat",
-    ear:     "flat",
-    peek:    "flat"
+/* 贴图里的脸相对裸脸的位移（px，正数 = 贴图的脸更靠右下）。
+   量法：把贴图按 showPetSheet 的 fit 合成到 96×117，在脸区找最暗的小连通块（鼻子），
+   与裸脸 idle 的鼻子中心 px(45,30) 相减 —— 见工作区 nose_probe.js。 */
+const PET_FACE_ANCHOR = {
+  "bow-small": [0, 1],
+  glasses: [0, 1],
+  "raincoat-yellow": [0, 1],
+  "scarf-green": [0, 1],
+  "sweater-brick": [0, 1],
+  "sweatshirt-zhtan": [0, 1],
+  "hoodie-fog": [2, 5],
+  "hoodie-wine": [2, 5],
+  "scarf-bow": [2, 5],
+  "sweater-apricot": [2, 5],
+  "vest-black": [2, 5]
+};
+/* 没登记过的形象按像素风处理：它的脸和裸脸几乎重合，误差最小 */
+const PET_FACE_ANCHOR_FALLBACK = [0, 1];
+
+/* 裸脸离屏缓存：把 FOX_POSES[mood] 渲成 96×117。
+   用独立 canvas 而不是直接读 #pet-canvas —— 后者在动画里可能是 held / tumble
+   之类的姿势，跟当前表情对不上。 */
+const petFaceSrcCache = new Map();
+/* 五官暗像素偏移表（相对 PET_FACE_BOX 左上角），每个表情只算一次 */
+const petFaceInkCache = new Map();
+
+function petFaceSource(mood) {
+  const key = FOX_POSES[mood] ? mood : "idle";
+  const cached = petFaceSrcCache.get(key);
+  if (cached) return cached;
+  const map = FOX_POSES[key];
+  const rows = map.length;
+  const cols = (map[0] || "").length;
+  const cv = document.createElement("canvas");
+  cv.width = cols * FOX_SCALE;
+  cv.height = rows * FOX_SCALE;
+  const ctx = cv.getContext("2d");
+  if (!ctx) return null;
+  ctx.imageSmoothingEnabled = false;
+  for (let y = 0; y < rows; y += 1) {
+    const row = (map[y] || "").padEnd(cols, ".");
+    for (let x = 0; x < cols; x += 1) {
+      const color = FOX_PALETTE[row[x]];
+      if (!color) continue;
+      ctx.fillStyle = color;
+      ctx.fillRect(x * FOX_SCALE, y * FOX_SCALE, FOX_SCALE, FOX_SCALE);
+    }
   }
-};
+  petFaceSrcCache.set(key, cv);
+  return cv;
+}
 
-/* 五官在网格里的落点。
-   ★ 这一版是**量渲染结果**定出来的，不是纸上推算：
-     把佩戴状态的桌宠按 96×117 抓图，再在脸白区内部找黑色连通块，得到
-       左眼中心 (12.0, 8.0)   右眼中心 (19.0, 8.0)
-       贴图鼻子 (15.6, 11.6)  范围 x14.67..16.56 / y10.78..12.44
-     三个部件的轴线都落在 **15.5**，所以左右对称是天然成立的。
-
-   布局（格）：
-     y6..7   眉毛（只有 sad / angry / curious 有）
-     y8..9   眼睛
-     y10..12 鼻子（贴图负责，叠加层一格都不画）
-     y14     嘴
-   三条横向通道互不重叠：眉与眼之间空 y7 下沿、眼与鼻之间空 y9 下沿、
-   鼻与嘴之间空 y13 —— 所以换表情时不会互相蹭到。
-
-   ★ 眼睛为什么在鼻子**上方**而不是两侧：
-     贴图鼻子占 x14..16，脸白区只有 x9..23（x8/x24 是黑轮廓）。
-     鼻子左边剩 x9..13（5 格）、右边剩 x17..23（7 格），左右空间不等，
-     硬把两只眼摆在两侧必然一边挤一边空。放到上方后整条横向都能用，
-     以 15.5 为轴左右对称即可。 */
-const PET_FACE_GEOM = {
-  /* 眼睛：左眼 x11..12、右眼 x18..19，中心 12 与 19，轴线 15.5（与鼻子同轴）。 */
-  eyeL: 11, eyeR: 18, eyeW: 2,
-  eyeY: 8,
-  /* 眉毛：眼睛上方，占 y6..7 */
-  browY: 6,
-  /* 嘴：鼻子下方，占 y14（鼻子到 y12 为止，y13 空一行做间隔） */
-  mouthY: 14, mouthW: 4
-};
+/* 取「五官」的暗像素。阈值 300 卡在 #141414(60) 与 #9a9a9a(462) 之间，
+   所以只会拿到鼻子和表情差异格，脸的灰面阴影不会被当成五官搬走。 */
+function petFaceInk(mood) {
+  const key = FOX_POSES[mood] ? mood : "idle";
+  const cached = petFaceInkCache.get(key);
+  if (cached) return cached;
+  const src = petFaceSource(key);
+  if (!src) return null;
+  const box = PET_FACE_BOX;
+  const ctx = src.getContext("2d");
+  if (!ctx) return null;
+  const data = ctx.getImageData(box.x, box.y, box.w, box.h).data;
+  const pts = [];
+  for (let y = 0; y < box.h; y += 1) {
+    for (let x = 0; x < box.w; x += 1) {
+      const i = (y * box.w + x) * 4;
+      if (data[i + 3] < 128) continue;
+      if (data[i] + data[i + 1] + data[i + 2] > 300) continue;
+      pts.push(x, y);
+    }
+  }
+  petFaceInkCache.set(key, pts);
+  return pts;
+}
 
 function drawPetFaceOverlay() {
   const el = $("pet-face");
@@ -13024,127 +13042,40 @@ function drawPetFaceOverlay() {
     bodyEl.classList.remove("is-face-overlay");
     return;
   }
-  const base = FOX_POSES.idle;
-  const rows = base.length;
-  const cols = base[0].length;
-
-  /* 锚点：贴图鼻子的中心（画布格），见 PET_NOSE_CELL 的实测口径。
-     嘴以它为轴居中，所以嘴一定在鼻子正下方。 */
-  const noseCx = PET_NOSE_CELL.cx;   // 15.6（画布格）
-  const noseCy = PET_NOSE_CELL.cy;   // 11.6
-
-  /* 鼻子保护区：直接用量出来的整数框，不做任何推算或外扩。
-     外扩会把眉毛/嘴一起吞掉；内缩会漏出鼻子的下沿被画白。 */
-  const NOSE = PET_NOSE_BOX;
-  const inNose = (x, y) => x >= NOSE.x0 && x <= NOSE.x1 && y >= NOSE.y0 && y <= NOSE.y1;
-
-  /* 与原生 canvas 同尺寸：32×3 = 96，39×3 = 117，每格正好 3px，无舍入误差 */
-  el.width = cols * FOX_SCALE;
-  el.height = rows * FOX_SCALE;
+  const pts = petFaceInk(pet.mood);
+  if (!pts || !pts.length) {
+    bodyEl.classList.remove("is-face-overlay");
+    return;
+  }
+  const size = FOX_POSES.idle;
+  const wantW = size[0].length * FOX_SCALE;
+  const wantH = size.length * FOX_SCALE;
+  if (el.width !== wantW) el.width = wantW;
+  if (el.height !== wantH) el.height = wantH;
   const ctx = el.getContext("2d");
   if (!ctx) return;
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, el.width, el.height);
-  const cell = FOX_SCALE;
 
-  /* 脸的可用范围：不能碰贴图的黑色外轮廓。
-     实测 hoodie-fog / hoodie-wine 的重采样网格：脸的右缘黑边在 x24、左缘 x8，
-     所以取 x9..23；上下取 y6..15（y6 以上是耳朵/额头，y15 以下是领口）。 */
-  const FACE = { x0: 9, x1: 23, y0: 6, y1: 15 };
-  const clampX = (v) => Math.max(FACE.x0, Math.min(FACE.x1, v));
-  const clampY = (v) => Math.max(FACE.y0, Math.min(FACE.y1, v));
+  const anchor = PET_FACE_ANCHOR[hutWorn.skin] || PET_FACE_ANCHOR_FALLBACK;
+  const dx = anchor[0];
+  const dy = anchor[1];
 
-  const mood = PET_FACE_ART.eyes[pet.mood] ? pet.mood : "idle";
-  const INK = FOX_PALETTE.n;   // #141414
-  let painted = 0;
+  /* ① 抹掉贴图烘焙在脸上的鼻子。框和随后画上去的鼻子一样大（6×6），
+     所以不会在镜片或脸上留出一圈白边。 */
+  ctx.fillStyle = FOX_PALETTE.w;
+  ctx.fillRect(PET_NOSE_BOX.x + dx, PET_NOSE_BOX.y + dy, PET_NOSE_BOX.w, PET_NOSE_BOX.h);
 
-  /* 画一格（坐标是格，转成 px 并落到整格，避免半格导致模糊） */
-  const put = (gx, gy) => {
-    if (gx < 0 || gy < 0 || gx >= cols || gy >= rows) return;
-    if (inNose(gx, gy)) return;          // 鼻子永远是贴图的，一格都不碰
-    if (gx < FACE.x0 || gx > FACE.x1 || gy < FACE.y0 || gy > FACE.y1) return;
-    ctx.fillStyle = INK;
-    ctx.fillRect(gx * cell, gy * cell, cell, cell);
-    painted += 1;
-  };
-
-  const G = PET_FACE_GEOM;
-
-  /* ── 眼睛。左右眼坐标直接写死在 GEOM 里，保证严格对称 ── */
-  const eyeStyle = (PET_FACE_ART.eyes[mood] || { style: "open" }).style;
-  /* ★ drawEye 必须知道自己是左眼还是右眼。
-     弯眼 / 垂眼是不对称形状，如果两只眼都按同一套「哪一格高一格」来画，
-     右眼就会变成镜像反的 —— 看起来一只眼上扬一只眼下垂。
-     inner 表示「靠鼻子那一侧」的列号，所有倾斜都以 inner 为基准。 */
-  const drawEye = (cx, inner, outer) => {
-    const ey = G.eyeY;
-    if (eyeStyle === "open") {
-      /* 睁眼：2×2 实心黑块 */
-      put(cx, ey); put(cx + 1, ey);
-      put(cx, ey + 1); put(cx + 1, ey + 1);
-    } else if (eyeStyle === "round") {
-      /* 好奇：2×3，显得瞪得更大 */
-      put(cx, ey); put(cx + 1, ey);
-      put(cx, ey + 1); put(cx + 1, ey + 1);
-      put(cx, ey + 2); put(cx + 1, ey + 2);
-    } else if (eyeStyle === "closed" || eyeStyle === "narrow") {
-      /* 闭眼 / 眯眼：一条横线，画在眼睛中线，与睁眼的视觉重心对齐 */
-      put(cx, ey + 1); put(cx + 1, ey + 1);
-    } else if (eyeStyle === "arcUp") {
-      /* 弯眼 ^：靠鼻子那端抬起一格（两只眼都以 inner 为准，天然镜像） */
-      put(cx, ey + 1); put(cx + 1, ey + 1);
-      put(inner, ey);
-    } else if (eyeStyle === "arcDown") {
-      /* 垂眼：**外眼角**下垂（不是内眼角）。
-         内眼角下垂会显得斗鸡眼，外眼角下垂才是「难过」。 */
-      put(cx, ey + 1); put(cx + 1, ey + 1);
-      put(outer, ey + 2);
-    }
-  };
-  drawEye(G.eyeL, G.eyeL + 1, G.eyeL);   /* 左眼：内=右列，外=左列 */
-  drawEye(G.eyeR, G.eyeR, G.eyeR + 1);   /* 右眼：内=左列，外=右列 */
-
-  /* ── 眉毛。只在 sad / angry / curious 出现 ── */
-  const browStyle = PET_FACE_ART.brows[mood];
-  if (browStyle) {
-    const by = G.browY;
-    const lx = G.eyeL, rx = G.eyeR;
-    if (browStyle === "slantIn") {
-      /* 生气：靠鼻子那端压下来（内低外高） */
-      put(lx, by);     put(lx + 1, by + 1);
-      put(rx + 1, by); put(rx, by + 1);
-    } else {
-      /* 八字眉：靠鼻子那端抬起来（内高外低） */
-      put(lx, by + 1); put(lx + 1, by);
-      put(rx + 1, by + 1); put(rx, by);
-    }
+  /* ② 把裸脸的五官逐像素搬过来。1px 一格，所以永远落在整数像素上，
+     不会被抗锯齿糊成半格 —— 之前的「错位」有一半就是半格造成的。 */
+  ctx.fillStyle = FOX_PALETTE.n;
+  const bx = PET_FACE_BOX.x + dx;
+  const by = PET_FACE_BOX.y + dy;
+  for (let i = 0; i < pts.length; i += 2) {
+    ctx.fillRect(bx + pts[i], by + pts[i + 1], 1, 1);
   }
 
-  /* ── 嘴。以鼻心为轴居中，画在鼻子下方 ── */
-  const mouthStyle = PET_FACE_ART.mouth[mood] || "flat";
-  const my = G.mouthY;
-  /* 嘴的左端起于鼻心 15 往左 Math.floor(mouthW/2) 格 */
-  /* ★ 必须取整：noseCx 是 15.6，直接减会得到小数，
-     fillRect 落在半格上会被抗锯齿糊成一团，看着像嘴歪了。 */
-  const mx = Math.round(noseCx) - Math.floor(G.mouthW / 2);
-  if (mouthStyle === "flat") {
-    put(mx, my); put(mx + 1, my); put(mx + 2, my);
-  } else if (mouthStyle === "smile") {
-    /* 上扬的笑 */
-    put(mx, my); put(mx + 3, my);
-    put(mx + 1, my + 1); put(mx + 2, my + 1);
-  } else if (mouthStyle === "frown") {
-    /* 下垂 */
-    put(mx, my + 1); put(mx + 3, my + 1);
-    put(mx + 1, my); put(mx + 2, my);
-  } else if (mouthStyle === "grit") {
-    put(mx, my); put(mx + 1, my); put(mx + 2, my); put(mx + 3, my);
-  } else if (mouthStyle === "o") {
-    put(mx + 1, my); put(mx + 2, my);
-    put(mx + 1, my + 1); put(mx + 2, my + 1);
-  }
-
-  bodyEl.classList.toggle("is-face-overlay", painted > 0);
+  bodyEl.classList.add("is-face-overlay");
 }
 
 function closePetMenu() {
