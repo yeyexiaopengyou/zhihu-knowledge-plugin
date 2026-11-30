@@ -1,5 +1,7 @@
 const THEME_KEY = "zhihu-knowledge-display-mode";
 const PROGRESS_KEY = "zhihu-knowledge-arcade-progress";
+/* 临时本地演示：小屋商店把金币当成无穷——兑换不检查、不扣除，界面仍显示已存余额。改 false 即恢复原扣费。 */
+const HUT_COINS_INFINITE_DEMO = true;
 const HUD_LEVEL_CAP = 30;
 const VIEW_MS = 420;
 const ARCADE_READ_MS = 520;
@@ -2866,6 +2868,8 @@ let arcadeChestResizeBound = false;
 let arcadeChestObserver = null;
 let arcadeChestPosTimer = 0;
 let arcadeChestClientW = 0;
+let arcadeChestArmStart = 0;
+let arcadeChestProgRaf = 0;
 
 function chestClamp01(v) {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -2895,6 +2899,48 @@ function setArcadeChestCap(text, hidden) {
   cap.hidden = !!hidden;
 }
 
+function setArcadeChestProgress(p) {
+  const root = $("arcade-chest");
+  if (!root) return;
+  root.style.setProperty("--chest-prog", chestClamp01(p).toFixed(4));
+}
+
+function stopArcadeChestProgress() {
+  if (arcadeChestProgRaf) cancelAnimationFrame(arcadeChestProgRaf);
+  arcadeChestProgRaf = 0;
+}
+
+/* 用现有 20s 阅读计时驱动外围进度，不另开一套倒计时。 */
+function paintArcadeChestWait() {
+  const root = $("arcade-chest");
+  if (!root || !arcadeChestArmStart) return 1;
+  const elapsed = Date.now() - arcadeChestArmStart;
+  const p = chestClamp01(elapsed / ARCADE_CHEST_MS);
+  setArcadeChestProgress(p);
+  if (!root.classList.contains("is-open") && !root.classList.contains("is-spent")) {
+    const left = Math.max(0, Math.ceil((ARCADE_CHEST_MS - elapsed) / 1000));
+    if (arcadeChestTimer && left > 0) {
+      const text = `再读 ${left} 秒`;
+      const cap = $("arcade-chest-cap");
+      if (!cap || cap.textContent !== text) setArcadeChestCap(text, false);
+    }
+  }
+  return p;
+}
+
+function tickArcadeChestWait() {
+  stopArcadeChestProgress();
+  const step = () => {
+    const p = paintArcadeChestWait();
+    if (p < 1 && arcadeChestTimer) {
+      arcadeChestProgRaf = requestAnimationFrame(step);
+    } else {
+      arcadeChestProgRaf = 0;
+    }
+  };
+  arcadeChestProgRaf = requestAnimationFrame(step);
+}
+
 function resetArcadeChestVisual() {
   const root = $("arcade-chest");
   if (!root) return;
@@ -2904,6 +2950,7 @@ function resetArcadeChestVisual() {
   root.style.setProperty("--open", "0");
   root.style.setProperty("--lid-o", "1");
   root.style.setProperty("--glow", "0");
+  root.style.setProperty("--chest-prog", "0");
   document.querySelectorAll(".arc-coin").forEach((node) => {
     node.style.opacity = "0";
     node.style.transform = "translate3d(0,0,0)";
@@ -3069,19 +3116,25 @@ function armArcadeChest(postId) {
   if (arcadeProgress.posts.includes(id)) {
     root.classList.remove("is-idle");
     root.classList.add("is-spent");
+    setArcadeChestProgress(1);
     setArcadeChestCap("今日已收", false);
     return;
   }
   arcadeChestPostId = id;
   root.classList.add("is-idle");
-  setArcadeChestCap("再读一会儿…", false);
+  arcadeChestArmStart = Date.now();
+  setArcadeChestProgress(0);
+  setArcadeChestCap("再读 20 秒", false);
   arcadeChestTimer = window.setTimeout(openArcadeChest, ARCADE_CHEST_MS);
+  tickArcadeChestWait();
 }
 
 /* 离开工作台 / 换主题 / 换帖子：断掉计时。已开盖但金币没飞完的，补发奖励。 */
 function disarmArcadeChest() {
   clearTimeout(arcadeChestTimer);
   arcadeChestTimer = 0;
+  stopArcadeChestProgress();
+  arcadeChestArmStart = 0;
   stopArcadeChestRaf();
   settleArcadeChest();
   arcadeChestPostId = "";
@@ -3094,6 +3147,8 @@ function disarmArcadeChest() {
 
 function openArcadeChest() {
   arcadeChestTimer = 0;
+  stopArcadeChestProgress();
+  arcadeChestArmStart = 0;
   const root = $("arcade-chest");
   if (!root) {
     settleArcadeChest();
@@ -3102,6 +3157,7 @@ function openArcadeChest() {
   arcadeChestPending = true;
   root.classList.remove("is-idle");
   root.classList.add("is-open");
+  setArcadeChestProgress(1);
   setArcadeChestCap("", true);
 
   if (prefersUiMotionReduce()) {
@@ -3213,6 +3269,7 @@ function settleArcadeChest() {
   if (root) {
     root.classList.remove("is-idle", "is-open");
     root.classList.add("is-spent");
+    setArcadeChestProgress(1);
     root.style.setProperty("--lid", "90");
     root.style.setProperty("--open", "1");
     root.style.setProperty("--glow", "0");
@@ -3380,6 +3437,10 @@ function clearHutRevealItems() {
   });
 }
 
+function setHutCoverOpen(on) {
+  document.documentElement.classList.toggle("is-hut-open", !!on);
+}
+
 function cancelHutReveal(keepLayer) {
   if (hutReveal && hutReveal.anim) {
     try { hutReveal.anim.cancel(); } catch (err) {}
@@ -3390,7 +3451,10 @@ function cancelHutReveal(keepLayer) {
     hut.classList.remove("is-reveal", "is-reveal-out", "is-arcade-glitch-view");
     hut.style.clipPath = "";
   }
-  if (!keepLayer) hutReveal = null;
+  if (!keepLayer) {
+    hutReveal = null;
+    setHutCoverOpen(false);
+  }
 }
 
 function rememberHutFrom(view) {
@@ -3472,9 +3536,11 @@ function openHutReveal() {
   });
   const done = function () {
     if (hutReveal && hutReveal.anim === anim) {
-      hut.style.clipPath = "";
+      try { anim.cancel(); } catch (err) {}
+      hut.style.clipPath = "none";
       hut.classList.add("is-active", "is-reveal");
       hut.classList.remove("is-reveal-out");
+      setHutCoverOpen(true);
     }
   };
   anim.finished.then(done, done);
@@ -3495,6 +3561,7 @@ function closeHutReveal(name, opts) {
   if (saved && saved.anim) {
     try { saved.anim.cancel(); } catch (err) {}
   }
+  setHutCoverOpen(false);
   closeHutShop({ instant: true });
   closeHutPack({ instant: true });
   stopHutIdle();
@@ -3562,14 +3629,28 @@ const HUT_SHOP_SKINS = [
   { id: "hard-hat", name: "安全帽", price: 34, intimacy: 3, src: "./hut/ui/hard-hat.png" },
   { id: "sun-hat", name: "遮阳帽", price: 42, intimacy: 4, src: "./hut/ui/sun-hat.png" },
   { id: "cape-red", name: "红色短披风", price: 64, intimacy: 6, src: "./hut/ui/cape-red.png" },
-  { id: "cape-orange", name: "橙色短披风", price: 72, intimacy: 7, src: "./hut/ui/cape-orange.png" }
+  { id: "cape-orange", name: "橙色短披风", price: 72, intimacy: 7, src: "./hut/ui/cape-orange.png" },
+  { id: "hoodie-wine", name: "酒红连帽卫衣", price: 70, intimacy: 6, src: "./hut/ui/hoodie-wine.png" },
+  { id: "hoodie-fog", name: "雾蓝连帽卫衣", price: 66, intimacy: 6, src: "./hut/ui/hoodie-fog.png" },
+  { id: "sweater-apricot", name: "米杏圆领毛衣", price: 48, intimacy: 4, src: "./hut/ui/sweater-apricot.png" },
+  { id: "vest-black", name: "玄黑马甲", price: 54, intimacy: 5, src: "./hut/ui/vest-black.png" },
+  { id: "scarf-bow", name: "红围巾黄领结", price: 38, intimacy: 3, src: "./hut/ui/scarf-bow.png" },
+  { id: "sweater-brick", name: "砖红圆领毛衣", price: 44, intimacy: 4, src: "./hut/ui/sweater-brick.png" },
+  { id: "scarf-green", name: "深绿小围巾", price: 36, intimacy: 3, src: "./hut/ui/scarf-green.png" },
+  { id: "sweatshirt-zhtan", name: "知探绿圆领卫衣", price: 50, intimacy: 5, src: "./hut/ui/sweatshirt-zhtan.png" },
+  { id: "bow-small", name: "小领结", price: 22, intimacy: 2, src: "./hut/ui/bow-small.png" },
+  { id: "glasses", name: "圆框眼镜", price: 30, intimacy: 3, src: "./hut/ui/glasses.png" },
+  { id: "raincoat-yellow", name: "明黄色雨衣", price: 58, intimacy: 5, src: "./hut/ui/raincoat-yellow.png" }
 ];
 const HUT_SHOP_RIDES = [
   { id: "skateboard", name: "滑板", price: 96, intimacy: 8, src: "./hut/ui/skateboard.png" },
   { id: "kick-scooter", name: "滑板车", price: 128, intimacy: 10, src: "./hut/ui/kick-scooter.png" },
   { id: "bicycle", name: "自行车", price: 186, intimacy: 14, src: "./hut/ui/bicycle.png" },
   { id: "motorcycle", name: "摩托车", price: 328, intimacy: 22, src: "./hut/ui/motorcycle.png" },
-  { id: "car", name: "小汽车", price: 520, intimacy: 34, src: "./hut/ui/car.png" }
+  { id: "car", name: "小汽车", price: 520, intimacy: 34, src: "./hut/ui/car.png" },
+  { id: "airplane", name: "灰银小飞机", price: 246, intimacy: 18, src: "./hut/ui/airplane.png" },
+  { id: "ufo", name: "灰银飞碟", price: 388, intimacy: 26, src: "./hut/ui/ufo.png" },
+  { id: "convertible", name: "雾蓝敞篷车", price: 496, intimacy: 32, src: "./hut/ui/convertible.png" }
 ];
 
 /* 正面穿戴：坐标是 288x344 sprite 像素，left 以脚底中点为基准。
@@ -3588,9 +3669,12 @@ const HUT_WEAR_FRONT = {
 /* 侧视骑乘：ride 图是 400x400，地面线 y=400，画布中心 x=200。
    ax/ay 是侧视刘看山栅格左上角（1 格 = 8px）。 */
 const HUT_RIDE_SIDE = {
-  "kick-scooter": { src: "./hut/ui/ride-kick-scooter.png", frames: 1, ax: 96, ay: 91, pedal: false },
-  "bicycle": { src: "./hut/ui/ride-bicycle.png", frames: 2, ax: 96, ay: 17, pedal: true },
-  "motorcycle": { src: "./hut/ui/ride-motorcycle.png", frames: 1, ax: 92, ay: 23, pedal: false }
+  "kick-scooter": { src: "./hut/ui/ride-kick-scooter.png", frames: 4, ax: 24, ay: 64, pedal: true, play: true, fps: 8, duration: 500, petSheet: true },
+  "bicycle": { src: "./hut/ui/ride-bicycle.png", frames: 8, ax: 40, ay: 24, pedal: true, play: true, fps: 8, duration: 1000, petSheet: true },
+  "motorcycle": { src: "./hut/ui/ride-motorcycle.png", frames: 1, ax: 92, ay: 23, pedal: false },
+  "airplane": { src: "./hut/ui/ride-airplane.png", frames: 7, ax: 32, ay: 64, pedal: true, play: true, fps: 9, duration: 778, petSheet: true },
+  "ufo": { src: "./hut/ui/ride-ufo.png", frames: 5, ax: 24, ay: 56, pedal: true, play: true, fps: 9, duration: 556, petSheet: true },
+  "convertible": { src: "./hut/ui/ride-convertible.png", frames: 1, ax: 32, ay: 144, pedal: false, petSheet: true }
 };
 
 /* 侧视时形象相对侧视锚点的偏移（单位 = 栅格格，1 格 8px） */
@@ -3641,7 +3725,50 @@ const HUT_ANIMS = {
   breathe: { src: "./hut/liukanshan-idle-breathe.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
   blink: { src: "./hut/liukanshan-idle-blink.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
   tail: { src: "./hut/liukanshan-idle-tail.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
-  hop: { src: "./hut/liukanshan-idle-hop.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false }
+  hop: { src: "./hut/liukanshan-idle-hop.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
+  "skin-hoodie-wine": { src: "./hut/anim/skin-hoodie-wine-sheet-8x.png", fw: 288, fh: 344, frames: 8, cols: 8, fps: 8, loop: true },
+  "skin-hoodie-fog": { src: "./hut/anim/skin-hoodie-fog-sheet-8x.png", fw: 288, fh: 344, frames: 8, cols: 8, fps: 8, loop: true },
+  "skin-sweater-apricot": { src: "./hut/anim/skin-sweater-apricot-sheet-8x.png", fw: 288, fh: 344, frames: 8, cols: 8, fps: 8, loop: true },
+  "skin-vest-black": { src: "./hut/anim/skin-vest-black-sheet-8x.png", fw: 288, fh: 344, frames: 8, cols: 8, fps: 8, loop: true },
+  "skin-scarf-bow": { src: "./hut/anim/skin-scarf-bow-sheet-8x.png", fw: 288, fh: 344, frames: 8, cols: 8, fps: 8, loop: true },
+  "skin-sweater-brick-rest": { src: "./hut/anim/skin-sweater-brick-rest.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
+  "skin-sweater-brick-breath": { src: "./hut/anim/skin-sweater-brick-breath-sheet-8x.png", fw: 288, fh: 344, frames: 8, cols: 8, fps: 10, loop: true },
+  "skin-sweater-brick-jump": { src: "./hut/anim/skin-sweater-brick-jump-sheet-8x.png", fw: 296, fh: 424, frames: 8, cols: 8, fps: 10, loop: false },
+  "skin-sweater-brick-sway": { src: "./hut/anim/skin-sweater-brick-sway-sheet-8x.png", fw: 312, fh: 336, frames: 8, cols: 8, fps: 10, loop: false },
+  "skin-scarf-green-rest": { src: "./hut/anim/skin-scarf-green-rest.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
+  "skin-scarf-green-breath": { src: "./hut/anim/skin-scarf-green-breath-sheet-8x.png", fw: 288, fh: 344, frames: 8, cols: 8, fps: 10, loop: true },
+  "skin-scarf-green-jump": { src: "./hut/anim/skin-scarf-green-jump-sheet-8x.png", fw: 296, fh: 424, frames: 8, cols: 8, fps: 10, loop: false },
+  "skin-scarf-green-sway": { src: "./hut/anim/skin-scarf-green-sway-sheet-8x.png", fw: 312, fh: 336, frames: 8, cols: 8, fps: 10, loop: false },
+  "skin-sweatshirt-zhtan-rest": { src: "./hut/anim/skin-sweatshirt-zhtan-rest.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
+  "skin-sweatshirt-zhtan-breath": { src: "./hut/anim/skin-sweatshirt-zhtan-breath-sheet-8x.png", fw: 288, fh: 344, frames: 8, cols: 8, fps: 10, loop: true },
+  "skin-sweatshirt-zhtan-jump": { src: "./hut/anim/skin-sweatshirt-zhtan-jump-sheet-8x.png", fw: 296, fh: 424, frames: 8, cols: 8, fps: 10, loop: false },
+  "skin-sweatshirt-zhtan-sway": { src: "./hut/anim/skin-sweatshirt-zhtan-sway-sheet-8x.png", fw: 312, fh: 336, frames: 8, cols: 8, fps: 10, loop: false },
+  "skin-bow-small-rest": { src: "./hut/anim/skin-bow-small-rest.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
+  "skin-bow-small-breath": { src: "./hut/anim/skin-bow-small-breath-sheet-8x.png", fw: 288, fh: 344, frames: 8, cols: 8, fps: 10, loop: true },
+  "skin-bow-small-jump": { src: "./hut/anim/skin-bow-small-jump-sheet-8x.png", fw: 296, fh: 424, frames: 8, cols: 8, fps: 10, loop: false },
+  "skin-bow-small-sway": { src: "./hut/anim/skin-bow-small-sway-sheet-8x.png", fw: 312, fh: 336, frames: 8, cols: 8, fps: 10, loop: false },
+  "skin-glasses-rest": { src: "./hut/anim/skin-glasses-rest.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
+  "skin-glasses-breath": { src: "./hut/anim/skin-glasses-breath-sheet-8x.png", fw: 288, fh: 344, frames: 8, cols: 8, fps: 10, loop: true },
+  "skin-glasses-jump": { src: "./hut/anim/skin-glasses-jump-sheet-8x.png", fw: 296, fh: 424, frames: 8, cols: 8, fps: 10, loop: false },
+  "skin-glasses-sway": { src: "./hut/anim/skin-glasses-sway-sheet-8x.png", fw: 312, fh: 336, frames: 8, cols: 8, fps: 10, loop: false },
+  "skin-raincoat-yellow-rest": { src: "./hut/anim/skin-raincoat-yellow-rest.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
+  "skin-raincoat-yellow-breath": { src: "./hut/anim/skin-raincoat-yellow-breath-sheet-8x.png", fw: 288, fh: 344, frames: 8, cols: 8, fps: 10, loop: true },
+  "skin-raincoat-yellow-jump": { src: "./hut/anim/skin-raincoat-yellow-jump-sheet-8x.png", fw: 296, fh: 424, frames: 8, cols: 8, fps: 10, loop: false },
+  "skin-raincoat-yellow-sway": { src: "./hut/anim/skin-raincoat-yellow-sway-sheet-8x.png", fw: 312, fh: 336, frames: 8, cols: 8, fps: 10, loop: false }
+};
+/* 全身换装：替换小屋待机/呼吸/跳跃，不叠在原狐狸上。noAct 表示不要播未换装的 jump/sway。 */
+const HUT_BODY_SKINS = {
+  "hoodie-wine": { rest: "skin-hoodie-wine", breath: "skin-hoodie-wine", noAct: true },
+  "hoodie-fog": { rest: "skin-hoodie-fog", breath: "skin-hoodie-fog", noAct: true },
+  "sweater-apricot": { rest: "skin-sweater-apricot", breath: "skin-sweater-apricot", noAct: true },
+  "vest-black": { rest: "skin-vest-black", breath: "skin-vest-black", noAct: true },
+  "scarf-bow": { rest: "skin-scarf-bow", breath: "skin-scarf-bow", noAct: true },
+  "sweater-brick": { rest: "skin-sweater-brick-rest", breath: "skin-sweater-brick-breath", jump: "skin-sweater-brick-jump", sway: "skin-sweater-brick-sway" },
+  "scarf-green": { rest: "skin-scarf-green-rest", breath: "skin-scarf-green-breath", jump: "skin-scarf-green-jump", sway: "skin-scarf-green-sway" },
+  "sweatshirt-zhtan": { rest: "skin-sweatshirt-zhtan-rest", breath: "skin-sweatshirt-zhtan-breath", jump: "skin-sweatshirt-zhtan-jump", sway: "skin-sweatshirt-zhtan-sway" },
+  "bow-small": { rest: "skin-bow-small-rest", breath: "skin-bow-small-breath", jump: "skin-bow-small-jump", sway: "skin-bow-small-sway" },
+  "glasses": { rest: "skin-glasses-rest", breath: "skin-glasses-breath", jump: "skin-glasses-jump", sway: "skin-glasses-sway" },
+  "raincoat-yellow": { rest: "skin-raincoat-yellow-rest", breath: "skin-raincoat-yellow-breath", jump: "skin-raincoat-yellow-jump", sway: "skin-raincoat-yellow-sway" }
 };
 const HUT_IDLE_FRAMES = {
   rest: HUT_ANIMS.rest.src,
@@ -3885,6 +4012,20 @@ function syncHutCoins() {
   if (el) el.textContent = String(arcadeProgress.coins);
 }
 
+function hutCoinsAreShort(price) {
+  if (HUT_COINS_INFINITE_DEMO) return false;
+  return arcadeProgress.coins < price;
+}
+
+function hutTrySpendCoins(price) {
+  if (HUT_COINS_INFINITE_DEMO) return true;
+  if (arcadeProgress.coins < price) return false;
+  arcadeProgress.coins -= price;
+  saveArcadeProgress();
+  renderArcadeHud();
+  return true;
+}
+
 function syncHutIntimacy() {
   const el = $("hut-intimacy-value");
   if (el) el.textContent = String(hutIntimacy);
@@ -3975,7 +4116,7 @@ function playHutSideClose(root, toX) {
 
 function hutFoodCardHtml(item, opts) {
   const count = hutFoodCount(item.id);
-  const short = !!(opts && opts.shop && arcadeProgress.coins < item.price);
+  const short = !!(opts && opts.shop && hutCoinsAreShort(item.price));
   const feed = count > 0
     ? '<button type="button" class="hut-shop-feed" data-shop-feed="' + item.id + '">投喂（' + count + '）</button>'
     : "";
@@ -4021,7 +4162,7 @@ function hutGearCardHtml(item, kind, opts) {
   const shop = !!(opts && opts.shop);
   const owned = hutHasGear(kind, item.id);
   const worn = hutWorn[kind] === item.id;
-  const short = shop && !owned && arcadeProgress.coins < item.price;
+  const short = shop && !owned && hutCoinsAreShort(item.price);
   let action = "";
   if (shop) {
     action = owned
@@ -4078,14 +4219,11 @@ function renderHutGearAll() {
 function buyHutGear(kind, id) {
   const item = hutGearFind(kind, id);
   if (!item || hutHasGear(kind, id)) return;
-  if (arcadeProgress.coins < item.price) {
+  if (!hutTrySpendCoins(item.price)) {
     renderHutShopGear(kind);
     showHutShopNotice("金币不够，还差 " + (item.price - arcadeProgress.coins) + " 枚");
     return;
   }
-  arcadeProgress.coins -= item.price;
-  saveArcadeProgress();
-  renderArcadeHud();
   hutGear[kind][id] = true;
   saveHutGear();
   syncHutCoins();
@@ -4122,6 +4260,49 @@ function setWearImg(el, src, left, top, width) {
   el.style.transform = "translateX(-50%)";
 }
 
+
+function hutBodySkinSpec() {
+  const skin = hutWornItem("skin");
+  const ride = hutWornItem("ride");
+  if (!skin) return null;
+  if (ride && HUT_RIDE_SIDE[ride.id]) return null;
+  return HUT_BODY_SKINS[skin.id] || null;
+}
+
+function hutAnimName(kind) {
+  const body = hutBodySkinSpec();
+  if (!body) return kind;
+  if (body.noAct && (kind === "jump" || kind === "sway" || kind === "blink" || kind === "tail" || kind === "hop" || kind === "breathe")) {
+    return body.breath || body.rest;
+  }
+  return body[kind] || body.breath || body.rest || kind;
+}
+
+function applyHutRideSheetAnim(wrap, sheet, side) {
+  const n = Math.max(1, (side && side.frames) || 1);
+  const play = !!(side && n > 1 && (side.pedal || side.play));
+  if (wrap) wrap.classList.toggle("is-pedal", play);
+  if (!sheet) return;
+  sheet.style.setProperty("--hut-ride-frames", String(n));
+  sheet.style.animation = "none";
+  if (play && typeof prefersUiMotionReduce === "function" && !prefersUiMotionReduce()) {
+    const dur = side.duration || Math.round(1000 * n / (side.fps || 8));
+    void sheet.offsetWidth;
+    sheet.style.animation = "hut-ride-play " + dur + "ms steps(" + n + ", end) infinite";
+  }
+}
+
+function hutRefreshFoxSkin() {
+  if (typeof hutIdleLocked !== "undefined" && hutIdleLocked) return;
+  if (typeof state !== "undefined" && state.view !== "hut") return;
+  if (typeof prefersUiMotionReduce === "function" && prefersUiMotionReduce()) {
+    setHutFoxSheet(hutAnimName("rest"), 0);
+    return;
+  }
+  if (typeof hutIdleOn !== "undefined" && hutIdleOn) playHutBreathLoop();
+  else setHutFoxSheet(hutAnimName("rest"), 0);
+}
+
 function applyHutWornLook() {
   const fox = $("hut-fox");
   if (!fox) return;
@@ -4136,21 +4317,22 @@ function applyHutWornLook() {
   if (side) {
     if (wrap) {
       wrap.hidden = false;
-      wrap.classList.toggle("is-pedal", !!side.pedal);
       /* 骑乘图里刘看山的头比画布中心偏右，往左补回来，站的位置才不变 */
       const headPx = side.ax + 24 * 8;
       wrap.style.setProperty("--hut-ride-shift", (9.55 - ((headPx - 200) / 288) * 100).toFixed(2) + "%");
     }
     if (sheet) {
-      sheet.style.setProperty("--hut-ride-frames", String(side.frames));
       if (sheet.dataset.src !== side.src) {
         sheet.dataset.src = side.src;
         sheet.setAttribute("src", side.src);
       }
     }
+    applyHutRideSheetAnim(wrap, sheet, side);
   } else if (wrap) {
     wrap.hidden = true;
     wrap.classList.remove("is-pedal");
+    const sheetOff = $("hut-ride-sheet");
+    if (sheetOff) sheetOff.style.animation = "none";
   }
 
   /* 正面骑乘（滑板 / 小汽车）：贴图压在刘看山身上 */
@@ -4189,6 +4371,7 @@ function applyHutWornLook() {
       else setWearImg(skinEl, skin.src, 50 + (box.cx / 288) * 100, (box.y / 344) * 100, (box.w / 288) * 100);
     }
   }
+  hutRefreshFoxSkin();
 }
 
 /* ---------- 穿戴上身：桌宠 ---------- */
@@ -4197,11 +4380,14 @@ function applyPetWornLook() {
   const ride = hutWornItem("ride");
   const skinEl = $("pet-wear-skin");
   const rideEl = $("pet-wear-ride");
+  const canvas = $("pet-canvas");
+  const bodyEl = $("pet-body");
   const place = function (el, item) {
     if (!el) return;
     const box = item ? HUT_PET_WEAR[item.id] : null;
     if (!box) {
       el.hidden = true;
+      el.style.animation = "none";
       return;
     }
     const src = box.src || item.src;
@@ -4210,11 +4396,60 @@ function applyPetWornLook() {
       el.setAttribute("src", src);
     }
     el.hidden = false;
+    el.classList.remove("is-pet-sheet");
+    el.style.animation = "none";
     el.style.left = box.x + "%";
     el.style.top = box.y + "%";
     el.style.width = box.w + "%";
+    el.style.height = "auto";
     el.style.transform = "translateX(-50%)";
   };
+  const showPetSheet = function (el, src, frames, fps, duration) {
+    if (!el) return;
+    const n = Math.max(1, frames || 1);
+    if (el.dataset.src !== src) {
+      el.dataset.src = src;
+      el.setAttribute("src", src);
+    }
+    el.hidden = false;
+    el.classList.add("is-pet-sheet");
+    el.style.setProperty("--hut-ride-frames", String(n));
+    el.style.left = "0";
+    el.style.top = "auto";
+    el.style.bottom = "0";
+    el.style.width = "calc(100% * " + n + ")";
+    el.style.height = "100%";
+    el.style.transform = "none";
+    el.style.animation = "none";
+    if (n > 1 && typeof prefersUiMotionReduce === "function" && !prefersUiMotionReduce()) {
+      const dur = duration || Math.round(1000 * n / (fps || 8));
+      void el.offsetWidth;
+      el.style.animation = "hut-ride-play " + dur + "ms steps(" + n + ", end) infinite";
+    }
+  };
+  const side = ride && HUT_RIDE_SIDE[ride.id] ? HUT_RIDE_SIDE[ride.id] : null;
+  const body = skin && HUT_BODY_SKINS[skin.id] ? HUT_BODY_SKINS[skin.id] : null;
+  if (side && side.petSheet && side.src) {
+    if (bodyEl) bodyEl.classList.add("is-pet-sheet");
+    if (canvas) canvas.style.visibility = "hidden";
+    showPetSheet(rideEl, side.src, side.frames, side.fps, side.duration);
+    if (skinEl) {
+      skinEl.hidden = true;
+      skinEl.style.animation = "none";
+    }
+    return;
+  }
+  if (body && !side) {
+    if (bodyEl) bodyEl.classList.add("is-pet-sheet");
+    if (canvas) canvas.style.visibility = "hidden";
+    const anim = HUT_ANIMS[body.breath || body.rest];
+    if (anim) showPetSheet(skinEl, anim.src, anim.frames, anim.fps);
+    else if (skinEl) skinEl.hidden = true;
+    place(rideEl, ride);
+    return;
+  }
+  if (bodyEl) bodyEl.classList.remove("is-pet-sheet");
+  if (canvas) canvas.style.visibility = "";
   place(rideEl, ride);
   place(skinEl, skin);
 }
@@ -4378,13 +4613,10 @@ function closeHutPack(opts) {
 function buyHutShopFood(id) {
   const item = HUT_SHOP_FOODS.find((row) => row.id === id);
   if (!item) return;
-  if (arcadeProgress.coins < item.price) {
+  if (!hutTrySpendCoins(item.price)) {
     renderHutShopFoods();
     return;
   }
-  arcadeProgress.coins -= item.price;
-  saveArcadeProgress();
-  renderArcadeHud();
   hutInventory[item.id] = hutFoodCount(item.id) + 1;
   saveHutInventory();
   syncHutCoins();
@@ -4509,7 +4741,7 @@ function stopHutIdle() {
   }
   if (!hutIdleLocked) {
     stopHutSheet();
-    setHutFoxSheet("rest", 0);
+    setHutFoxSheet(hutAnimName("rest"), 0);
   }
 }
 
@@ -4525,7 +4757,7 @@ function hutIdlePickLoop() {
 
 function playHutBreathLoop() {
   if (!hutIdleOn || hutIdleLocked) return;
-  playHutSheet("breath", { loop: true });
+  playHutSheet(hutAnimName("breath"), { loop: true });
   const cycleMs = 8 * 100;
   const cycles = 3 + Math.floor(Math.random() * 4);
   hutIdleTimer = window.setTimeout(function () {
@@ -4540,6 +4772,11 @@ function playHutIdleAccent() {
     playHutBreathLoop();
     return;
   }
+  const body = hutBodySkinSpec();
+  if (body && body.noAct) {
+    playHutBreathLoop();
+    return;
+  }
   const loop = hutIdlePickLoop();
   const resume = function () {
     if (!hutIdleOn || hutIdleLocked) return;
@@ -4550,7 +4787,7 @@ function playHutIdleAccent() {
     return;
   }
   if (loop && loop.sheet) {
-    playHutSheet(loop.sheet, { loop: false, onDone: resume });
+    playHutSheet(hutAnimName(loop.sheet), { loop: false, onDone: resume });
     return;
   }
   if (loop && loop.frames && loop.frames.length) {
@@ -4587,7 +4824,7 @@ function startHutIdle() {
   hutIdleLocked = false;
   stopHutIdle();
   if (prefersUiMotionReduce()) {
-    setHutFoxSheet("rest", 0);
+    setHutFoxSheet(hutAnimName("rest"), 0);
     return;
   }
   hutIdleOn = true;
@@ -4623,9 +4860,9 @@ function playHutFeed(item) {
     hutIdleTimer = 0;
   }
   if (!prefersUiMotionReduce()) {
-    playHutSheet("jump", { loop: false });
+    playHutSheet(hutAnimName("jump"), { loop: false });
   } else {
-    setHutFoxSheet("rest", 0);
+    setHutFoxSheet(hutAnimName("rest"), 0);
   }
   if (img && !prefersUiMotionReduce()) {
     img.animate(
@@ -4656,7 +4893,7 @@ function playHutFeed(item) {
       hutIdleOn = true;
       playHutBreathLoop();
     } else {
-      setHutFoxSheet("rest", 0);
+      setHutFoxSheet(hutAnimName("rest"), 0);
     }
   }, 1000);
 }
@@ -4762,11 +4999,11 @@ function playHutFoxAct(act) {
       playHutBreathLoop();
       scheduleHutWanderResume();
     } else {
-      setHutFoxSheet("rest", 0);
+      setHutFoxSheet(hutAnimName("rest"), 0);
     }
   };
   if (prefersUiMotionReduce()) {
-    setHutFoxSheet("rest", 0);
+    setHutFoxSheet(hutAnimName("rest"), 0);
     window.setTimeout(finish, 200);
     return;
   }
@@ -5628,7 +5865,7 @@ function finishHutEat(item) {
     playHutBreathLoop();
     scheduleHutWanderResume();
   } else {
-    setHutFoxSheet("rest", 0);
+    setHutFoxSheet(hutAnimName("rest"), 0);
   }
 }
 
@@ -6348,6 +6585,7 @@ function showView(name, opts) {
   next.classList.remove("is-leaving", "is-under-expand", "is-under-reveal");
   next.classList.toggle("is-expand-enter", !!expand);
   state.view = name;
+  setHutCoverOpen(name === "hut");
   if (name !== "results") clearArcadeBayerHovers();
   if (name === "workbench") {
     if (!(opts && (opts.skipDissolve || opts.expandFrom || opts.skipTitleType)) && !isArcadePixelDissolveRunning() && !isArcadeSharedElementRunning() && !expandMotion) startPendingArcadeTitleType();
@@ -12548,8 +12786,10 @@ function stepToward(tx, ty, speed, ts) {
     setPetPos(tx, ty);
     return true;
   }
-  if (dx < -1) pet.flip = true;
-  else if (dx > 1) pet.flip = false;
+  if (!(pet.mode === "follow" && pet.following)) {
+    if (dx < -1) pet.flip = true;
+    else if (dx > 1) pet.flip = false;
+  }
   setPetPos(pet.x + (dx / dist) * speed, pet.y + (dy / dist) * speed);
   if (ts - pet.walkAt > 110) {
     pet.walkAt = ts;
@@ -12667,6 +12907,21 @@ function beginHeld(event) {
   setPetPos(event.clientX - pet.grabX, event.clientY - pet.grabY);
 }
 
+/* 跟随中正面向着鼠标：只按鼠标 x 相对看山中心水平翻转，不旋转贴图。 */
+function facePetTowardPointer() {
+  if (pet.x == null) return;
+  const { w } = petSize();
+  const mx = pet.mouseX || pet.lagX || 0;
+  const cx = pet.x + w / 2;
+  let next = pet.flip;
+  if (mx < cx - 1) next = true;
+  else if (mx > cx + 1) next = false;
+  if (next !== pet.flip) {
+    pet.flip = next;
+    syncPetClass();
+  }
+}
+
 function followTarget() {
   const { w, h } = petSize();
   const mx = pet.lagX || pet.mouseX || window.innerWidth * 0.5;
@@ -12754,6 +13009,7 @@ function tickPet(ts) {
       return;
     }
     if (isPetPanelOpen() || state.view === "entry") return;
+    facePetTowardPointer();
     if (takeStep) {
       const t = followTarget();
       /* 戴了交通工具，靠近鼠标的速率翻倍 */

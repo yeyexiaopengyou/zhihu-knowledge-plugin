@@ -1562,12 +1562,9 @@ html[data-theme="arcade"][data-surface="app"] #view-results.is-active {
   z-index: 36;
 }
 
-.pet.is-flip #pet-canvas {
-  transform: scaleX(-1);
-}
-
-.pet.is-flip.is-held #pet-canvas {
-  transform: scaleX(-1);
+/* 看山 + 坐骑整只一起水平翻转（scale 不占用 transform，走路 bob/trot 仍有效）。 */
+.pet.is-flip .pet-body {
+  scale: -1 1;
 }
 
 #pet-canvas {
@@ -5553,6 +5550,9 @@ html:not([data-theme="arcade"]) #view-results #results-feed [data-keyword-field]
   bottom: 0;
   width: 100%;
   height: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  max-height: none;
   z-index: 60;
   margin: 0;
   padding: 20px 24px 40px;
@@ -5571,6 +5571,15 @@ html[data-theme="arcade"][data-surface="app"] #view-hut.is-reveal,
 html[data-theme="arcade"][data-surface="app"] #view-hut.is-reveal-out {
   position: fixed;
   inset: 0;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  max-height: none;
   z-index: 60;
   background: var(--bg);
   opacity: 1;
@@ -5588,6 +5597,19 @@ html[data-theme="arcade"][data-surface="app"] body[data-view="hut"] #view-accoun
 html[data-theme="arcade"][data-surface="app"] body[data-view="hut"] #view-account.is-reveal,
 html[data-theme="arcade"][data-surface="app"] body[data-view="hut"] #view-account.is-reveal-out {
   z-index: 40;
+  pointer-events: none;
+}
+
+/* 圆形展开结束后再藏账户入口，避免小屋层没铺满时底下按钮露出来；收起前会去掉这个 class */
+html.is-hut-open #view-account,
+html.is-hut-open #view-account.is-active,
+html.is-hut-open #view-account.is-reveal,
+html.is-hut-open #view-account.is-reveal-out,
+html[data-theme="arcade"][data-surface="app"].is-hut-open #view-account,
+html[data-theme="arcade"][data-surface="app"].is-hut-open #view-account.is-active,
+html[data-theme="arcade"][data-surface="app"].is-hut-open #view-account.is-reveal,
+html[data-theme="arcade"][data-surface="app"].is-hut-open #view-account.is-reveal-out {
+  visibility: hidden;
   pointer-events: none;
 }
 
@@ -7020,6 +7042,7 @@ body[data-view="hut"] #pet {
   --lid: 0;
   --open: 0;
   --glow: 0;
+  --chest-prog: 0;
   position: fixed;
   left: var(--arc-chest-x, 54.5%);
   top: calc(var(--chrome-height, 46px) + 168px);
@@ -7039,16 +7062,38 @@ body[data-view="hut"] #pet {
   opacity: 1;
 }
 
+[data-theme="arcade"][data-surface="app"] .arc-chest.is-open,
+[data-theme="arcade"][data-surface="app"] .arc-chest.is-spent {
+  --chest-prog: 1;
+}
+
 [data-theme="arcade"][data-surface="app"] .arc-chest-panel {
   position: relative;
   width: 60px;
   height: 60px;
   background: #10182c;
-  border: 2px solid #2de2ff;
+  /* 原 2px 青边改作轨道：浅底仍走这条路径，进度叠在同一圈上 */
+  border: 2px solid rgba(45, 226, 255, 0.22);
   border-radius: 0;
   box-shadow: 3px 3px 0 #ff3d9a;
   display: grid;
   place-items: center;
+}
+
+/* 沿用面板原边框路径做领取倒计时，不再另加一圈 */
+[data-theme="arcade"][data-surface="app"] .arc-chest-panel::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  padding: 2px;
+  box-sizing: border-box;
+  background: conic-gradient(from -90deg, #2de2ff calc(var(--chest-prog) * 100%), transparent 0);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 1;
 }
 
 /* 像素尾巴，向下 */
@@ -7201,6 +7246,10 @@ body[data-view="hut"] #pet {
   [data-theme="arcade"][data-surface="app"] .arcade-hud-coins.is-hit {
     animation: none;
   }
+  [data-theme="arcade"][data-surface="app"] .arc-chest-panel::before {
+    transition: none;
+    animation: none;
+  }
 }
 
 /* ===== 形象 / 交通工具：小屋与桌宠的穿戴上身 =====
@@ -7257,14 +7306,10 @@ body[data-view="hut"] #pet {
   image-rendering: crisp-edges;
 }
 
-/* 自行车两帧交替，做出蹬踏 */
-.hut-fox-slot .hut-ride-wrap.is-pedal .hut-ride-sheet {
-  animation: hut-ride-pedal 700ms steps(1, end) infinite;
-}
-
-@keyframes hut-ride-pedal {
-  0%, 49% { margin-left: 0; }
-  50%, 100% { margin-left: -100%; }
+/* N 帧骑乘表：duration / steps(N) 由 JS 写入，0 → -100%*N（相对 wrap，一帧宽） */
+@keyframes hut-ride-play {
+  from { margin-left: 0; }
+  to { margin-left: calc(-100% * var(--hut-ride-frames, 1)); }
 }
 
 /* 骑侧视交通工具时，正面帧让位 */
@@ -7359,8 +7404,9 @@ body[data-view="hut"] #pet {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hut-fox-slot .hut-ride-wrap.is-pedal .hut-ride-sheet {
-    animation: none;
+  .hut-fox-slot .hut-ride-wrap.is-pedal .hut-ride-sheet,
+  .pet-body .pet-wear.is-pet-sheet {
+    animation: none !important;
   }
 }
 
@@ -7448,4 +7494,27 @@ body[data-view="hut"] #pet {
 /* 桌宠：交通工具停在脚边（没有侧视骑乘 sprite） */
 .pet-body .pet-wear-ride {
   z-index: 2;
+}
+
+.pet-body.is-pet-sheet {
+  overflow: hidden;
+}
+
+.pet-body.is-pet-sheet #pet-canvas {
+  visibility: hidden;
+}
+
+.pet-body .pet-wear.is-pet-sheet {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  top: auto;
+  height: 100%;
+  max-width: none;
+  object-fit: fill;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  transform: none;
+  z-index: 2;
+  pointer-events: none;
 }

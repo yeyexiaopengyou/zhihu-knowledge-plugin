@@ -329,6 +329,16 @@ body.ct-locked {
   padding: 8px 16px;
   cursor: pointer;
   box-shadow: var(--ct-card-shadow);
+  transition:
+    background-color 0.3s ease-out,
+    color 0.3s ease-out,
+    border-color 0.3s ease-out,
+    box-shadow 0.3s ease-out,
+    transform 0.3s cubic-bezier(0.22, 1.85, 0.36, 1);
+}
+
+.ct-close .zhtan-magnet__inner {
+  display: inline-block;
 }
 
 [data-theme="arcade"] .ct-close {
@@ -338,9 +348,17 @@ body.ct-locked {
   letter-spacing: 0.04em;
 }
 
+/* 关闭按钮：浮起缓出写在按钮上，磁吸位移写在内层，互不覆盖 */
 .ct-close:hover {
   border-color: var(--ct-accent);
   color: var(--ct-ink);
+  transform: translateY(-2px);
+}
+
+.ct-close:active {
+  transform: scale(0.9);
+  transition-duration: 0.12s;
+  transition-timing-function: ease-out;
 }
 
 /* ---------- 左右旋转按钮 ---------- */
@@ -1078,9 +1096,15 @@ body.ct-locked {
   .ct-ring,
   .ct-card,
   .ct-split-half,
-  .ct-dust {
+  .ct-dust,
+  .ct-close {
     animation: none !important;
     transition-duration: 1ms !important;
+  }
+
+  .ct-close:hover,
+  .ct-close:active {
+    transform: none;
   }
 }
 

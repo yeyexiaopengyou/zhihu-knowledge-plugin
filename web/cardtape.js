@@ -558,14 +558,117 @@
     updatePicker();
   }
 
-  function open(tape) {
+  /* 原位展开：从点击按钮圆心揭示，关闭时收回到同一点。时长/缓动与小屋、账户同一套。 */
+  const REVEAL_MS = 560;
+  const REVEAL_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+  let tapeReveal = null;
+
+  function prefersMotionReduce() {
+    return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function revealRadius(x, y) {
+    const w = window.innerWidth || 0;
+    const h = window.innerHeight || 0;
+    return Math.ceil(Math.max(
+      Math.hypot(x, y),
+      Math.hypot(w - x, y),
+      Math.hypot(x, h - y),
+      Math.hypot(w - x, h - y),
+    )) + 2;
+  }
+
+  function originFromEl(el) {
+    if (!el || typeof el.getBoundingClientRect !== "function") return null;
+    const box = el.getBoundingClientRect();
+    if (!box.width || !box.height) return null;
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }
+
+  function currentClipRadius(el, fallback) {
+    const raw = (el && getComputedStyle(el).clipPath) || "";
+    const match = raw.match(/circle\(([-0-9.]+)px/i);
+    return match ? Number(match[1]) : fallback;
+  }
+
+  function applyClip(el, x, y, r) {
+    el.style.clipPath = "circle(" + r + "px at " + x + "px " + y + "px)";
+  }
+
+  function clearTapeClip() {
     if (!layer) return;
-    if (tape === "auto") {
-      const stats = counts();
-      tape = stats.debate > stats.owner ? "debate" : "owner";
+    layer.style.clipPath = "";
+    layer.classList.remove("is-reveal", "is-reveal-out");
+  }
+
+  function cancelTapeReveal(keepClip) {
+    if (tapeReveal && tapeReveal.anim) {
+      if (keepClip) {
+        try { tapeReveal.anim.commitStyles(); } catch (err) {}
+      }
+      try { tapeReveal.anim.cancel(); } catch (err) {}
     }
+    if (!keepClip) {
+      clearTapeClip();
+      tapeReveal = null;
+    } else if (tapeReveal) {
+      tapeReveal.anim = null;
+    }
+  }
+
+  function finishTapeClose() {
+    if (!layer) return;
+    state.open = false;
+    cancelTapeReveal(false);
+    layer.classList.remove("is-on");
+    document.body.classList.remove("ct-locked");
+    const split = layer.querySelector(".ct-split");
+    if (split) split.remove();
+    if (ring) ring.querySelectorAll(".ct-seat").forEach(seat => seat.classList.remove("is-gone"));
+    state.deleting = false;
+  }
+
+  function resolveOpenOrigin(originEl) {
+    const fromEl = originFromEl(originEl);
+    if (fromEl) return fromEl;
+    if (tapeReveal && tapeReveal.x != null) return { x: tapeReveal.x, y: tapeReveal.y };
+    return null;
+  }
+
+  function playTapeReveal(origin, opening) {
+    if (!layer || !origin) return;
+    const radius = origin.r != null ? origin.r : revealRadius(origin.x, origin.y);
+    cancelTapeReveal(true);
+    const startR = currentClipRadius(layer, opening ? 0 : radius);
+    const endR = opening ? radius : 0;
+    layer.classList.toggle("is-reveal", opening);
+    layer.classList.toggle("is-reveal-out", !opening);
+    applyClip(layer, origin.x, origin.y, startR);
+    void layer.offsetWidth;
+    const anim = layer.animate(
+      [
+        { clipPath: "circle(" + startR + "px at " + origin.x + "px " + origin.y + "px)" },
+        { clipPath: "circle(" + endR + "px at " + origin.x + "px " + origin.y + "px)" },
+      ],
+      { duration: REVEAL_MS, easing: REVEAL_EASE, fill: "forwards" },
+    );
+    tapeReveal = { x: origin.x, y: origin.y, r: radius, anim, closing: !opening };
+    const done = function () {
+      if (!tapeReveal || tapeReveal.anim !== anim) return;
+      if (opening) {
+        layer.style.clipPath = "";
+        layer.classList.add("is-reveal");
+        layer.classList.remove("is-reveal-out");
+        tapeReveal.anim = null;
+      } else {
+        finishTapeClose();
+      }
+    };
+    anim.finished.then(done, done);
+  }
+
+  function fillLayer(tape) {
     state.tape = tape === "debate" ? "debate" : "owner";
-    state.open = true;
     state.angle = 0;
     clearFocus();
     state.query = "";
@@ -575,23 +678,54 @@
     if (hitEl) hitEl.classList.remove("is-on");
     if (picker) picker.classList.remove("is-open");
     closeEdit();
-    layer.classList.add("is-on");
-    document.body.classList.add("ct-locked");
     reload();
     applyAngle();
     if (goBtn) goBtn.disabled = true;
   }
 
+  function open(tape, originEl) {
+    if (!layer) return;
+    if (tape === "auto") {
+      const stats = counts();
+      tape = stats.debate > stats.owner ? "debate" : "owner";
+    }
+    const midClose = !!(tapeReveal && tapeReveal.closing && layer.classList.contains("is-on"));
+    const alreadyOpen = state.open && layer.classList.contains("is-on") && !midClose;
+    if (alreadyOpen) {
+      fillLayer(tape);
+      return;
+    }
+    state.open = true;
+    document.body.classList.add("ct-locked");
+    const origin = resolveOpenOrigin(originEl);
+    if (prefersMotionReduce() || !origin) {
+      cancelTapeReveal(false);
+      layer.classList.add("is-on");
+      fillLayer(tape);
+      return;
+    }
+    if (!midClose) {
+      applyClip(layer, origin.x, origin.y, 0);
+    }
+    layer.classList.add("is-on");
+    fillLayer(tape);
+    playTapeReveal(origin, true);
+  }
+
   function close() {
     if (!layer) return;
+    if (!state.open && !(tapeReveal && layer.classList.contains("is-on"))) return;
     state.open = false;
     closeEdit();
-    layer.classList.remove("is-on");
-    document.body.classList.remove("ct-locked");
-    const split = layer.querySelector(".ct-split");
-    if (split) split.remove();
-    ring.querySelectorAll(".ct-seat").forEach(seat => seat.classList.remove("is-gone"));
-    state.deleting = false;
+    const saved = tapeReveal;
+    const origin = saved && saved.x != null
+      ? { x: saved.x, y: saved.y, r: saved.r }
+      : null;
+    if (prefersMotionReduce() || !origin) {
+      finishTapeClose();
+      return;
+    }
+    playTapeReveal(origin, false);
   }
 
   /* ---------------- 账户页入口 ---------------- */
@@ -652,7 +786,24 @@
       });
     });
 
-    document.getElementById("ct-close").addEventListener("click", close);
+    const closeBtn = document.getElementById("ct-close");
+    closeBtn.addEventListener("click", close);
+    let closeInner = closeBtn.querySelector(".zhtan-magnet__inner");
+    if (!closeInner) {
+      closeInner = document.createElement("span");
+      closeInner.className = "zhtan-magnet__inner";
+      while (closeBtn.firstChild) closeInner.appendChild(closeBtn.firstChild);
+      closeBtn.appendChild(closeInner);
+    }
+    if (window.ZhtanCover && typeof window.ZhtanCover.bindMagnet === "function") {
+      window.ZhtanCover.bindMagnet(closeBtn, closeInner, {
+        padding: 80,
+        magnetStrength: 3.4,
+        maxOffset: 8,
+        scale: 1.015,
+        tilt: 1.5,
+      });
+    }
     document.getElementById("ct-arrow-prev").addEventListener("click", () => step(-1));
     document.getElementById("ct-arrow-next").addEventListener("click", () => step(1));
 
@@ -760,9 +911,9 @@
       }, 160);
     });
 
-    // 账户页 / 工作台入口
+    // 账户页 / 工作台入口：从按钮原位圆形展开
     document.querySelectorAll("[data-open-tape]").forEach(node => {
-      node.addEventListener("click", () => open(node.dataset.openTape));
+      node.addEventListener("click", () => open(node.dataset.openTape, node));
     });
 
     window.addEventListener("storage", event => {
