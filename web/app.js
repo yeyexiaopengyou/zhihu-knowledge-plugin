@@ -4957,22 +4957,8 @@ function setHutFoxSheet(name, index) {
   fox.style.setProperty("--hut-fox-fh", String(anim.fh || 344));
   fox.style.setProperty("--hut-fox-cols", String(cols));
   fox.style.setProperty("--hut-fox-i", String(i));
-  /* ★ 帧偏移必须是整数 px（2026-12-01）：
-     小屋里的狐狸只有 72×86 左右（288×344 缩到 0.25 倍），而
-       margin-left: calc(i * -100%)
-     里的 100% 是这个**小数**宽度（实测 72.42px），于是每一帧的采样相位都不一样；
-     加上 image-rendering: pixelated 是最近邻，1px 的鼻尖 / 眼珠就会在相邻帧之间
-     一会儿采到、一会儿采不到 —— 看起来就是「鼻子白黑来回闪」。
-     改成用 clientWidth（整数）自己算 px 宽和 px 偏移，相位固定，闪就没了。
-     读 clientWidth 会触发一次同步布局，但这里 8fps 才调一次，可以接受。
-     不动 .hut-fox 自己的 width —— 那个是百分比，动成 px 就不跟窗口缩放了。 */
-  const sheet = $("hut-fox-sheet");
-  const fwPx = fox.clientWidth;
-  if (sheet && fwPx > 0) {
-    sheet.style.width = (fwPx * cols) + "px";
-    sheet.style.marginLeft = (-fwPx * i) + "px";
-  }
   const src = anim.src;
+  const sheet = $("hut-fox-sheet");
   if (fox.dataset.sheet !== src) {
     fox.dataset.sheet = src;
     fox.style.backgroundImage = "none";
@@ -12936,38 +12922,27 @@ function syncPetClass() {
    所以需要一个透明的 #pet-face 叠在上面。
 
    做法（2026-12-01 按用户要求重做）：
-     ① 抹掉：贴图自己烘焙在脸上的那只眼睛，用脸白色盖掉
-     ② 复制：把「不佩戴时那张脸」——FOX_POSES[mood] 里的五官墨点——
+     ① 抹掉：贴图自己烘焙在脸上的那块鼻子，用脸白色盖掉
+     ② 复制：把「不佩戴时那张脸」——FOX_POSES[mood] 里的五官暗像素——
         逐个像素等比点上去（不搬脸白，所以贴图的脸和配件原样保留）
-     ③ 补鼻尖：脸右侧那块大黑块（用户说的「鼻子 / 右侧那个三角」）单独补一遍，
-        它和眼睛在贴图里的位移不同步，所以有自己的矩形和锚点
-     ④ 锚点：裸脸画布上眼睛中心固定在 px(45,30)、鼻尖中心 px(82,26.5)，
-        每个形象贴图自己的位置实测见 PET_FACE_ANCHOR / PET_NOSE_ANCHOR，
-        两者之差就是平移量
+     ③ 锚点：以**鼻子**对齐。裸脸画布上鼻子中心固定在 px(45,30)，
+        每个形象贴图自己的鼻子位置实测见 PET_FACE_ANCHOR，两者之差就是平移量
 
    ★ 为什么不再「按形状重画五官」：
      裸脸本身是有表情的 —— happy 多 5 个嘴角点、angry 额头 3 格、
-     sad / sleep 会动眼睛。这些差异格是画师定的，重画永远画不像；
+     sad / sleep 会动鼻子。这些差异格是画师定的，重画永远画不像；
      直接复制原脸才是用户要的「恢复最初的表情」。
 
    ★ 为什么只复制暗像素、不整块搬脸白：
      整块搬会把贴图的脸一起刷成纯白 —— 插画风那 5 个形象脸上的灰面阴影没了，
-     glasses 的镜片也会整块消失（戴了眼镜却看不见）。只点墨点就两全。
-
-   ★ 为什么鼻尖要单独补（2026-12-01）：
-     hoodie-fog 和 scarf-bow 这两张贴图里，鼻尖整块是**透明的**（只剩一圈描边）。
-     原来只复制 px27..71 的脸框，鼻尖在 px69..95，几乎全在框外 ——
-     于是佩戴后那里露出背景，用户看到的就是「鼻子变成白色的」。
-     补的时候还发现：贴图的鼻尖和眼睛不是同步位移（像素风鼻尖右移 2 下移 2、
-     眼睛右移 0 下移 2；插画风鼻尖几乎不动、眼睛右移 2 下移 4），
-     所以两者必须各有各的锚点，用一个必然有一头错位。
+     glasses 的镜片也会整块消失（戴了眼镜却看不见）。只点暗像素就两全。
 
    ★ 为什么必须按形象分别给锚点：
      11 个形象分两族，脸在贴图里的位置不一样 ——
        像素风（bow-small / glasses / raincoat-yellow / scarf-green /
-              sweater-brick / sweatshirt-zhtan）→ 比裸脸低 2px
+              sweater-brick / sweatshirt-zhtan）→ 比裸脸低 1px
        插画风（hoodie-fog / hoodie-wine / scarf-bow / sweater-apricot /
-              vest-black）→ 比裸脸低 4px、右移 2px
+              vest-black）→ 比裸脸低 5px、右移 2px
      用同一个锚点必然一族对、一族错，这就是之前「怎么调都错位」的根因。
 
    ★ 坐标口径：叠加层 canvas 的 backing store 与 CSS 尺寸都是 96×117，
@@ -12981,58 +12956,28 @@ function syncPetClass() {
    happy 嘴角 x19..23 y11..13），框住它就等于框住了整张脸。 */
 const PET_FACE_BOX = { x: 27, y: 18, w: 45, h: 30 };
 
-/* 裸脸眼睛的实测包围盒（px）：px x42..47 / y27..32，中心 (45,30)。
-   抹除贴图烘焙在脸上的眼睛时就用这个 6×6 的框 —— 抹多大、随后就画多大，
-   边上一格白都不留。 */
+/* 裸脸鼻子的实测包围盒（px）：px x42..47 / y27..32，中心 (45,30)。
+   抹除贴图自带鼻子时就用这个 6×6 的框 —— 抹多大、随后就画多大，边上一格白都不留。 */
 const PET_NOSE_BOX = { x: 42, y: 27, w: 6, h: 6 };
 
-/* 裸脸**鼻尖**的矩形（用户说的「右侧那个三角」）：格 x22..31 / y2..15 →
-   px x66..95 / y6..47。鼻尖是脸右侧那块大黑块，中心实测 px(82,26.5)。
-   ★ 为什么要单独一个框、单独一个锚点：
-     贴图里的鼻尖和眼睛并不是同步位移的 —— 像素风贴图的鼻尖比裸脸右移 2px、
-     下移 2px，眼睛却是右移 0、下移 2；插画风反过来，鼻尖几乎不动、眼睛右移 2。
-     用一个框 + 一个锚点，必然有一头错位。
-   ★ 为什么这个框的左边界从 px66 起：
-     耳朵在 px57..65（格 x19..21），框住 px66 以右就只有鼻尖，不会把耳朵搬过去。
-   ★ 为什么必须补鼻尖：
-     hoodie-fog / scarf-bow 这两张贴图里鼻尖是**透明的**（只剩一圈描边），
-     不补的话佩戴后那里露出的是背景，看起来就是「鼻子变白了」。 */
-const PET_NOSE_ART = { x: 66, y: 6, w: 30, h: 42 };
-
-/* 贴图里的五官相对裸脸的位移（px，正数 = 贴图更靠右下）。
-   量法：帧 0 按 showPetSheet 的 fit 折算到 canvas px，再与裸脸同一块连通块的中心相减
-   —— 见工作区 eye_probe.js / nose2_probe.js（连通块法，比互相关稳，
-   互相关会被轮廓和衣服带偏）。 */
+/* 贴图里的脸相对裸脸的位移（px，正数 = 贴图的脸更靠右下）。
+   量法：把贴图按 showPetSheet 的 fit 合成到 96×117，在脸区找最暗的小连通块（鼻子），
+   与裸脸 idle 的鼻子中心 px(45,30) 相减 —— 见工作区 nose_probe.js。 */
 const PET_FACE_ANCHOR = {
-  "bow-small": [0, 2],
-  glasses: [0, 2],
-  "raincoat-yellow": [0, 2],
-  "scarf-green": [0, 2],
-  "sweater-brick": [0, 2],
-  "sweatshirt-zhtan": [0, 2],
-  "hoodie-fog": [2, 4],
-  "hoodie-wine": [2, 4],
-  "scarf-bow": [2, 4],
-  "sweater-apricot": [2, 4],
-  "vest-black": [2, 4]
-};
-/* 鼻尖的锚点单独一张表：贴图自带的鼻尖在哪，裸脸的鼻尖就补到哪。 */
-const PET_NOSE_ANCHOR = {
-  "bow-small": [2, 2],
-  glasses: [2, 2],
-  "raincoat-yellow": [2, 2],
-  "scarf-green": [2, 2],
-  "sweater-brick": [2, 2],
-  "sweatshirt-zhtan": [2, 2],
-  "hoodie-fog": [0, 2],
-  "hoodie-wine": [0, 2],
-  "scarf-bow": [0, 2],
-  "sweater-apricot": [0, 2],
-  "vest-black": [0, 2]
+  "bow-small": [0, 1],
+  glasses: [0, 1],
+  "raincoat-yellow": [0, 1],
+  "scarf-green": [0, 1],
+  "sweater-brick": [0, 1],
+  "sweatshirt-zhtan": [0, 1],
+  "hoodie-fog": [2, 5],
+  "hoodie-wine": [2, 5],
+  "scarf-bow": [2, 5],
+  "sweater-apricot": [2, 5],
+  "vest-black": [2, 5]
 };
 /* 没登记过的形象按像素风处理：它的脸和裸脸几乎重合，误差最小 */
-const PET_FACE_ANCHOR_FALLBACK = [0, 2];
-const PET_NOSE_ANCHOR_FALLBACK = [2, 2];
+const PET_FACE_ANCHOR_FALLBACK = [0, 1];
 
 /* 裸脸离屏缓存：把 FOX_POSES[mood] 渲成 96×117。
    用独立 canvas 而不是直接读 #pet-canvas —— 后者在动画里可能是 held / tumble
@@ -13040,8 +12985,6 @@ const PET_NOSE_ANCHOR_FALLBACK = [2, 2];
 const petFaceSrcCache = new Map();
 /* 五官暗像素偏移表（相对 PET_FACE_BOX 左上角），每个表情只算一次 */
 const petFaceInkCache = new Map();
-/* 鼻尖暗像素偏移表（相对 PET_NOSE_ART 左上角） */
-const petNoseInkCache = new Map();
 
 function petFaceSource(mood) {
   const key = FOX_POSES[mood] ? mood : "idle";
@@ -13069,19 +13012,15 @@ function petFaceSource(mood) {
   return cv;
 }
 
-/* 取某个矩形里的「墨点」偏移表（相对矩形左上角），结果按「表情 + 矩形」缓存。
-   返回扁平的 [x, y, color, x, y, color, ...]，color 是 FOX_PALETTE 的键。
-   阈值按亮度总和卡（#141414=60 / #9a9a9a=462 / #d6d6d6=642 / #f7f7f7=741）：
-     脸框用 300 —— 只拿眼睛和表情差异格。脸的灰面阴影不搬，
-       这样插画风贴图自己的面部阴影、glasses 的镜片都不会被刷平；
-     鼻尖框用 700 —— 连鼻底的 #9a9a9a 和 #d6d6d6 一起带上（鼻子才是一整块），
-       但够不到 #f7f7f7 的脸白，所以不会在贴图上糊出一块白。 */
-function petInk(mood, box, cache, limit) {
+/* 取「五官」的暗像素。阈值 300 卡在 #141414(60) 与 #9a9a9a(462) 之间，
+   所以只会拿到鼻子和表情差异格，脸的灰面阴影不会被当成五官搬走。 */
+function petFaceInk(mood) {
   const key = FOX_POSES[mood] ? mood : "idle";
-  const cached = cache.get(key);
+  const cached = petFaceInkCache.get(key);
   if (cached) return cached;
   const src = petFaceSource(key);
   if (!src) return null;
+  const box = PET_FACE_BOX;
   const ctx = src.getContext("2d");
   if (!ctx) return null;
   const data = ctx.getImageData(box.x, box.y, box.w, box.h).data;
@@ -13090,21 +13029,12 @@ function petInk(mood, box, cache, limit) {
     for (let x = 0; x < box.w; x += 1) {
       const i = (y * box.w + x) * 4;
       if (data[i + 3] < 128) continue;
-      const lum = data[i] + data[i + 1] + data[i + 2];
-      if (lum > limit) continue;
-      pts.push(x, y, lum < 300 ? "n" : lum < 550 ? "s" : "g");
+      if (data[i] + data[i + 1] + data[i + 2] > 300) continue;
+      pts.push(x, y);
     }
   }
-  cache.set(key, pts);
+  petFaceInkCache.set(key, pts);
   return pts;
-}
-
-function petFaceInk(mood) {
-  return petInk(mood, PET_FACE_BOX, petFaceInkCache, 300);
-}
-
-function petNoseInk(mood) {
-  return petInk(mood, PET_NOSE_ART, petNoseInkCache, 700);
 }
 
 function drawPetFaceOverlay() {
@@ -13117,8 +13047,7 @@ function drawPetFaceOverlay() {
     return;
   }
   const pts = petFaceInk(pet.mood);
-  const nosePts = petNoseInk(pet.mood);
-  if ((!pts || !pts.length) && (!nosePts || !nosePts.length)) {
+  if (!pts || !pts.length) {
     bodyEl.classList.remove("is-face-overlay");
     return;
   }
@@ -13135,36 +13064,19 @@ function drawPetFaceOverlay() {
   const anchor = PET_FACE_ANCHOR[hutWorn.skin] || PET_FACE_ANCHOR_FALLBACK;
   const dx = anchor[0];
   const dy = anchor[1];
-  const noseAnchor = PET_NOSE_ANCHOR[hutWorn.skin] || PET_NOSE_ANCHOR_FALLBACK;
-  const nx = noseAnchor[0];
-  const ny = noseAnchor[1];
 
-  /* ① 抹掉贴图烘焙在脸上的眼睛。框和随后画上去的一样大（6×6），
+  /* ① 抹掉贴图烘焙在脸上的鼻子。框和随后画上去的鼻子一样大（6×6），
      所以不会在镜片或脸上留出一圈白边。 */
   ctx.fillStyle = FOX_PALETTE.w;
   ctx.fillRect(PET_NOSE_BOX.x + dx, PET_NOSE_BOX.y + dy, PET_NOSE_BOX.w, PET_NOSE_BOX.h);
 
   /* ② 把裸脸的五官逐像素搬过来。1px 一格，所以永远落在整数像素上，
      不会被抗锯齿糊成半格 —— 之前的「错位」有一半就是半格造成的。 */
+  ctx.fillStyle = FOX_PALETTE.n;
   const bx = PET_FACE_BOX.x + dx;
   const by = PET_FACE_BOX.y + dy;
-  if (pts) {
-    for (let i = 0; i < pts.length; i += 3) {
-      ctx.fillStyle = FOX_PALETTE[pts[i + 2]] || FOX_PALETTE.n;
-      ctx.fillRect(bx + pts[i], by + pts[i + 1], 1, 1);
-    }
-  }
-
-  /* ③ 补鼻尖。贴图里的鼻尖位置和眼睛不同步，所以用单独的锚点。
-     hoodie-fog / scarf-bow 的贴图里鼻尖是透明的，不补就是「鼻子变白」；
-     其余形象这里是黑压黑，看不出来。 */
-  if (nosePts && nosePts.length) {
-    const nbx = PET_NOSE_ART.x + nx;
-    const nby = PET_NOSE_ART.y + ny;
-    for (let i = 0; i < nosePts.length; i += 3) {
-      ctx.fillStyle = FOX_PALETTE[nosePts[i + 2]] || FOX_PALETTE.n;
-      ctx.fillRect(nbx + nosePts[i], nby + nosePts[i + 1], 1, 1);
-    }
+  for (let i = 0; i < pts.length; i += 2) {
+    ctx.fillRect(bx + pts[i], by + pts[i + 1], 1, 1);
   }
 
   bodyEl.classList.add("is-face-overlay");
