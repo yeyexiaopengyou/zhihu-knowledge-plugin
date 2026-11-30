@@ -29,6 +29,26 @@ const appAssets = new Map([
   ["data/sample-posts.json", "application/json"],
 ]);
 
+/* /app/ 下的像素素材（小屋形象、坐骑、食物、宝箱、金币）数量多且会继续加，
+   逐个列进 appAssets 一定会漏；这里按目录放行，并只认安全的图片/JSON 扩展名。 */
+const APP_ASSET_DIRS = ["hut/"];
+const APP_ASSET_EXT = new Map([
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".webp", "image/webp"],
+  [".gif", "image/gif"],
+  [".json", "application/json"],
+]);
+
+function appAssetType(file) {
+  const exact = appAssets.get(file);
+  if (exact) return exact;
+  if (!APP_ASSET_DIRS.some((dir) => file.startsWith(dir))) return "";
+  if (file.includes("..") || file.includes("\\") || file.startsWith("/")) return "";
+  return APP_ASSET_EXT.get(path.extname(file).toLowerCase()) || "";
+}
+
 function singleParameter(params, name) {
   if (params.getAll(name).length > 1) throw new RequestError(`${name} must appear at most once`);
   return params.get(name);
@@ -102,7 +122,7 @@ export function createApiServer({ config = readConfig(), service, webService } =
     const pathname = (req.url || "").split("?")[0];
     if (req.method === "GET" && pathname.startsWith("/app/")) {
       const file = pathname.slice(5) || "index.html";
-      const type = appAssets.get(file);
+      const type = appAssetType(file);
       if (!type) return json(res, 404, { error: { code: "not_found", message: "App asset not found" } });
       try {
         const data = await readFile(path.join(ROOT_DIR, "web", file));

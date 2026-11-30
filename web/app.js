@@ -888,6 +888,9 @@ const state = {
   topicKind: "",
   filterPlan: null,
   dataMode: "sample",
+  /* 本地中转站（127.0.0.1:3000）连不上时置 true：界面要明说「后端没启动」，
+     而不是静默退回示意数据，否则用户只会看到「连不上知乎」。 */
+  gatewayDown: false,
   rankKeywords: [],
   defaultRankKeywords: [],
   keywordSourceQuery: "",
@@ -1005,6 +1008,7 @@ function queryKeywords(query) {
   const add = (word) => {
     const token = String(word || "").trim();
     if (!token || token.length < 2 || QUERY_STOP_WORDS.has(token)) return;
+    if (!isNounKeyword(token)) return;
     const id = token.toLocaleLowerCase();
     if (seen.has(id)) return;
     seen.add(id);
@@ -1043,6 +1047,7 @@ const KW_NOUNS = new Set([
   "合同", "实习", "证件", "签注", "医保", "暴雨", "地铁", "海关", "宵夜", "外卖",
   "关口", "早餐", "广告", "房子", "买房", "开店", "租房", "通车", "延误",
   "房价", "楼价", "楼盘", "物业",
+  "年轻人", "楼市", "二手车", "驾照", "车位",
   "程序员", "美军", "贫铀弹", "劣化铀",
 ]);
 
@@ -1068,7 +1073,7 @@ const KW_MEASURE = new Set([
 ]);
 const KW_NUMERALS = new Set("一二三四五六七八九十百千万两零半0123456789".split(""));
 const KW_VERB_CHARS = new Set("买卖开关租住吃喝走看找换转办报读考打跑乘骑退订选购置投存取汇缴申签备挂搬拍住".split(""));
-const KW_NOUN_SUFFIX = new Set("房店铺屋楼馆场站园街路巷港口岸证卡费税险餐饭菜业市镇村区湾岛山河湖海线网课班车船机票门厦宅岗塔桥咀价盘员".split(""));
+const KW_NOUN_SUFFIX = new Set("房店铺屋楼馆场站园街路巷港口岸证卡费税险餐饭菜业市镇村区湾岛山河湖海线网课班车船机票门厦宅岗塔桥咀价盘员人".split(""));
 
 const KW_PUNCT = /^[\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+$/;
 
@@ -1119,6 +1124,56 @@ function isVerbWord(word) {
 
 function isContentKeyword(word) {
   return isQuantity(word) || isVerbWord(word) || isNounWord(word);
+}
+
+/* 结果页关键词只保留名词性成分：虚词、形容词、纯动词一律剔除。
+   两点例外，否则「手里有 50 万，要不要辞职去开店？」这种问句会把关键词栏清空：
+   - 数量短语（50万、三年）在中文里是名词性的，保留；
+   - 「辞职 / 考研」这类动宾式在句子里当话题名词用，也保留。 */
+const KW_TOPIC_VERBS = new Set([
+  "辞职", "考研", "考公", "跳槽", "转行", "创业", "留学", "移民", "加班", "内卷", "躺平",
+  "减肥", "健身", "结婚", "离婚", "生娃", "养老", "理财", "存钱", "攒钱", "省钱",
+  "出国", "回国", "返乡", "转学", "退学", "休学", "复读", "二战",
+]);
+
+/* isNounWord 为了做高亮，把「首字不是动词字」的 2-4 字词都算名词，太宽松：
+   「好吃 / 严重 / 耐用 / 值得 / 愿意 / 评价 / 注意」都会被放进来。
+   结果页的关键词栏要的是名词，这里补一层黑名单 + 词尾/词首规则把它收紧。 */
+const KW_NON_NOUN = new Set([
+  "好吃", "好玩", "好看", "难吃", "难用", "好用", "耐用", "实用", "值得", "适合", "便宜", "严重",
+  "明显", "普通", "重要", "简单", "复杂", "困难", "容易", "安全", "危险", "健康", "正常", "稳定",
+  "合理", "具体", "基本", "一般", "实际", "真正", "主要", "常见", "特别", "方便", "麻烦", "舒服",
+  "评价", "注意", "愿意", "需要", "想要", "觉得", "认为", "知道", "希望", "喜欢", "讨厌", "支持",
+  "反对", "建议", "推荐", "考虑", "担心", "害怕", "决定", "选择", "尝试", "开始", "结束", "继续",
+  "停止", "增加", "减少", "提高", "降低", "改变", "影响", "帮助", "解决", "处理", "准备", "计划",
+  "安排", "要求", "允许", "禁止", "包括", "属于", "成为", "进行", "实现", "达到", "获得", "失去",
+  "保持", "坚持", "放弃", "参加", "举办", "召开", "发布", "宣布", "报道", "调查", "研究", "分析",
+  "讨论", "判断", "确认", "保证", "确保", "使用", "利用", "提供", "带来", "造成", "导致", "产生",
+  "形成", "出现", "发生", "存在", "具有", "拥有", "得到", "取得", "完成", "经过", "随着", "排队",
+  "通关", "转行", "跳槽", "加班", "内卷", "躺平", "值得", "相比", "对比", "取决于", "算不算",
+  "年轻", "适合",
+]);
+
+function isNounKeyword(word) {
+  const token = String(word || "").trim();
+  if (!token || isFunctionWord(token)) return false;
+  if (KW_ADJECTIVES.has(token) || KW_NON_NOUN.has(token)) return false;
+  /* 「家庭的」「慢慢地的」「知道了」这类词尾一定是助词/语气词，不是名词 */
+  if (/[的地得了着过吗呢吧啊么]$/.test(token)) return false;
+  /* 「最好便宜」「非常适合」这类是程度副词开头的短语 */
+  if (/^(最|很|太|更|挺|非常|特别|比较|相当|有点|稍微|十分)/.test(token)) return false;
+  /* 指示/疑问/量词开头的是「哪些坑」「这种人」这种残缺片段 */
+  if (/^(些|哪|这|那|几|每|某|多少|什么|怎|为何|如何)/.test(token)) return false;
+  /* 「适合普通」是形容词被硬拼出来的，开头命中黑名单就丢掉；
+     但「年轻人」「二手车」这类词尾是名词性后缀的要放行。 */
+  if (!KW_NOUN_SUFFIX.has(token.slice(-1))) {
+    for (const bad of KW_NON_NOUN) {
+      if (token.length > bad.length && token.startsWith(bad)) return false;
+    }
+  }
+  if (isQuantity(token)) return true;
+  if (KW_TOPIC_VERBS.has(token)) return true;
+  return isNounWord(token);
 }
 
 function segmentQueryWords(query) {
@@ -1191,7 +1246,7 @@ function extractRankKeywords(query) {
   const add = (word) => {
     const token = String(word || "").trim();
     if (!token || token.length < 2 || isFunctionWord(token)) return;
-    if (!isContentKeyword(token) && !isQuantity(token)) return;
+    if (!isNounKeyword(token)) return;
     const id = token.toLocaleLowerCase();
     if (seen.has(id)) return;
     seen.add(id);
@@ -1300,20 +1355,60 @@ function renderKwBar() {
   $("kw-reset").hidden = !keys.some((word, i) => word !== state.defaultRankKeywords[i]);
   list.replaceChildren();
   keys.forEach((word, i) => {
-    const btn = makeEl("button", "kw-pill");
-    btn.type = "button";
-    btn.dataset.word = word;
-    btn.setAttribute("aria-pressed", String(pinnedKeyword === word));
-    btn.onpointerenter = e => { if (!kwDrag && e.pointerType !== "touch") { hoveredKeyword = word; refreshKeywordHighlight(); } };
-    btn.onpointerleave = () => { if (hoveredKeyword === word) { hoveredKeyword = ""; refreshKeywordHighlight(); } };
-    btn.onclick = e => { if (e.detail === 0 || keys.length === 1) pinKeyword(word); };
+    /* 用 div 而不是 button：里面还要放一个删除按钮，button 套 button 是非法的 */
+    const pill = makeEl("div", "kw-pill");
+    pill.setAttribute("role", "button");
+    pill.tabIndex = 0;
+    pill.dataset.word = word;
+    pill.setAttribute("aria-pressed", String(pinnedKeyword === word));
+    pill.onpointerenter = e => { if (!kwDrag && e.pointerType !== "touch") { hoveredKeyword = word; refreshKeywordHighlight(); } };
+    pill.onpointerleave = () => { if (hoveredKeyword === word) { hoveredKeyword = ""; refreshKeywordHighlight(); } };
+    pill.onclick = e => { if (e.detail === 0 || keys.length === 1) pinKeyword(word); };
+    pill.onkeydown = e => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      pinKeyword(word);
+    };
     const handle = makeEl("span", "kw-grip");
     handle.textContent = "⋮⋮";
     handle.setAttribute("aria-hidden", "true");
-    btn.append(handle, makeEl("span", "n"), document.createTextNode(word));
-    list.append(btn);
+    const del = makeEl("span", "kw-del");
+    del.setAttribute("role", "button");
+    del.tabIndex = 0;
+    del.textContent = "×";
+    del.title = "删除「" + word + "」";
+    del.setAttribute("aria-label", "删除关键词 " + word);
+    del.onclick = e => { e.stopPropagation(); e.preventDefault(); removeKwWord(word); };
+    del.onkeydown = e => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.stopPropagation();
+      e.preventDefault();
+      removeKwWord(word);
+    };
+    pill.append(handle, makeEl("span", "n"), document.createTextNode(word), del);
+    list.append(pill);
   });
   numberKwPills(list);
+}
+
+/* 用户自己加的关键词：去空白、限长、去重，加在末尾（权重最低） */
+function addKwWord(raw) {
+  const word = String(raw || "").replace(/\s+/g, " ").trim();
+  if (word.length < 1 || word.length > 12) return false;
+  const exists = (state.rankKeywords || []).some(item => item.toLocaleLowerCase() === word.toLocaleLowerCase());
+  if (exists) return false;
+  state.rankKeywords = (state.rankKeywords || []).concat(word);
+  if (pinnedKeyword && pinnedKeyword === word) pinnedKeyword = "";
+  renderResults();
+  return true;
+}
+
+function removeKwWord(word) {
+  const next = (state.rankKeywords || []).filter(item => item !== word);
+  state.rankKeywords = next;
+  if (pinnedKeyword === word) pinnedKeyword = "";
+  if (hoveredKeyword === word) hoveredKeyword = "";
+  renderResults();
 }
 
 function numberKwPills(list) {
@@ -1425,7 +1520,28 @@ function bindKeywordDrag() {
     state.rankKeywords = state.defaultRankKeywords.slice();
     renderResults();
   });
+  const addInput = $("kw-add-input");
+  const addBtn = $("kw-add-btn");
+  const submitKw = () => {
+    if (!addInput) return;
+    if (addKwWord(addInput.value)) {
+      addInput.value = "";
+      return;
+    }
+    /* 空/重复/超长：留在输入框里让用户改，不要静默吞掉 */
+    addInput.select();
+  };
+  if (addBtn) addBtn.addEventListener("click", submitKw);
+  if (addInput) {
+    addInput.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      submitKw();
+    });
+  }
   list.addEventListener("pointerdown", event => {
+    /* 删除按钮不参与拖拽 */
+    if (event.target.closest(".kw-del")) return;
     const pill = event.target.closest(".kw-pill");
     if (kwDrag || !event.isPrimary || event.button !== 0 || !pill || list.children.length < 2) return;
     const rect = pill.getBoundingClientRect();
@@ -1609,19 +1725,39 @@ function renderEntryFollow() {
   if (!el) return;
   const n = (state.posts || []).length;
   if (state.dataMode === "official") setText(el, `${n} 个结果 · 经本地中转站检索`);
+  else if (state.gatewayDown) setText(el, `${n} 个示意回答 · 连不上本地中转站 127.0.0.1:3000，请先启动后端（start-backend.cmd）`);
   else setText(el, `${n} 个示意回答 · 未请求到官方结果`);
+}
+
+/* 中转站可达性：只在「连不上」和「恢复了」两个瞬间各刷一次入口提示，避免频繁重绘。 */
+function markGatewayDown() {
+  if (state.gatewayDown) return;
+  state.gatewayDown = true;
+  window.setTimeout(renderEntryFollow, 0);
+}
+
+function markGatewayReachable() {
+  if (!state.gatewayDown) return;
+  state.gatewayDown = false;
+  window.setTimeout(renderEntryFollow, 0);
 }
 
 async function gatewayGet(pathAndQuery) {
   const ctrl = new AbortController();
   const timer = window.setTimeout(() => ctrl.abort(), GATEWAY_TIMEOUT_MS);
+  let res;
   try {
-    const res = await fetch(`${GATEWAY_ORIGIN}${pathAndQuery}`, { signal: ctrl.signal });
-    if (!res.ok) throw new Error("gateway");
-    return await res.json();
+    res = await fetch(`${GATEWAY_ORIGIN}${pathAndQuery}`, { signal: ctrl.signal });
+  } catch (err) {
+    /* fetch 直接抛：DNS / 拒绝连接 / 超时 —— 后端没起来。 */
+    markGatewayDown();
+    throw err;
   } finally {
     window.clearTimeout(timer);
   }
+  markGatewayReachable();
+  if (!res.ok) throw new Error("gateway");
+  return await res.json();
 }
 
 // 辩驳（POST）用独立超时：后端单轮上限 15s，前端必须留出余量，
@@ -1863,7 +1999,7 @@ const WEB_FACT_REASONS = {
   quota_exhausted: "全网搜索额度已用完，这次没有返回资料。",
   rate_or_quota_limited: "全网搜索当前被限流，稍后再试。",
   timeout: "全网搜索超时，这次没有返回资料。",
-  network_error: "连不上全网搜索，这次没有返回资料。",
+  network_error: "连不上本地中转站（127.0.0.1:3000），网上信息补充已停用。请先启动后端再重试。",
   http_error: "全网搜索接口出错，这次没有返回资料。",
   api_error: "全网搜索接口出错，这次没有返回资料。",
   invalid_response: "全网搜索返回的数据无法使用，这次没有展示资料。",
@@ -1963,6 +2099,7 @@ async function fetchWebSearch(query) {
   const timer = window.setTimeout(() => ctrl.abort(), GATEWAY_TIMEOUT_MS);
   try {
     const res = await fetch(`${GATEWAY_ORIGIN}${pathAndQuery}`, { signal: ctrl.signal });
+    markGatewayReachable();
     let json = null;
     try {
       json = await res.json();
@@ -1980,6 +2117,7 @@ async function fetchWebSearch(query) {
     return normalizeWebSearchPayload(json, query);
   } catch (err) {
     const aborted = err && err.name === "AbortError";
+    markGatewayDown();
     return emptyWebSearchPayload(query, "degraded", aborted ? "timeout" : "network_error");
   } finally {
     window.clearTimeout(timer);
@@ -2117,8 +2255,10 @@ async function questionnaireRequest(path, method, data, flow) {
       body: data === undefined ? undefined : JSON.stringify(data),
     });
   } catch {
-    throw new Error("未能连接本机问卷服务。请确认后端已启动，再重试。");
+    markGatewayDown();
+    throw new Error("未能连接本机问卷服务（127.0.0.1:3000）。请先启动后端：仓库根目录运行 start-backend.cmd，或 node backend/server.js。");
   }
+  markGatewayReachable();
   const result = await response.json().catch(() => null);
   if (!result) throw new Error("问卷接口返回异常，请确认已启动新版知探后端。");
   if (!response.ok) {
@@ -2772,9 +2912,16 @@ function renderArcadeHud(opts) {
   const info = levelFromXp(arcadeProgress.xp);
   const maxed = info.level >= HUD_LEVEL_CAP;
   const ratio = maxed ? 1 : info.need ? info.into / info.need : 0;
-  const arcadeOn = state.theme === "arcade" && document.documentElement.dataset.surface === "app";
+  /* HUD 只跟着「选了街机主题」走，不再额外要求 surface === "app"。
+     入口页（surface === "zhihu"）会把 html 的 data-theme 强制成 warm，
+     那时 CSS 里 html:not([data-theme="arcade"][data-surface="app"]) .arcade-hud
+     本来就会藏起来，不用 JS 再隐藏一次；一旦进到工作台/结果页/账户页，
+     setSurface() 会把 data-theme 写回 arcade，HUD 自然出现。
+     之前把 surface 也写进判定，会导致「切了街机主题却看不到金币栏」。 */
+  const arcadeTheme = state.theme === "arcade";
+  const arcadeOn = arcadeTheme && document.documentElement.dataset.surface === "app";
   if (hud) {
-    hud.hidden = !arcadeOn;
+    hud.hidden = !arcadeTheme;
     const levelEl = $("hud-level");
     const fill = $("hud-xp-fill");
     const bar = $("hud-xp-bar");
@@ -3457,6 +3604,21 @@ function cancelHutReveal(keepLayer) {
   }
 }
 
+/* 兜底：小屋视图可能残留一个「已结束 + fill:forwards」的裁切动画。
+   这种动画的终值会盖住行内 clipPath，视图就永久停在 circle(0px)——
+   一旦下次不带转场进来，看到的就是整屏空白。 */
+function resetHutRevealClip(hut) {
+  if (!hut) return;
+  hut.getAnimations().forEach((anim) => {
+    const timing = anim.effect && anim.effect.getTiming ? anim.effect.getTiming() : null;
+    if (timing && timing.fill === "forwards") {
+      try { anim.cancel(); } catch (err) {}
+    }
+  });
+  hut.style.clipPath = "";
+  hut.classList.remove("is-reveal", "is-reveal-out");
+}
+
 function rememberHutFrom(view) {
   const from = view && view !== "hut" ? view : "account";
   state.hutFromView = from;
@@ -3588,6 +3750,9 @@ function closeHutReveal(name, opts) {
   hutReveal = { x: origin.x, y: origin.y, r: origin.r, anim, fromView: saved && saved.fromView, closing: true };
   const finish = function () {
     if (hutReveal && hutReveal.anim === anim) hutReveal = null;
+    /* fill:"forwards" 的动画终值优先级高于行内样式：只写 style.clipPath="" 是盖不住它的，
+       视图会永久停在 circle(0px)。下次若走「不带转场」的分支进来，就是整屏空白。 */
+    try { anim.cancel(); } catch (err) {}
     hut.classList.remove("is-active", "is-reveal", "is-reveal-out", "is-leaving");
     hut.style.clipPath = "";
     state.view = dest;
@@ -4235,15 +4400,92 @@ function buyHutGear(kind, id) {
 function equipHutWear(kind, id) {
   const item = hutGearFind(kind, id);
   if (!item || !hutHasGear(kind, id)) return;
-  /* 再点一次同一件就是脱下来；同类只有一件，天然互斥 */
-  hutWorn[kind] = hutWorn[kind] === id ? "" : id;
+  /* 再点一次同一件就是脱下来，不需要确认 */
+  if (hutWorn[kind] === id) {
+    applyHutWear(kind, "");
+    return;
+  }
+  /* 形象和交通工具只能戴一个：另一类身上有东西，先问要不要换 */
+  const otherKind = kind === "skin" ? "ride" : "skin";
+  if (hutWorn[otherKind]) {
+    openHutWearSwapConfirm(kind, id);
+    return;
+  }
+  /* 同类只能戴一件：身上已经有别的，先弹确认框问一句 */
+  if (hutWorn[kind]) {
+    openHutWearConfirm(kind, id);
+    return;
+  }
+  applyHutWear(kind, id);
+}
+
+/* 真正落库 + 刷界面。确认框点「确认更换」后走这里，空 id 表示脱下。 */
+function applyHutWear(kind, id) {
+  const item = hutGearFind(kind, id);
+  hutWorn[kind] = id || "";
   saveHutWorn();
-  if (hutWorn[kind]) grantEquipIntimacy(kind, item);
+  if (hutWorn[kind] && item) grantEquipIntimacy(kind, item);
   applyHutWornLook();
   applyPetWornLook();
-  renderHutShopGear(kind);
-  renderHutPackGear(kind);
-  if (hutWorn[kind]) showHutShopNotice("看山戴上了" + item.name);
+  /* 两类互斥，卸下另一类时它自己的卡片也要跟着变回「佩戴」 */
+  renderHutShopGear("skin");
+  renderHutShopGear("ride");
+  renderHutPackGear("skin");
+  renderHutPackGear("ride");
+  if (hutWorn[kind] && item) showHutShopNotice("看山戴上了" + item.name);
+  else if (item) showHutShopNotice("已脱下" + item.name);
+}
+
+let hutWearPending = null;
+
+function openHutWearConfirm(kind, id) {
+  const item = hutGearFind(kind, id);
+  const current = hutWornItem(kind);
+  const box = $("hut-wear-confirm");
+  if (!item || !current || !box) return;
+  hutWearPending = { kind: kind, id: id, clear: "" };
+  setText($("hut-wear-confirm-text"),
+    "看山现在佩戴的是「" + current.name + "」，确定换成「" + item.name + "」吗？同类只能佩戴一件。");
+  const ok = $("hut-wear-confirm-ok");
+  if (ok) setText(ok, "确认更改");
+  box.hidden = false;
+  box.classList.add("is-on");
+  if (ok) ok.focus({ preventScroll: true });
+}
+
+/* 形象 ⇄ 交通工具 不能同时佩戴，换的那一件会把另一类卸下来 */
+function openHutWearSwapConfirm(kind, id) {
+  const item = hutGearFind(kind, id);
+  const otherKind = kind === "skin" ? "ride" : "skin";
+  const other = hutWornItem(otherKind);
+  const box = $("hut-wear-confirm");
+  if (!item || !other || !box) return;
+  hutWearPending = { kind: kind, id: id, clear: otherKind };
+  const otherLabel = otherKind === "ride" ? "交通工具" : "形象";
+  setText($("hut-wear-confirm-text"),
+    "形象和交通工具不能同时佩戴。看山现在佩戴的是「" + other.name + "」（" + otherLabel +
+    "），要换成「" + item.name + "」吗？");
+  const ok = $("hut-wear-confirm-ok");
+  if (ok) setText(ok, "确认更换");
+  box.hidden = false;
+  box.classList.add("is-on");
+  if (ok) ok.focus({ preventScroll: true });
+}
+
+function closeHutWearConfirm() {
+  hutWearPending = null;
+  const box = $("hut-wear-confirm");
+  if (!box) return;
+  box.classList.remove("is-on");
+  box.hidden = true;
+}
+
+function confirmHutWearChange() {
+  const pending = hutWearPending;
+  closeHutWearConfirm();
+  if (!pending) return;
+  if (pending.clear) hutWorn[pending.clear] = "";
+  applyHutWear(pending.kind, pending.id);
 }
 
 /* ---------- 穿戴上身：小屋 ---------- */
@@ -4404,7 +4646,7 @@ function applyPetWornLook() {
     el.style.height = "auto";
     el.style.transform = "translateX(-50%)";
   };
-  const showPetSheet = function (el, src, frames, fps, duration) {
+  const showPetSheet = function (el, src, frames, fps, duration, freeze, fit) {
     if (!el) return;
     const n = Math.max(1, frames || 1);
     if (el.dataset.src !== src) {
@@ -4414,14 +4656,58 @@ function applyPetWornLook() {
     el.hidden = false;
     el.classList.add("is-pet-sheet");
     el.style.setProperty("--hut-ride-frames", String(n));
-    el.style.left = "0";
-    el.style.top = "auto";
-    el.style.bottom = "0";
-    el.style.width = "calc(100% * " + n + ")";
-    el.style.height = "100%";
+    /* 整身形象的帧尺寸不统一，不能写死：
+         rest / breath = 288×344，jump = 296×424，sway = 312×336
+       而不透明内容都在帧内 8px 处开始（实测 8,8 .. 279,335 = 272×328），
+       即四周各留 8px 空白。object-fit:fill 把整帧塞进 96×117 后，
+       狐狸只有盒子的 272/288 = 94.4%、还整体偏右下约 2.67px ——
+       这是「佩戴后表情位置不对」的一半来源（另一半是五官锚点，见 PET_NOSE_CELL）。
+       修法：按**实际帧尺寸**算出显示尺寸与偏移，一次缩放到位：
+         k = 96 / (fw - 16)      → 内容宽正好 96
+         显示宽 = fw * k，左移 = 8 * k（把内容左边界推到 0）
+       高度同 k 缩放，保持横竖等比（不做非等比拉伸，否则脸会被压扁）。
+       不要用「object-fit 缩到 96 + transform scale」——那是两次重采样，
+       会出现 2px/3px 交替的不均匀像素。 */
+    const applyFitBox = function () {
+      const fw = (el.naturalWidth && n > 0) ? el.naturalWidth / n : 288;
+      const fh = el.naturalHeight || 344;
+      const PAD = 8;
+      const k = 96 / Math.max(1, fw - PAD * 2);
+      el.style.left = (-PAD * k).toFixed(2) + "px";
+      el.style.top = (-PAD * k).toFixed(2) + "px";
+      el.style.bottom = "auto";
+      el.style.width = (fw * k * n).toFixed(2) + "px";
+      el.style.height = (fh * k).toFixed(2) + "px";
+    };
+    if (fit) {
+      applyFitBox();
+      /* 图片还没 decode 完时 naturalWidth 是 0，会先按 288×344 兜底算一遍。
+         缓存命中时 src 赋值后通常同一 tick 就有值，但首次加载要等事件；
+         两种路径都补一次校正，避免首帧错位。 */
+      if (el.complete && el.naturalWidth) {
+        applyFitBox();
+      } else if (!el.dataset.fitBound) {
+        el.dataset.fitBound = "1";
+        el.addEventListener("load", function () { applyFitBox(); }, { once: true });
+      }
+      /* 兜底：下一帧再算一次（缓存命中但 complete 尚未更新的情况） */
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(function () { if (el.naturalWidth) applyFitBox(); });
+      }
+    } else {
+      el.style.left = "0";
+      el.style.top = "auto";
+      el.style.bottom = "0";
+      el.style.width = "calc(100% * " + n + ")";
+      el.style.height = "100%";
+    }
     el.style.transform = "none";
+    el.style.transformOrigin = "";
     el.style.animation = "none";
-    if (n > 1 && typeof prefersUiMotionReduce === "function" && !prefersUiMotionReduce()) {
+    /* freeze：桌宠上的整身形象定格在第一帧。
+       呼吸帧每帧身体会上下位移，而表情叠加层是静态的，
+       两套帧一起放就会看起来「脸和身体分开晃」。 */
+    if (!freeze && n > 1 && typeof prefersUiMotionReduce === "function" && !prefersUiMotionReduce()) {
       const dur = duration || Math.round(1000 * n / (fps || 8));
       void el.offsetWidth;
       el.style.animation = "hut-ride-play " + dur + "ms steps(" + n + ", end) infinite";
@@ -4437,21 +4723,25 @@ function applyPetWornLook() {
       skinEl.hidden = true;
       skinEl.style.animation = "none";
     }
+    drawPetFaceOverlay();
     return;
   }
   if (body && !side) {
     if (bodyEl) bodyEl.classList.add("is-pet-sheet");
     if (canvas) canvas.style.visibility = "hidden";
     const anim = HUT_ANIMS[body.breath || body.rest];
-    if (anim) showPetSheet(skinEl, anim.src, anim.frames, anim.fps);
+    /* fit = true：把贴图里的狐狸撑满 96×117，和不佩戴时的原生 canvas 同大 */
+    if (anim) showPetSheet(skinEl, anim.src, anim.frames, anim.fps, 0, true, true);
     else if (skinEl) skinEl.hidden = true;
     place(rideEl, ride);
+    drawPetFaceOverlay();
     return;
   }
   if (bodyEl) bodyEl.classList.remove("is-pet-sheet");
   if (canvas) canvas.style.visibility = "";
   place(rideEl, ride);
   place(skinEl, skin);
+  drawPetFaceOverlay();
 }
 
 function showHutShopTab(name) {
@@ -4572,6 +4862,8 @@ function closeHutPack(opts) {
   const pack = $("hut-pack");
   const room = document.querySelector("#view-hut .hut-room");
   const btn = $("hut-pack-open");
+  /* 背包一关，没确认的换装询问就作废，免得下次打开还挂着 */
+  closeHutWearConfirm();
   if (!pack || !hutPackOpen) {
     if (pack) {
       pack.hidden = true;
@@ -5905,8 +6197,11 @@ function eatHutFloorFood(item) {
         { duration: 720, easing: "ease-in", fill: "forwards" }
       );
     }
-    if (!prefersUiMotionReduce() && HUT_ANIMS.jump) {
-      playHutSheet("jump", {
+    /* 必须走 hutAnimName("jump")：佩戴整身形象时它返回 skin-*-jump，
+       否则会播未佩戴的原生跳跃帧，看山会在吃到东西后「脱掉衣服」跳一下。 */
+    const jumpName = hutAnimName("jump");
+    if (!prefersUiMotionReduce() && HUT_ANIMS[jumpName]) {
+      playHutSheet(jumpName, {
         loop: false,
         onDone: function () {
           window.setTimeout(function () { finishHutEat(item); }, 80);
@@ -6101,6 +6396,16 @@ function bindHutShop() {
       const parts = btn.getAttribute("data-gear-wear").split(":");
       equipHutWear(parts[0], parts[1]);
     });
+  });
+  const wearOk = $("hut-wear-confirm-ok");
+  if (wearOk) wearOk.addEventListener("click", function (event) {
+    event.preventDefault();
+    confirmHutWearChange();
+  });
+  const wearCancel = $("hut-wear-confirm-cancel");
+  if (wearCancel) wearCancel.addEventListener("click", function (event) {
+    event.preventDefault();
+    closeHutWearConfirm();
   });
 }
 
@@ -6561,6 +6866,8 @@ function showView(name, opts) {
   const next = document.querySelector(`.view[data-view="${name}"]`);
   const prev = document.querySelector(`.view[data-view="${state.view}"]`);
   if (!next) return;
+  /* 走无转场分支进小屋时，先把上次退出留下的裁切动画清掉，否则整屏空白。 */
+  if (name === "hut") resetHutRevealClip(next);
 
   if (!expand && !holdExpand) cancelExpandToWorkbench();
   if (!shared) cancelArcadeSharedElement();
@@ -12601,6 +12908,243 @@ function syncPetClass() {
   el.classList.toggle("is-mood-sleep", pet.mood === "sleep" && pet.mode === "idle");
   document.body.classList.toggle("is-pet-drag", pet.mode === "held");
   el.style.clipPath = "";
+  drawPetFaceOverlay();
+}
+
+/* ─── 佩戴整身形象后的表情叠加层 ───────────────────────────────────────
+
+   背景：整身形象（连帽衫、毛衣、雨衣…）会把 #pet-canvas 换成一张 8 帧贴图
+   （skin-*-sheet-8x.png），原生 canvas 上的狐狸就被盖住了，表情也一起没了。
+   所以需要一个透明的 #pet-face 叠在上面，把眼睛/嘴/眉重新画出来。
+
+   ★ 这里踩过的三个坑，写下来免得再犯：
+
+   ① 贴图上只有一块**鼻子**，没有眼睛也没有嘴。
+      把 skin-*-rest 按 32×39 重采样，脸区除那块黑之外全是白。
+      原生 canvas 也一样素：idle 只有鼻子，happy 只多 5 个嘴角点。
+      所以「只把表情的差异格搬过来画」在 idle 下等于一格都不画 —— 白脸。
+
+   ② 贴图上鼻子的位置，用「贴图自己的 32 格」和「叠加层画布格」量出来**不一样**。
+      因为 showPetSheet 是按 96/(288-16) 缩放的，缩放后不透明区并不正好落在 0..96，
+      两者差约 0.6 格。混用这两套坐标 = 永远差半格 = 用户说的「表情错位」。
+
+   ③ 叠加层如果把鼻子那几格按表情重画，sad/blink/sleep 的差异格是「把鼻子擦成 w」，
+      于是黑鼻子被涂成**白鼻子**（用户反馈了四次）。
+
+   现在的做法：
+     · 锚点用**画布格**（下表的实测值），不碰贴图网格坐标
+     · 鼻子整块跳过，永远由贴图提供
+     · 眼睛/眉/嘴按 PET_FACE_ART 的形状枚举，围绕锚点整脸重画
+     · 坐标一律取整，半格会被抗锯齿糊掉
+
+   叠加层 canvas 尺寸与原生 canvas 一致：32×3 = 96 宽，39×3 = 117 高，
+   每格正好 3px，无舍入误差。 */
+/* 贴图鼻子在**叠加层画布**里的真实位置（格），量渲染结果得到的，不是推算的：
+   把佩戴状态的桌宠按 96×117 抓图 → 在脸白区内部找黑色连通块 →
+   鼻块落在 px x132..148 / y97..111（每格 9px）= 格 x14.67..16.56 / y10.78..12.44。
+   所以水平中心 15.6、纵向中心 11.6；保护框取整数格 x14..16 / y10..12。
+   ★ 外扩会把眉毛/嘴一起吞掉，内缩会漏出鼻子的下沿被画白 —— 边界要贴死。 */
+const PET_NOSE_CELL = { cx: 15.6, cy: 11.6 };
+const PET_NOSE_BOX = { x0: 14, x1: 16, y0: 10, y1: 12 };
+
+
+/* 每种表情的「眼睛 / 眉毛 / 嘴」形状枚举。
+   具体画法见 drawPetFaceOverlay 里的 drawEye 与嘴部 switch ——
+   形状字符串只是标签，不携带坐标；坐标由 PET_FACE_GEOM 统一给出。 */
+const PET_FACE_ART = {
+  eyes: {
+    idle:    { style: "open" },
+    blink:   { style: "closed" },
+    happy:   { style: "arcUp" },
+    sad:     { style: "arcDown" },
+    angry:   { style: "narrow" },
+    curious: { style: "round" },
+    sleep:   { style: "closed" },
+    nod:     { style: "open" },
+    ear:     { style: "open" },
+    peek:    { style: "open" }
+  },
+  brows: {
+    idle: null, blink: null, happy: null, ear: null, nod: null, peek: null,
+    sad: "slantOut",
+    angry: "slantIn",
+    curious: "slantIn",
+    sleep: null
+  },
+  mouth: {
+    idle:    "flat",
+    blink:   "flat",
+    happy:   "smile",
+    sad:     "frown",
+    angry:   "grit",
+    curious: "o",
+    sleep:   "flat",
+    nod:     "flat",
+    ear:     "flat",
+    peek:    "flat"
+  }
+};
+
+/* 五官在网格里的落点。
+   ★ 这一版是**量渲染结果**定出来的，不是纸上推算：
+     把佩戴状态的桌宠按 96×117 抓图，再在脸白区内部找黑色连通块，得到
+       左眼中心 (12.0, 8.0)   右眼中心 (19.0, 8.0)
+       贴图鼻子 (15.6, 11.6)  范围 x14.67..16.56 / y10.78..12.44
+     三个部件的轴线都落在 **15.5**，所以左右对称是天然成立的。
+
+   布局（格）：
+     y6..7   眉毛（只有 sad / angry / curious 有）
+     y8..9   眼睛
+     y10..12 鼻子（贴图负责，叠加层一格都不画）
+     y14     嘴
+   三条横向通道互不重叠：眉与眼之间空 y7 下沿、眼与鼻之间空 y9 下沿、
+   鼻与嘴之间空 y13 —— 所以换表情时不会互相蹭到。
+
+   ★ 眼睛为什么在鼻子**上方**而不是两侧：
+     贴图鼻子占 x14..16，脸白区只有 x9..23（x8/x24 是黑轮廓）。
+     鼻子左边剩 x9..13（5 格）、右边剩 x17..23（7 格），左右空间不等，
+     硬把两只眼摆在两侧必然一边挤一边空。放到上方后整条横向都能用，
+     以 15.5 为轴左右对称即可。 */
+const PET_FACE_GEOM = {
+  /* 眼睛：左眼 x11..12、右眼 x18..19，中心 12 与 19，轴线 15.5（与鼻子同轴）。 */
+  eyeL: 11, eyeR: 18, eyeW: 2,
+  eyeY: 8,
+  /* 眉毛：眼睛上方，占 y6..7 */
+  browY: 6,
+  /* 嘴：鼻子下方，占 y14（鼻子到 y12 为止，y13 空一行做间隔） */
+  mouthY: 14, mouthW: 4
+};
+
+function drawPetFaceOverlay() {
+  const el = $("pet-face");
+  const bodyEl = $("pet-body");
+  if (!el || !bodyEl) return;
+  const sheetMode = bodyEl.classList.contains("is-pet-sheet");
+  if (!sheetMode || !hutWorn.skin) {
+    bodyEl.classList.remove("is-face-overlay");
+    return;
+  }
+  const base = FOX_POSES.idle;
+  const rows = base.length;
+  const cols = base[0].length;
+
+  /* 锚点：贴图鼻子的中心（画布格），见 PET_NOSE_CELL 的实测口径。
+     嘴以它为轴居中，所以嘴一定在鼻子正下方。 */
+  const noseCx = PET_NOSE_CELL.cx;   // 15.6（画布格）
+  const noseCy = PET_NOSE_CELL.cy;   // 11.6
+
+  /* 鼻子保护区：直接用量出来的整数框，不做任何推算或外扩。
+     外扩会把眉毛/嘴一起吞掉；内缩会漏出鼻子的下沿被画白。 */
+  const NOSE = PET_NOSE_BOX;
+  const inNose = (x, y) => x >= NOSE.x0 && x <= NOSE.x1 && y >= NOSE.y0 && y <= NOSE.y1;
+
+  /* 与原生 canvas 同尺寸：32×3 = 96，39×3 = 117，每格正好 3px，无舍入误差 */
+  el.width = cols * FOX_SCALE;
+  el.height = rows * FOX_SCALE;
+  const ctx = el.getContext("2d");
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, el.width, el.height);
+  const cell = FOX_SCALE;
+
+  /* 脸的可用范围：不能碰贴图的黑色外轮廓。
+     实测 hoodie-fog / hoodie-wine 的重采样网格：脸的右缘黑边在 x24、左缘 x8，
+     所以取 x9..23；上下取 y6..15（y6 以上是耳朵/额头，y15 以下是领口）。 */
+  const FACE = { x0: 9, x1: 23, y0: 6, y1: 15 };
+  const clampX = (v) => Math.max(FACE.x0, Math.min(FACE.x1, v));
+  const clampY = (v) => Math.max(FACE.y0, Math.min(FACE.y1, v));
+
+  const mood = PET_FACE_ART.eyes[pet.mood] ? pet.mood : "idle";
+  const INK = FOX_PALETTE.n;   // #141414
+  let painted = 0;
+
+  /* 画一格（坐标是格，转成 px 并落到整格，避免半格导致模糊） */
+  const put = (gx, gy) => {
+    if (gx < 0 || gy < 0 || gx >= cols || gy >= rows) return;
+    if (inNose(gx, gy)) return;          // 鼻子永远是贴图的，一格都不碰
+    if (gx < FACE.x0 || gx > FACE.x1 || gy < FACE.y0 || gy > FACE.y1) return;
+    ctx.fillStyle = INK;
+    ctx.fillRect(gx * cell, gy * cell, cell, cell);
+    painted += 1;
+  };
+
+  const G = PET_FACE_GEOM;
+
+  /* ── 眼睛。左右眼坐标直接写死在 GEOM 里，保证严格对称 ── */
+  const eyeStyle = (PET_FACE_ART.eyes[mood] || { style: "open" }).style;
+  /* ★ drawEye 必须知道自己是左眼还是右眼。
+     弯眼 / 垂眼是不对称形状，如果两只眼都按同一套「哪一格高一格」来画，
+     右眼就会变成镜像反的 —— 看起来一只眼上扬一只眼下垂。
+     inner 表示「靠鼻子那一侧」的列号，所有倾斜都以 inner 为基准。 */
+  const drawEye = (cx, inner, outer) => {
+    const ey = G.eyeY;
+    if (eyeStyle === "open") {
+      /* 睁眼：2×2 实心黑块 */
+      put(cx, ey); put(cx + 1, ey);
+      put(cx, ey + 1); put(cx + 1, ey + 1);
+    } else if (eyeStyle === "round") {
+      /* 好奇：2×3，显得瞪得更大 */
+      put(cx, ey); put(cx + 1, ey);
+      put(cx, ey + 1); put(cx + 1, ey + 1);
+      put(cx, ey + 2); put(cx + 1, ey + 2);
+    } else if (eyeStyle === "closed" || eyeStyle === "narrow") {
+      /* 闭眼 / 眯眼：一条横线，画在眼睛中线，与睁眼的视觉重心对齐 */
+      put(cx, ey + 1); put(cx + 1, ey + 1);
+    } else if (eyeStyle === "arcUp") {
+      /* 弯眼 ^：靠鼻子那端抬起一格（两只眼都以 inner 为准，天然镜像） */
+      put(cx, ey + 1); put(cx + 1, ey + 1);
+      put(inner, ey);
+    } else if (eyeStyle === "arcDown") {
+      /* 垂眼：**外眼角**下垂（不是内眼角）。
+         内眼角下垂会显得斗鸡眼，外眼角下垂才是「难过」。 */
+      put(cx, ey + 1); put(cx + 1, ey + 1);
+      put(outer, ey + 2);
+    }
+  };
+  drawEye(G.eyeL, G.eyeL + 1, G.eyeL);   /* 左眼：内=右列，外=左列 */
+  drawEye(G.eyeR, G.eyeR, G.eyeR + 1);   /* 右眼：内=左列，外=右列 */
+
+  /* ── 眉毛。只在 sad / angry / curious 出现 ── */
+  const browStyle = PET_FACE_ART.brows[mood];
+  if (browStyle) {
+    const by = G.browY;
+    const lx = G.eyeL, rx = G.eyeR;
+    if (browStyle === "slantIn") {
+      /* 生气：靠鼻子那端压下来（内低外高） */
+      put(lx, by);     put(lx + 1, by + 1);
+      put(rx + 1, by); put(rx, by + 1);
+    } else {
+      /* 八字眉：靠鼻子那端抬起来（内高外低） */
+      put(lx, by + 1); put(lx + 1, by);
+      put(rx + 1, by + 1); put(rx, by);
+    }
+  }
+
+  /* ── 嘴。以鼻心为轴居中，画在鼻子下方 ── */
+  const mouthStyle = PET_FACE_ART.mouth[mood] || "flat";
+  const my = G.mouthY;
+  /* 嘴的左端起于鼻心 15 往左 Math.floor(mouthW/2) 格 */
+  /* ★ 必须取整：noseCx 是 15.6，直接减会得到小数，
+     fillRect 落在半格上会被抗锯齿糊成一团，看着像嘴歪了。 */
+  const mx = Math.round(noseCx) - Math.floor(G.mouthW / 2);
+  if (mouthStyle === "flat") {
+    put(mx, my); put(mx + 1, my); put(mx + 2, my);
+  } else if (mouthStyle === "smile") {
+    /* 上扬的笑 */
+    put(mx, my); put(mx + 3, my);
+    put(mx + 1, my + 1); put(mx + 2, my + 1);
+  } else if (mouthStyle === "frown") {
+    /* 下垂 */
+    put(mx, my + 1); put(mx + 3, my + 1);
+    put(mx + 1, my); put(mx + 2, my);
+  } else if (mouthStyle === "grit") {
+    put(mx, my); put(mx + 1, my); put(mx + 2, my); put(mx + 3, my);
+  } else if (mouthStyle === "o") {
+    put(mx + 1, my); put(mx + 2, my);
+    put(mx + 1, my + 1); put(mx + 2, my + 1);
+  }
+
+  bodyEl.classList.toggle("is-face-overlay", painted > 0);
 }
 
 function closePetMenu() {

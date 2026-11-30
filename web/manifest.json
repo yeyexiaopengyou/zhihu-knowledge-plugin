@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "知探",
-  "version": "0.1.42",
+  "version": "0.1.52",
   "description": "在知乎搜索之后，用知探筛选和精读。可从知乎页面进入，也可从示意搜索页演示。",
   "icons": {
     "16": "icons/icon16.png",
@@ -21,7 +21,10 @@
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["tabs", "storage"],
+  "permissions": [
+    "tabs",
+    "storage"
+  ],
   "host_permissions": [
     "http://127.0.0.1:3000/*",
     "http://localhost:3000/*",
@@ -33,13 +36,17 @@
         "https://www.zhihu.com/*",
         "https://zhuanlan.zhihu.com/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["icons/*"],
+      "resources": [
+        "icons/*"
+      ],
       "matches": [
         "https://www.zhihu.com/*",
         "https://zhuanlan.zhihu.com/*"

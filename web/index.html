@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261130k" />
+  <link rel="stylesheet" href="./styles.css?v=20261202b" />
   <link rel="stylesheet" href="./cardtape.css?v=20261130g" />
   <link rel="stylesheet" href="./cover.css?v=20261121e" />
   <link rel="stylesheet" href="./debate-stage.css?v=27" />
@@ -119,6 +119,10 @@
           <div id="kw-list" class="kw-list" role="list" aria-label="关键词，从左到右重要程度逐渐降低，可拖动调整"></div>
           <div class="kw-note">拖动调整权重，越靠左越重要
             <button type="button" id="kw-reset" hidden>恢复默认顺序</button>
+          </div>
+          <div class="kw-add">
+            <input id="kw-add-input" type="text" maxlength="12" placeholder="添加关键词" aria-label="添加关键词" autocomplete="off" />
+            <button type="button" id="kw-add-btn">添加</button>
           </div>
         </div>
         <details id="results-assistant"><summary>知探助手</summary></details>
@@ -349,6 +353,13 @@
                     <div class="hut-shop-grid" id="hut-pack-ride-grid"></div>
                   </div>
                 </div>
+                <div class="hut-confirm" id="hut-wear-confirm" hidden role="dialog" aria-modal="true" aria-labelledby="hut-wear-confirm-text">
+                  <p class="hut-confirm-text" id="hut-wear-confirm-text"></p>
+                  <div class="hut-confirm-actions">
+                    <button type="button" class="hut-confirm-ok" id="hut-wear-confirm-ok">确认更改</button>
+                    <button type="button" class="hut-confirm-cancel" id="hut-wear-confirm-cancel">取消</button>
+                  </div>
+                </div>
                 <p class="hut-shop-hint">点投喂会把美食放到地板上，件数先少一件。拖到看山身上它才会吃，再加卡片上的亲密度。地上放着超过 8 秒没拖，会收回背包。形象和交通工具点「佩戴」就穿到小屋和桌宠身上，再点一次脱下。</p>
               </aside>
             </div>
@@ -423,6 +434,7 @@
     </div>
     <div class="pet-body" id="pet-body">
       <canvas id="pet-canvas" width="120" height="120" aria-hidden="true"></canvas>
+      <canvas id="pet-face" class="pet-face" width="96" height="117" aria-hidden="true"></canvas>
       <img class="pet-wear pet-wear-ride" id="pet-wear-ride" alt="" draggable="false" hidden />
       <img class="pet-wear pet-wear-skin" id="pet-wear-skin" alt="" draggable="false" hidden />
       <span class="pet-fallback" aria-hidden="true"></span>
@@ -486,7 +498,7 @@
   <script src="./pixel-hero.js?v=4"></script>
   <script src="./debate-stage.js?v=32"></script>
   <script src="./cover.js?v=20261125b"></script>
-  <script src="./app.js?v=20261130l"></script>
+  <script src="./app.js?v=20261202b"></script>
   <script src="./debate-collect.js?v=3"></script>
   <dialog id="tape-dialog" class="pane" aria-labelledby="tape-title">
     <h2 id="tape-title">选择要保存的片段</h2>

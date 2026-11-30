@@ -46,6 +46,8 @@
 node backend/server.js
 ```
 
+Windows 上也可以直接双击仓库根目录的 `start-backend.cmd`，效果一样。**这个窗口不能关**：关掉后端就停了，扩展会退回示意数据，知乎检索和全网事实补充都会变成不可用——页面会提示「连不上本地中转站 127.0.0.1:3000」，看到这句就是后端没启动，重新双击 `start-backend.cmd` 即可。
+
 打开 [问卷配置状态](http://127.0.0.1:3000/api/v1/topic-context/model/status)，看到 `"configured": true` 表示后端已读取知乎密钥。在知乎搜索页点击「用知探筛选这批结果」即可生成问卷，提交后可查看按答卷匹配的知乎帖子，再打开帖子工作台。
 
 主流程问卷在 `web/index.html` 和 `web/app.js`，API 在 `backend/topic-context/`，由团队网关统一提供。匿名会话保存在本机，在 `backend/` 下运行 `node --test` 可以验证后端功能。
