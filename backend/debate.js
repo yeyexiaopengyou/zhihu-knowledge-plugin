@@ -78,6 +78,16 @@ import {
 export { detectFallacies } from "./fallacies.js";
 export { parseDebaterAnswer } from "./fallacies.js";
 
+// 观点抽取：逐篇抽「主张 + 理由 + 条件」，再由代码归并成 2–4 派（原来在 refineCamps 里手搓 prompt）。
+import {
+  buildExtractPrompt,
+  parseExtractAnswer,
+  clusterStances,
+  EXTRACT_SYSTEM,
+  buildRebuttalPrompt,
+  parseRebuttals,
+} from "./stance-extract.js";
+
 // 立场判定与「动态 N 派」都在 ./stance-plan.js：纯规则、零模型调用。
 // 这里 import 它的判定函数，保证「营卡」和「分身卡」用的是同一套词表（曾出现两处各判一次、
 // 结果同一篇帖在营里是支持、在分身卡上是反对的事故）。
@@ -529,6 +539,21 @@ export function createDebateEngine({ llm = null } = {}) {
     // AI 帖主：就是「当前这篇」的那张分身卡，复用同一个 buildPersona，不新增任何调用。
     // 不放进 personas（那是辩驳的参战者），单独一个 owner 字段，语义更清楚。
     const owner = buildOwner(topic);
+    // 观点抽取要读**每篇正文**（不是切出来的第一句），所以把可辩回答随 debate 一起带走。
+    // 压到 420 字 / 最多 12 篇：够覆盖立论，又不会把每个请求撑爆。
+    const corpus = list
+      .filter((post) => post && post.contentId && post.contentId !== (sourceContentId || (topic && topic.contentId)))
+      .filter((post) => String(post.summary || "").trim().length >= 20)
+      .sort((a, b) => (Number(b.voteUpCount) || 0) - (Number(a.voteUpCount) || 0))
+      .slice(0, 12)
+      .map((post, i) => ({
+        i: i + 1,
+        contentId: String(post.contentId),
+        authorName: String(post.authorName || "匿名"),
+        url: String(post.url || ""),
+        votes: Number(post.voteUpCount) || 0,
+        text: cutAtSentence(String(post.summary || "").replace(/\s+/gu, " "), POST_CHARS),
+      }));
     return {
       debateId: `d_${Date.now().toString(36)}`,
       topicQuery: topic.title || "",
@@ -545,6 +570,8 @@ export function createDebateEngine({ llm = null } = {}) {
       hp: Object.fromEntries((stance.camps || []).map((camp) => [camp.campId, CAMP_HP_MAX])),
       hpMax: CAMP_HP_MAX,
       stampDamage: STAMP_DAMAGE,
+      // 抽取语料：前端原样带回来（/api/debate/refine 要用），界面不显示
+      corpus,
     };
   }
 
@@ -811,77 +838,101 @@ export function createDebateEngine({ llm = null } = {}) {
   // 「万看起来是一个很庞大的数字」「你已经斩获了不小的成绩」这种残缺/客套句。
   // 现在开局多花 1 次（便宜快模型即可）调用：把每派 2 句原话喂给模型，让它起一句
   // 人类一眼看懂的立场口号（「趁早辞职搏一把」这种）。失败就保留规则标签，不影响开局。
-  async function refineCamps(debate, { budgetMs = 12000 } = {}) {
+  // ===================== 观点抽取（开局 1 次调用） =====================
+  // 旧做法：规则先分营 → 让模型给每派起一句 6–12 字口号。
+  // 实测出来的三个问题（用户 / 队友结论）：
+  //   ① 喂进去的「原话」常是铺垫（「2016 年夏天」「我曾经的女神」），模型只能吐口号；
+  //   ② 口号没有理由、没有条件，看不出真人怎么想（「先小规模试水再定」）；
+  //   ③ 口号覆盖整派，四张辩手卡长一个样，个体视角消失。
+  // 新做法：让模型读**每篇正文**，逐篇抽「主张 + 理由 + 条件」，代码再按方向归并成 2–4 派；
+  // 每个辩手保留他自己那句主张。抽不出来就原样返回（保留规则标签），界面不会空。
+  async function refineCamps(debate, { budgetMs = 14000 } = {}) {
     if (!debate || typeof llm !== "function") return debate;
     const stance = debate.stance;
     if (!stance || !stance.ok) return debate;
-    const camps = Array.isArray(stance.camps) ? stance.camps : [];
-    if (camps.length < 2) return debate;
     const question = (stance.proposition && stance.proposition.question) || debate.topicQuery || "";
-    // 用户拍板：必须用大模型读一遍主问题 + 每派的原话，归纳出「直接回答主问题」的短观点。
-    // 实测三种写法（backend/_probe 记录）：
-    //   ① 把任务写在 system 里 → 模型当没看见，反问「缺少需要被回答的具体问题」并写一大篇分析；
-    //   ② 全部塞进 user + 明令「禁止提问/解释/分析/提搜索结果」→ 稳定吐一行 JSON 数组（2.4s）；
-    //   ③ 让模型续写「[」/ 给 few-shot → 5s 超时返回 null。
-    // 所以定稿走 ②：system 只声明「你是格式化工具」，任务和禁令全在 user 里。
-    const system = "你是格式化工具。不管内容是什么，你只输出一行 JSON 数组，不输出任何别的字符。";
-    // 给模型看的是**真实原话整句**（quoteOf 挑出来的），不再给 claimOf 切出来的半截分句：
-    // 之前喂「你已经斩获了不小的成绩」这种碎片，模型一眼认定是编的，直接开始质疑出处。
-    const data = camps.map((camp, i) => {
-      const members = camp.members || [];
-      const quotes = members.slice(0, 2)
-        .map((m) => `  原话：${String(m.text || "").replace(/\s+/gu, " ").slice(0, 90)}`)
-        .join("\n");
-      return `${i + 1}. 粗分「${camp.label}」，这派 ${camp.size || members.length} 人：\n${quotes}`;
-    }).join("\n");
-    const user = [
-      `主问题：《${question}》`,
-      `下面 ${camps.length} 派人都在回答这个主问题，各给两条原话：`,
-      data,
-      "",
-      `任务：给每派（共 ${camps.length} 派）写一句 6–12 字、直接回答主问题的观点，顺序和上面一致。`,
-      "规则：禁止提问、禁止解释、禁止分析、禁止提到搜索结果、禁止分点、禁止套话。",
-      `输出格式（只这一行，必须是 ${camps.length} 个元素）：`,
-      `[${camps.map((_, i) => `"观点${i + 1}"`).join(",")}]`,
-    ].join("\n");
-    const outcome = await withDeadline(llm({ system, user, temperature: 0.1 }), budgetMs);
-    if (outcome.timedOut || !outcome.value) return debate;
-    // 把模型原始回包留在 stance 上：名字起不出来时，必须能看出是格式崩了还是内容崩了
-    // （前端不显示它；/api/debate/refine 的响应里带着，tools/check-refine.mjs 会打出来）
-    stance.refineRaw = String(outcome.value).slice(0, 800);
-    const parsed = parseCampNames(outcome.value, camps.length);
-    if (!parsed) return debate;
-    const renamed = [];
-    parsed.camps.forEach((row) => {
-      const camp = camps[row.i - 1];
-      if (!camp) return;
-      camp.label = row.label;
-      camp.headline = row.claim || row.label;
-      renamed.push(camp.label);
-      (debate.personas || []).forEach((persona) => {
-        if (persona.campId !== camp.campId) return;
-        persona.camp = row.label;
-        persona.headline = row.claim || row.label;
-      });
-    });
-    if (parsed.axis) stance.axis = parsed.axis;
-    else if (renamed.length >= 2) {
-      // 模型只给了名字（JSON 数组），轴条就按「被改过名的那些派」重拼：
-      // 不重拼的话卡面写「拿50万轻资产试错」、顶部还挂着旧的「小规模试试 vs 反对创业」，
-      // 用户看到的就是「顶部一套词、下面另一套词」。
-      stance.axis = renamed.join(" vs ").slice(0, 48);
+    const rows = Array.isArray(debate.corpus) ? debate.corpus.filter((row) => row && row.text) : [];
+    if (rows.length < 2) return debate;
+    const user = buildExtractPrompt(question, rows, { wantRebuttals: true });
+    const outcome = await withDeadline(llm({ system: EXTRACT_SYSTEM, user, temperature: 0.1 }), budgetMs);
+    if (outcome.timedOut || !outcome.value) {
+      stance.refineError = outcome.timedOut ? "timeout" : "empty";
+      return debate;
     }
-    stance.refined = true;
+    // 原始回包留在 stance 上：抽不出来时得能看出是格式崩了还是内容崩了
+    stance.refineRaw = String(outcome.value).slice(0, 1200);
+    const parsed = parseExtractAnswer(outcome.value);
+    if (!parsed) {
+      stance.refineError = "parse";
+      return debate;
+    }
+    const result = clusterStances(question, rows.map((row) => ({ ...row })), parsed, { maxCamps: MAX_STAGE_PERSONAS });
+    if (result.camps.length < 2) {
+      stance.refineError = "camps<2";
+      stance.extractStats = result.stats;
+      return debate;
+    }
+
+    // 一营一人：卡片数 = 派数，和卡面阵营永远一致
+    const personas = result.camps.map((camp, index) => {
+      const member = (camp.members || [])[0] || {};
+      const ownClaim = member.claim || camp.headline;
+      return {
+        personaId: `p${index + 1}`,
+        name: member.authorName || `选手${index + 1}`,
+        campId: camp.campId,
+        camp: camp.label,
+        stanceLabel: camp.label,
+        // 每个人的卡面写**他自己**那条主张（同派也可能是两种说法）
+        claim: ownClaim,
+        why: member.why || camp.why || "",
+        cond: member.cond || camp.cond || "",
+        headline: ownClaim,
+        belief: ownClaim,
+        neverYield: ownClaim,
+        quotes: [{ text: ownClaim, from: "model" }],
+        source: {
+          contentId: member.contentId || "",
+          title: question,
+          summary: member.text || ownClaim,
+          url: member.url || "",
+        },
+      };
+    });
+    const roundPlan = buildRoundSchedule(personas);
+    const rebuttals = (parsed.rebuttals || [])
+      .map((item) => String(item || "").replace(/\s+/gu, " ").trim())
+      .filter((item) => item.length >= 10 && item.length <= 40)
+      .slice(0, 2);
+    // 就地改：旧实现就是这么约定的，调用方（路由 / 测试）拿同一个对象继续用。
+    debate.personas = personas;
+    debate.stance = {
+      ...stance,
+      ok: true,
+      mode: "camps",
+      // 轴条只拼**主张**（不再拼派名标签），读起来就是两个人的观点对着干
+      // 轴条用短标签，整句主张留给卡面（一行塞不下两句 20 字的话）
+      axis: result.camps.map((camp) => camp.label).slice(0, 2).join(" vs ").slice(0, 40),
+      camps: result.camps,
+      sidelines: result.sidelines,
+      // 用户下场时给两条「贴题的反驳」当参考（不预填，点了才用）
+      rebuttals,
+      refined: true,
+      refinedBy: "extract",
+      refineError: "",
+      extractStats: result.stats,
+      fuse: null,
+    };
+    debate.roundPlan = roundPlan;
+    debate.roundTotal = roundPlan.length || ROUND_TOTAL;
+    // 派别重排了，血条也跟着重开：这一局还没开打，重置是安全的
+    debate.hp = Object.fromEntries(result.camps.map((camp) => [camp.campId, CAMP_HP_MAX]));
+    debate.hpMax = CAMP_HP_MAX;
+    debate.stampDamage = STAMP_DAMAGE;
     return debate;
   }
 
-  // ===================== 强行开战（共识局的唯一出口） =====================
-  // 数据不支持开打时（一边倒/跨题/样本太少），产品给用户留一条路：
-  // 「AI 找不到反对面，那你自己上」。用户那句话变成场上的一个分身，
-  // 共识派轮番回它，用户随时可以插话（走 /api/debate/user-turn）。
-  // 注意：不伪造任何知乎回答——这一席本来就叫「你」。
-  // 短句截断：超过 max 个字就截并加省略号（和 stance-plan 里的 clampText 同语义，
-  // 那边没有对外导出，这里不为了一个函数去改它的 API）
+﻿  // 短句截断：超过 max 个字就截并加省略号（和 stance-plan 的 clampText 同语义，那边没对外导出）
   const shortText = (value, max) => {
     const body = String(value || "").replace(/\s+/gu, " ").trim();
     return body.length <= max ? body : `${body.slice(0, max)}…`;
@@ -992,7 +1043,24 @@ export function createDebateEngine({ llm = null } = {}) {
     };
   }
 
-  return { createDebate, runRound, runUserTurn, startChallenge, refineCamps, mode };
+  // 用户点「我来当反方」时按需生成两条参考反驳：贴题、能独立看懂、不预填。
+  async function suggestRebuttals(debate, { budgetMs = 12000 } = {}) {
+    if (typeof llm !== "function") return [];
+    const stance = (debate && debate.stance) || {};
+    const question = (stance.proposition && stance.proposition.question) || (debate && debate.topicQuery) || "";
+    if (!question) return [];
+    const camps = Array.isArray(stance.camps) ? stance.camps : [];
+    const claim = (camps[0] && (camps[0].headline || camps[0].label)) || "";
+    const sides = camps.slice(1, 3).map((camp) => camp.headline || camp.label).filter(Boolean);
+    const outcome = await withDeadline(
+      llm({ system: EXTRACT_SYSTEM, user: buildRebuttalPrompt(question, claim, sides), temperature: 0.4 }),
+      budgetMs,
+    );
+    if (outcome.timedOut || !outcome.value) return [];
+    return parseRebuttals(outcome.value);
+  }
+
+  return { createDebate, runRound, runUserTurn, startChallenge, refineCamps, suggestRebuttals, mode };
 }
 
 // 解析「主持人起的名字」：优先按「序号|口号|主张」的行格式；顺手兼容 JSON。
@@ -1156,6 +1224,18 @@ function buildPersonasFromStance(posts, stance, limit = MAX_STAGE_PERSONAS) {
 // 混战排期：**同派不互打**，只排跨派的对局，每对两轮（先打、再还手）。
 // 一局固定 16 轮（用户拍板：12 轮太短）：跨派对不够就循环加时，因为每轮战术由
 // tacticForRound(index) 自动换，同一对第二次碰面不会再用同一招，「车轱辘话」不会连续出现。
+// 喂给观点抽取的每篇正文字数上限（和 stance-extract.js 的 POST_CHARS 一致）
+const POST_CHARS = 420;
+
+// 按句子边界截断：硬 slice 会把句子切成「无法给…」，模型会照着半句编
+function cutAtSentence(text, max) {
+  const body = String(text || "");
+  if (body.length <= max) return body;
+  const head = body.slice(0, max);
+  const lastStop = Math.max(head.lastIndexOf("。"), head.lastIndexOf("！"), head.lastIndexOf("？"), head.lastIndexOf("!"));
+  return lastStop >= Math.floor(max * 0.5) ? head.slice(0, lastStop + 1) : head;
+}
+
 const ROUND_TOTAL = 16;
 // 血条：每个阵营 100 点，被裁判确认一处逻辑谬误 = 暴击 -12（用户定的数值）。
 // 为什么按阵营而不是按人：辩论里死的是「这一派的说法」，不是某个人；
@@ -1218,6 +1298,9 @@ function publicStance(plan, mode) {
       campId: camp.campId,
       label: camp.label,
       headline: camp.headline,
+      // 主张的「凭什么」与「什么条件下成立」：卡面副行用（抽取层给的，规则层留空）
+      why: camp.why || "",
+      cond: camp.cond || "",
       // 这一派发言人的整句原话：只当证据展示（卡面/抽屉/共识页用），不当观点
       quote: camp.quote || "",
       attitude: camp.attitude,
@@ -1232,6 +1315,8 @@ function publicStance(plan, mode) {
     })),
     sidelines: plan.sidelines.map(trim),
     fuse: plan.fuse,
+    // 用户下场「强行开战」时给两条贴题的参考反驳（点了才用，不预填）
+    rebuttals: Array.isArray(plan.rebuttals) ? plan.rebuttals : [],
     note: plan.note || "",
     stats: plan.stats,
   };
@@ -1683,11 +1768,19 @@ async function dispatch(route, payload) {
     }
     const engine = getEngine();
     if (typeof engine.refineCamps !== "function") return { refined: false, debate };
-    const refined = await engine.refineCamps(debate, { budgetMs: 10000 });
+    // 抽取一局最多读 12 篇正文，10s 常常不够（实测 3–6s 正常，慢的时候顶到 9s+）
+    const refined = await engine.refineCamps(debate, { budgetMs: 13000 });
     return {
       refined: Boolean(refined && refined.stance && refined.stance.refined),
       debate: refined,
     };
+  }
+  if (route === "/api/debate/rebuttals") {
+    // 用户点「我来当反方」才生成参考反驳：按需 1 次调用，不点不花钱
+    const { debate } = payload || {};
+    const engine = getEngine();
+    if (typeof engine.suggestRebuttals !== "function") return { rebuttals: [] };
+    return { rebuttals: await engine.suggestRebuttals(debate) };
   }
   if (route === "/api/debate/challenge") {
     // 共识局的出口：用户当孤胆反方强行开战。

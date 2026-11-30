@@ -107,27 +107,65 @@ test("收藏记录（digest）带上终局比分", () => {
 });
 
 // ---------- 开局 1 次调用：让模型给每派起口号 ----------
-test("refineCamps：模型给的口号会替换规则标签（并同步到 persona）", async () => {
-  // 定稿契约：任务全在 user 里，system 只说「你是格式化工具」；模型只吐一行 JSON 数组。
+test("refineCamps：逐篇抽观点后重建阵营（主张 + 理由 + 条件，每人一条）", async () => {
+  // 新契约：读每篇正文 → 模型吐 {stances:[{i,side,claim,why,cond}], rebuttals:[…]}
+  // → 代码按方向归并成 2–4 派；每张人卡写他自己那条主张（不再是整派一个口号）。
   const llm = async ({ system, user }) => {
     if (String(system).includes("格式化工具") && String(user).includes("主问题")) {
-      return '["趁早辞职搏一把","保住工作别乱动"]';
+      return JSON.stringify({
+        stances: [
+          { i: 1, side: "支持", claim: "该开店，位置空着就是在等人", why: "租金只会越来越贵", cond: "" },
+          { i: 2, side: "反对", claim: "别开店，淡季房租照付撑不住", why: "很多人撑不到第二年", cond: "" },
+          { i: 3, side: "有条件", claim: "先摆摊测一个月客流再决定", why: "用最小成本试错", cond: "手里得留着备用金" }
+        ],
+        rebuttals: ["位置好坏靠经营，不是靠抢铺子，先算清淡季怎么活", "你说的客流是旺季的，四个月淡季房租你打算怎么付？"]
+      });
     }
     return JSON.stringify({ say: "我觉得应该先考个证再说。" });
   };
   const engine = createDebateEngine({ llm });
   const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
-  const before = debate.stance.camps[0].label;
+  assert.ok(Array.isArray(debate.corpus) && debate.corpus.length >= 2, "开局要带上抽取语料");
   await engine.refineCamps(debate);
   assert.equal(debate.stance.refined, true);
-  assert.notEqual(debate.stance.camps[0].label, before, "口号应该被替换");
-  assert.equal(debate.stance.camps[0].label, "趁早辞职搏一把");
-  const persona = debate.personas.find((p) => p.campId === debate.stance.camps[0].campId);
-  assert.equal(persona.camp, "趁早辞职搏一把", "卡面标签要同步");
-  assert.equal(persona.headline, "趁早辞职搏一把", "只有名字时，主张就用这个名字本身");
-  // 轴条按新名字重拼，绝不出现「顶部旧词、卡面新词」
-  assert.equal(debate.stance.axis, "趁早辞职搏一把 vs 保住工作别乱动");
-  assert.ok(debate.stance.refineRaw.includes("趁早"), "模型原始回包要留在 stance 上便于排查");
+  assert.equal(debate.stance.refinedBy, "extract");
+  // 阵营由模型抽出来的观点归并而成（2–4 派）
+  assert.ok(debate.stance.camps.length >= 2, "至少要两派");
+  const claims = debate.stance.camps.map((camp) => camp.headline);
+  assert.ok(claims.some((claim) => claim.includes("开门") || claim.includes("开店")), "主张要来自模型抽取：" + claims.join(" / "));
+  // 每派一个发言人，卡面写他自己的主张
+  assert.equal(debate.personas.length, debate.stance.camps.length, "一人一派");
+  debate.personas.forEach((persona, index) => {
+    assert.equal(persona.campId, debate.stance.camps[index].campId);
+    assert.ok(persona.claim && persona.claim.length >= 6, "人卡要有自己的主张：" + persona.personaId);
+    assert.equal(persona.headline, persona.claim);
+  });
+  // 理由/条件要能落到卡面
+  const withWhy = debate.stance.camps.filter((camp) => camp.why);
+  assert.ok(withWhy.length >= 1, "至少要有一派带理由");
+  // 参考反驳（给用户下场用）不能预填，但要有两条
+  assert.equal(debate.stance.rebuttals.length, 2, "要产出两条贴题的反驳建议");
+  // 血条按新派重开，轮次排期重建
+  assert.deepEqual(Object.keys(debate.hp).sort(), debate.stance.camps.map((camp) => camp.campId).sort());
+  assert.equal(debate.roundTotal, debate.roundPlan.length);
+  assert.ok(debate.stance.refineRaw.includes("开店"), "模型原始回包要留在 stance 上便于排查");
+});
+
+test("refineCamps：抽取结果不合格（跑题/只有名词/悬空指代）就不动阵营，保留规则标签", async () => {
+  const llm = async () => JSON.stringify({
+    stances: [
+      { i: 1, side: "支持", claim: "这件事", why: "", cond: "" },
+      { i: 2, side: "反对", claim: "因为它本来就是这样的", why: "", cond: "" }
+    ],
+    rebuttals: []
+  });
+  const engine = createDebateEngine({ llm });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  const before = debate.stance.camps.map((camp) => camp.label).join("|");
+  await engine.refineCamps(debate);
+  assert.notEqual(debate.stance.refined, true, "不合格的抽取不能生效");
+  assert.equal(debate.stance.camps.map((camp) => camp.label).join("|"), before, "阵营名不能被垃圾覆盖");
+  assert.equal(debate.stance.refineError, "camps<2", "要记下失败原因便于排查");
 });
 
 test("refineCamps：模型乱答（口号带数字/是提问/太短）就保留规则标签", async () => {

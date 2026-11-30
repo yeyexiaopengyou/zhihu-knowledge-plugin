@@ -10696,10 +10696,16 @@ function maybeRefineCamps(debate, seq) {
     if (!debateIsCurrent(seq) || !debateCtl.debate) return;
     if ((debateCtl.debate.rounds || []).length > 0) return; // 已经开打就别换名字
     const fresh = res.data.debate;
+    // 观点抽取会重排阵营：血条、排期、轮次总数都要一起换掉，
+    // 否则会出现「卡面是三派、血条还是两派」的对不上（这一局还没开打，重置是安全的）。
     debateCtl.debate = Object.assign({}, debateCtl.debate, {
       stance: fresh.stance,
       personas: fresh.personas,
+      hp: fresh.hp || debateCtl.debate.hp,
+      roundPlan: fresh.roundPlan || debateCtl.debate.roundPlan,
+      roundTotal: fresh.roundTotal || debateCtl.debate.roundTotal,
     });
+    debateCtl.total = debateRoundTotal(debateCtl.debate);
     renderDebatePersonas(debateCtl.debate); // 舞台 key 会因 refined 变化而重建
     updateDebateChrome();
     syncDebateControls();
@@ -13681,6 +13687,15 @@ init();
     return { ok: true };
   }
 
+  // 出口 1 的辅助：按需要两条「贴题的反驳建议」（1 次调用，失败就返回空，用户自己写也能用）
+  async function suggestRebuttals() {
+    const debate = debateCtl.debate;
+    if (!debate) return [];
+    const res = await gatewayPost("/api/debate/rebuttals", { debate });
+    if (!res.ok || !res.data || !Array.isArray(res.data.rebuttals)) return [];
+    return res.data.rebuttals;
+  }
+
   // 出口 2：换一盘真能吵起来的。用内置的「火药味」题去检索，搜到就整盘重开。
   const HOT_DEBATE_QUERIES = [
     "年轻人该不该躺平？",
@@ -13729,6 +13744,8 @@ init();
         stage: window.DebateStage.create(host, debate, {
           onChallenge: challengeConsensusDebate,
           onSwitchTopic: switchToHotDebate,
+          // 点「我来当反方」时才要两条贴题的反驳建议（不预填任何默认句）
+          onSuggestRebuttals: suggestRebuttals,
         }),
       };
       mounted.stage.enter();

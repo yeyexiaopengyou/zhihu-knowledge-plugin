@@ -490,6 +490,11 @@
     var note = el("p", "ds-cactions-note");
     box.appendChild(note);
 
+    // 参考反驳 chip 区：默认空，点主按钮时才向宿主要（按需 1 次调用）
+    var chips = el("div", "ds-cform-chips");
+    chips.hidden = true;
+    box.appendChild(chips);
+
     // 输入区默认收起：点主按钮才展开，免得一进来就是一张表单
     var form = el("form", "ds-cform");
     form.hidden = true;
@@ -524,11 +529,11 @@
         return;
       }
       form.hidden = false;
-      // 不预填任何示例句：示例一旦和当前主问题无关（比如讲经历的题），
-      // 用户照着发出去就是一句毫无逻辑的反驳。留空让人自己写。
+      // 不预填任何示例句（用户拍板）：点开时去要两条贴题的建议，用户点哪条才填哪条，
+      // 也可以完全自己写。这样永远不会出现「跟主问题无关的默认句」。
       input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
-      setNote("AI 找不到反对派，那就你来当：这句说完，共识派会轮番回你。");
+      setNote("AI 找不到反对派，那就你来当：挑一条下面的角度，或者自己写。");
+      loadSuggestions();
     });
 
     cancel.addEventListener("click", function () {
@@ -563,6 +568,37 @@
           setNote("开战失败，再试一次。", true);
         });
     });
+
+    // 参考反驳：只有宿主提供了 onSuggestRebuttals 才会去要；失败就静默（自己写也完全能用）
+    var suggestionsLoaded = false;
+    function loadSuggestions() {
+      if (suggestionsLoaded || typeof self.options?.onSuggestRebuttals !== "function") return;
+      suggestionsLoaded = true;
+      chips.hidden = false;
+      chips.replaceChildren(text(el("span", "ds-cform-chips-hint"), "正在想两个角度…"));
+      Promise.resolve(self.options.onSuggestRebuttals())
+        .then(function (list) {
+          var items = Array.isArray(list) ? list.filter(Boolean).slice(0, 2) : [];
+          chips.replaceChildren();
+          if (!items.length) { chips.hidden = true; return; }
+          chips.appendChild(text(el("span", "ds-cform-chips-hint"), "挑一个角度："));
+          items.forEach(function (item) {
+            var chip = text(el("button", "ds-cform-chip"), String(item));
+            chip.type = "button";
+            chip.addEventListener("click", function () {
+              // 点 chip 才填入，填完仍可改
+              input.value = String(item);
+              input.focus();
+              input.setSelectionRange(input.value.length, input.value.length);
+              Array.prototype.forEach.call(chips.querySelectorAll(".ds-cform-chip"), function (node) {
+                node.classList.toggle("is-on", node === chip);
+              });
+            });
+            chips.appendChild(chip);
+          });
+        })
+        .catch(function () { chips.hidden = true; });
+    }
 
     swap.addEventListener("click", function () {
       if (typeof self.options?.onSwitchTopic !== "function") {
@@ -1303,12 +1339,17 @@
     var stanceBody = el("div", "ds-stance-body");
     var stanceLabel = campLabel(persona) || "STANCE";
     var stanceLine = stanceText(persona);
+    // 「凭什么」：抽取层给的理由（规则层没有就留空，不编）
+    var stanceWhy = String(persona.why || "").trim();
     stanceBody.appendChild(text(el("b"), stanceLabel));
     // 模型只给了一句「直接回答主问题」的观点时，标签和这句话是同一个串（label === headline）。
     // 主标题已经写了一遍，下面再原样重复一遍，观感就是「卡住了、复读机」。
     // 只有两句话不一样时才写第二行；一样就只留主标题。
     if (stanceLine && stanceLine !== stanceLabel) {
       stanceBody.appendChild(text(el("span"), stanceLine));
+    }
+    if (stanceWhy) {
+      stanceBody.appendChild(text(el("span", "ds-stance-why"), "凭什么：" + stanceWhy));
     }
     stance.appendChild(stanceBody);
 
@@ -1975,6 +2016,16 @@
   };
 
   // 「你的回合」：说一句、选回给谁；真正发请求由接入层（stage.onUserSend）负责
+  // 输入框提示：说清「你在反驳谁、反驳什么」，比「切碎再打回来」这种说法好懂
+DebateStage.prototype.youPlaceholder = function () {
+  var personas = (this.debate && this.debate.personas) || [];
+  var pick = this.youPick;
+  var target = pick && personas[Number(pick.value)] ? personas[Number(pick.value)] : personas[0];
+  var claim = target ? String(target.claim || target.headline || "").trim() : "";
+  if (claim) return "反驳「" + (claim.length > 16 ? claim.slice(0, 16) + "…" : claim) + "」：写下你的理由";
+  return "写下你的反驳：说清你反对哪一点、为什么";
+};
+
   DebateStage.prototype.buildYouBar = function () {
     var self = this;
     var bar = el("div", "ds-you");
@@ -1991,7 +2042,7 @@
     var log = el("div", "ds-you-log");
     var input = el("input", "ds-you-input");
     input.type = "text";
-    input.placeholder = "说一句，对方会把它切碎再打回来";
+    input.placeholder = this.youPlaceholder();
     var send = text(el("button", "ds-btn ds-you-send"), "说");
     send.type = "button";
     this.youLog = log;
