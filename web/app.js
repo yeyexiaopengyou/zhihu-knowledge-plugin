@@ -105,7 +105,7 @@ const FOX_POSES = {
     "........nwwwwwwwwwwwwwwwnnnnnn..",
     ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
     ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
-    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
     ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
     ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
     ".......nwwwwwwwwwwwwwwwwnnnnnn..",
@@ -146,7 +146,7 @@ const FOX_POSES = {
     "........nwwwwwwwwwwwwwwwnnnnn...",
     "........nwwwwwwwwwwwwwwwnnnnnn..",
     ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
-    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
     ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
     ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
     ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
@@ -310,7 +310,7 @@ const FOX_POSES = {
     "........nwwwwwwwwwwwwwwwnnnnn...",
     "........nwwwwwwwwwwwwwwwnnnnnn..",
     ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
-    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
     ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
     ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
     ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
@@ -515,7 +515,7 @@ const FOX_POSES = {
     "........nwwwwwwwwwwwwwwwnnnnnn..",
     ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
     ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
-    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
     ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
     ".......nwwwwwwwnwwwwwwwwnnnnnnn.",
     ".......nwwwwwwwwwwwwwwwwnnnnnn..",
@@ -556,7 +556,7 @@ const FOX_POSES = {
     "........nwwwwwwwwwwwwwwwnnnnnn..",
     ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
     ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
-    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
     ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
     ".......nwwwwwwwnwwwwwwwwnnnnnnn.",
     ".......nwwwwwwwwwwwwwwwwnnnnnn..",
@@ -597,8 +597,8 @@ const FOX_POSES = {
     "........nwwww.n...nwwwwwn.......",
     "........nwwwwwsssnwwwwwwn.......",
     "........nwwwwwwwwwwwwwwwnnn.....",
-    "........nwwwwwnnwwwwwwwwnnnnn...",
-    "........nwwwwwnnwwwwwwwwnnnnnn..",
+    "........nwwwwwwwwwwwwwwwnnnnn...",
+    "........nwwwwwwwwwwwwwwwnnnnnn..",
     ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
     ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
     ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
@@ -679,7 +679,7 @@ const FOX_POSES = {
     "........nwwwwwwwwwwwwwwwnnnnnn..",
     ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
     ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
-    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
     ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
     ".......nwwwwwwwnwwwwwwwwnnnnnnn.",
     ".......nwwwwwwwwwwwwwwwwnnnnnn..",
@@ -761,7 +761,7 @@ const FOX_POSES = {
     "........nwwwwwwwwwwwwwwwnnnnnn..",
     ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
     ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
-    ".......nwwwwwwnnwwwwwwwwnnnnnnnn",
+    ".......nwwwwwwwwwwwwwwwwnnnnnnnn",
     ".......nwwwwwnnnnwwwwwwwnnnnnnnn",
     ".......nwwwwwwwwwwwwwwwwnnnnnnn.",
     ".......nwwwwwwwwwwwwwwwwnnnnnn..",
@@ -3888,11 +3888,7 @@ const HUT_ANIMS = {
   jump: { src: "./hut/anim/liukanshan-jump-sheet-8x.png", fw: 296, fh: 424, frames: 8, cols: 8, fps: 10, loop: false },
   sway: { src: "./hut/anim/liukanshan-sway-sheet-8x.png", fw: 312, fh: 336, frames: 8, cols: 8, fps: 10, loop: false },
   breathe: { src: "./hut/liukanshan-idle-breathe.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
-  /* blink 帧原本会把鼻子(14..15, 9..10)的上半格擦成白，戴上形象/在小屋里
-     看起来就是「鼻子白黑来回闪」。2026-12-01 已把那 128 个像素改回黑色，
-     所以这张图和 idle 现在逐像素一致 —— 保留引用只为将来换成真正的眨眼帧。
-     带 ?v= 是为了让浏览器丢掉旧缓存。 */
-  blink: { src: "./hut/liukanshan-idle-blink.png?v=20261202d", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
+  blink: { src: "./hut/liukanshan-idle-blink.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
   tail: { src: "./hut/liukanshan-idle-tail.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
   hop: { src: "./hut/liukanshan-idle-hop.png", fw: 288, fh: 344, frames: 1, cols: 1, fps: 10, loop: false },
   "skin-hoodie-wine": { src: "./hut/anim/skin-hoodie-wine-sheet-8x.png", fw: 288, fh: 344, frames: 8, cols: 8, fps: 8, loop: true },
@@ -13491,10 +13487,8 @@ function tickPet(ts) {
     facePetTowardPointer();
     if (takeStep) {
       const t = followTarget();
-      /* 跟随速度与是否佩戴交通工具无关：一律用不佩戴时的 5.6。
-         以前这里写的是 `hutWorn.ride ? 11.2 : 5.6`，戴上滑板/敞篷车/飞机/飞碟
-         会变成 2 倍速，追鼠标时还会冲过头来回抖 —— 用户反馈「二倍于不佩戴的速度」。 */
-      const followSpeed = 5.6;
+      /* 戴了交通工具，靠近鼠标的速率翻倍 */
+      const followSpeed = hutWorn.ride ? 11.2 : 5.6;
       if (t) stepToward(t.x, t.y, followSpeed, ts);
     }
     return;
