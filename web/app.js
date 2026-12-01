@@ -14435,15 +14435,18 @@ init();
   }
 
   // 按问卷推出「他自己的立场」（1 次调用；没有问卷就返回 null，退回手写）
+  // 只拿「关注角度 + 两侧候选」：立场由用户自己挑/自己写（问卷问的是关注什么，推不出站哪边）
   async function suggestUserStance() {
     const debate = debateCtl.debate;
     const profile = debateUserProfile();
     if (!debate || !profile) return null;
     const res = await gatewayPost("/api/debate/user-stance", { debate, profile });
-    if (!res.ok || !res.data || !res.data.ok || !res.data.stance) return null;
-    // 缓存下来：下场时把理由/条件一起带给后端
-    debateCtl.userStance = res.data.stance;
-    return res.data.stance;
+    if (!res.ok || !res.data || !res.data.ok) {
+      debateCtl.userAngle = null;
+      return null;
+    }
+    debateCtl.userAngle = { angle: res.data.angle || "", options: res.data.options || [] };
+    return debateCtl.userAngle;
   }
 
   // ===== 共识局的两个出口（按钮在舞台的共识页上） =====
@@ -14453,12 +14456,7 @@ init();
     if (!debate) return { ok: false, message: "这场还没准备好。" };
     const body = String(claim || "").trim();
     if (body.length < 4) return { ok: false, message: "再写长一点，至少 4 个字。" };
-    // 如果这句话就是问卷推出来的立场，把理由/条件一起带上，卡面才完整
-    const mine = debateCtl.userStance;
-    const stance = mine && mine.claim === body
-      ? { claim: body, why: mine.why || "", cond: mine.cond || "" }
-      : null;
-    const res = await gatewayPost("/api/debate/challenge", { debate, claim: body, stance });
+    const res = await gatewayPost("/api/debate/challenge", { debate, claim: body });
     if (!res.ok) {
       const message = res.code === "invalid_claim"
         ? (res.message || "这句接不上，换个说法再试。")

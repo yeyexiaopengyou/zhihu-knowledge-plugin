@@ -229,13 +229,16 @@ test("startChallenge：空话/太短直接拒绝，不静默开一场空战", ()
 
 
 // ---------- 用户立场：从问卷推算，并按立场并入同派 ----------
-test("suggestUserStance：按问卷推出「他自己的主张」（要求理由与条件）", async () => {
+test("suggestUserStance：只给「关注角度 + 两个方向候选」，不替用户选立场", async () => {
+  // 用户拍板：问卷问的是「关注什么」，推不出「站哪边」——AI 只能给角度和两侧候选。
   const llm = async ({ system, user }) => {
-    if (String(system).includes("格式化工具") && String(user).includes("情景问卷")) {
+    if (String(system).includes("格式化工具") && String(user).includes("问卷")) {
       return JSON.stringify({
-        claim: "我会先在现有岗位攒够启动资金再辞职创业",
-        why: "问卷里我最怕现金流断",
-        cond: "手里留足一年生活费",
+        angle: "关注岗位数量的实际变化",
+        options: [
+          { side: "一边", claim: "初级岗会被压缩，但程序员总数还在涨" },
+          { side: "另一边", claim: "岗位数量会持续减少，入行门槛越来越高" },
+        ],
       });
     }
     return JSON.stringify({ say: "x" });
@@ -243,14 +246,13 @@ test("suggestUserStance：按问卷推出「他自己的主张」（要求理由
   const engine = createDebateEngine({ llm });
   const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
   const result = await engine.suggestUserStance(debate, {
-    summary: "围绕这次选择，你最不希望妥协的是什么：不占用太多时间精力",
-    customAngles: ["家里有小孩要照顾"],
+    answers: [{ question: "关注重点", options: ["职业岗位数量变化"] }],
   });
   assert.equal(result.ok, true);
-  assert.equal(result.from, "model");
-  assert.ok(result.stance.claim.includes("启动资金"), "主张要来自模型：" + result.stance.claim);
-  assert.ok(result.stance.why, "要带理由");
-  assert.ok(result.stance.cond, "要带条件");
+  assert.ok(result.angle.includes("岗位"), "角度要来自他的选项：" + result.angle);
+  assert.equal(result.options.length, 2, "要给两个候选，不是一个结论");
+  assert.equal(result.stance, undefined, "不能再直接给一个立场");
+  assert.ok(result.options.every((item) => item.claim.length >= 6));
 });
 
 test("suggestUserStance：模型不可用或总结不出来时返回 ok:false，绝不把问卷选项硬拼成观点", async () => {
@@ -315,50 +317,44 @@ test("可读性：绕口的双重否定、塞家底的句子判为不可读", ()
   assert.equal(good.readable, true, "人话应该通过：" + JSON.stringify(good.problems));
 });
 
-test("可读性：多个候选里挑最好读的那句；全不可读就返回 null", () => {
-  const picked = pickReadableClaim([
-    "不认可以等AI取代程序员，该先保住现金流并验证稳定顾客，家里有小孩。",
-    "AI近几年还取代不了程序员，先别急着转行",
-  ]);
-  assert.equal(picked, "AI近几年还取代不了程序员，先别急着转行");
-  assert.equal(pickReadableClaim(["取决于能否找到稳定顾客", "视情况而定"]), null);
-  // 模型给两个候选时，解析层自动挑可读的那句
+test("可读性：两侧候选都会过体检，病句被丢掉", () => {
   const parsed = parseUserStance(JSON.stringify({
-    claims: ["不认可以等AI取代程序员，家里有小孩", "先保住现在的工作，别急着赌AI换赛道"],
-    why: "现金流断不得", cond: "收入稳定再谈",
+    angle: "关注岗位数量",
+    options: [
+      { side: "一边", claim: "整体不会整体消失，却会按资历把程序员重新分层" },
+      { side: "另一边", claim: "岗位数量会持续减少，入行门槛越来越高" },
+    ],
   }));
-  assert.equal(parsed.claim, "先保住现在的工作，别急着赌AI换赛道");
-  assert.equal(parsed.claims.length, 2);
+  assert.equal(parsed.options.length, 1, "病句候选要被丢掉");
+  assert.equal(parsed.options[0].claim, "岗位数量会持续减少，入行门槛越来越高");
+  assert.equal(parsed.dropped.length, 1);
+  assert.ok(pickReadableClaim(["取决于能否找到稳定顾客", "视情况而定"]) === null);
 });
-
 
 // ---------- 立场必须从「问卷勾选的维度」推出来 ----------
-test("用户立场 prompt：必须逐条带上「问什么 + 他选了什么」，并要求产出角度", () => {
+test("用户角度 prompt：带上他勾的题与选项，并明确「问卷只反映关注点」", () => {
   const prompt = buildUserStancePrompt("AI 会不会取代程序员", {
-    topic: "35岁转行",
+    topic: "AI取代程序员",
     answers: [
-      { question: "你最不希望妥协的是什么", options: ["现金流不能断", "不占用太多业余时间"] },
-      { question: "更希望先解决哪个疑问", options: ["能不能边工作边试"] },
+      { question: "关注重点", options: ["职业岗位数量变化"] },
+      { question: "核心议题", options: ["初级与资深程序员差异"] },
     ],
-    customAngles: ["家里有小孩"],
   });
-  assert.ok(prompt.includes("现金流不能断"), "要带上他勾的选项原文");
-  assert.ok(prompt.includes("能不能边工作边试"), "两道题都要带上");
-  assert.ok(prompt.includes("angle"), "要模型给出角度");
-  assert.ok(prompt.includes("必须能看出"), "要说明立场得从这些维度推出来");
-  assert.ok(!prompt.includes("只依据上面这些情况推断，不许编造"), "旧版泛泛的措辞应该被替换");
+  assert.ok(prompt.includes("职业岗位数量变化"), "要带上他勾的选项原文");
+  assert.ok(prompt.includes("问卷问的是他关注什么"), "要说明问卷只反映关注点");
+  assert.ok(prompt.includes("方向相反"), "要要求给两侧候选");
+  assert.ok(prompt.includes("不许从"), "要禁止「关注什么 → 认为什么」的跳跃");
 });
 
-test("用户立场解析：带 angle，并且从多个候选里挑好读的那句", () => {
+test("用户角度解析：返回 angle 和两侧候选，且不带单一结论", () => {
   const parsed = parseUserStance(JSON.stringify({
-    angle: "先保现金流",
-    claims: ["不认可以等AI取代程序员，家里有小孩", "先边上班边看，别急着转行"],
-    why: "家里开销大", cond: "业余时间先试",
+    angle: "先算时间与机会成本",
+    options: [
+      { side: "一边", claim: "30岁考研可行，但在职读更稳妥" },
+      { side: "另一边", claim: "30岁脱产考研不划算，三年机会成本太高" },
+    ],
   }));
-  assert.equal(parsed.angle, "先保现金流");
-  assert.equal(parsed.claim, "先边上班边看，别急着转行");
-  assert.equal(parsed.cond, "业余时间先试");
-  // 全不可读 → claim 为 null，交给用户自己写
-  const bad = parseUserStance(JSON.stringify({ angle: "不确定", claims: ["取决于能否找到稳定顾客"], why: "", cond: "" }));
-  assert.equal(bad.claim, null);
+  assert.equal(parsed.angle, "先算时间与机会成本");
+  assert.equal(parsed.options.length, 2);
+  assert.equal(parsed.claim, undefined, "不再有「采用的那一句」");
 });

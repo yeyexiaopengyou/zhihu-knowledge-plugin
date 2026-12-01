@@ -947,6 +947,8 @@ export function createDebateEngine({ llm = null } = {}) {
   // 队友的建议：用户不该凭空当「反方」，而应带着问卷里填过的情景 / 关注点 / 约束下场。
   // 注意（用户拍板）：这里必须**用大模型总结问卷**，不能把问卷选项原文直接当观点/关键词。
   // 总结不出来就老实说「信息不够」，让用户自己写一句 —— 绝不硬拼。
+  // 用户下场前的「角度」整理：只输出他自己关注的角度 + 该角度下两个方向相反的候选立场。
+  // 用户拍板：问卷问的是「关注什么」，推不出「站哪边」，所以立场必须由他点选或自己写，AI 不代拍。
   async function suggestUserStance(debate, profile = {}, { budgetMs = 12000 } = {}) {
     const question = (debate && debate.stance && debate.stance.proposition && debate.stance.proposition.question)
       || (debate && debate.topicQuery) || "";
@@ -962,15 +964,12 @@ export function createDebateEngine({ llm = null } = {}) {
       || (profile && Array.isArray(profile.facts) && profile.facts.length),
     );
     if (!hasProfile) return { ok: false, reason: "no_profile" };
-    // 问卷只填了「不确定 / 暂不提供」这类空信息：别再花一次调用硬编立场
     const meaningful = [
       answerText,
       String(profile.summary || ""),
       ...(Array.isArray(profile.customAngles) ? profile.customAngles : []),
       ...(Array.isArray(profile.facts) ? profile.facts : []),
-    ].join("；")
-      .replace(/不确定|暂不提供|未提供|没有标准答案|暂无/gu, "")
-      .replace(/[；;：:，,\s]+/gu, "");
+    ].join("；").replace(/不确定|暂不提供|未提供|没有标准答案|暂无/gu, "").replace(/[；;：:，,\s]+/gu, "");
     if (meaningful.length < 6) return { ok: false, reason: "profile_thin" };
     if (typeof llm !== "function") return { ok: false, reason: "llm_off" };
     const outcome = await withDeadline(
@@ -981,40 +980,29 @@ export function createDebateEngine({ llm = null } = {}) {
     if (!outcome.value) return { ok: false, reason: "empty" };
     const parsed = parseUserStance(outcome.value);
     if (!parsed) return { ok: false, reason: "parse", raw: String(outcome.value).slice(0, 200) };
-    // 模型给了句子但都不是人话（绕口 / 塞满细节）→ 不硬上，交给用户自己写
-    if (!parsed.claim) {
-      return { ok: false, reason: "not_readable", candidates: parsed.claims || [], raw: String(outcome.value).slice(0, 300) };
+    if (!parsed.options.length) {
+      return { ok: false, reason: "not_readable", angle: parsed.angle, dropped: parsed.dropped || [], raw: String(outcome.value).slice(0, 300) };
     }
-    // 结构体检（长度 / 悬空指代 / 有没有主张）；不做「跑题」判定——立场是从他自己的问卷里总结出来的。
-    const check = checkClaim(parsed.claim, "", "");
-    if (!check.ok) return { ok: false, reason: check.reason, raw: String(outcome.value).slice(0, 200) };
-    // 理由只能用问卷里真有的信息：模型自己编的处境（家里开销/房贷）清掉
-    const profileText = [
-      ...(Array.isArray(profile.answers) ? profile.answers.map((item) => [item.question, ...(item.options || [])].join("：")) : []),
-      String(profile.summary || ""),
-      ...(Array.isArray(profile.customAngles) ? profile.customAngles : []),
-      ...(Array.isArray(profile.facts) ? profile.facts : []),
-    ].join("；");
-    // why 必须自证来源：「你选了「X」，所以…」里的 X 必须真出现在问卷里，否则整句清空
-    const verifyWhy = (text) => {
-      const clean = sanitizeReason(text, profileText);
-      if (!clean) return "";
-      const quoted = clean.match(/[「『“"]([^」』”"]{2,20})[」』”"]/u);
-      if (!quoted) return clean;
-      const key = quoted[1].replace(/[\s：:，,、；;。]/gu, "");
-      const pool = profileText.replace(/[\s：:，,、；;。]/gu, "");
-      return pool.includes(key) ? clean : "";
-    };
-    const why = verifyWhy(parsed.why);
-    const cond = sanitizeReason(parsed.cond, profileText);
+    // 角度必须能对上他勾的选项：抽一个选项里的二字片段核对，对不上就只留候选、不展示角度
+    const pool = [answerText, String(profile.summary || ""), ...(profile.customAngles || [])].join("；").replace(/[\s：:，,、；;。]/gu, "");
+    const angleBody = String(parsed.angle || "").replace(/[\s：:，,、；;。]/gu, "");
+    let angle = parsed.angle;
+    if (angleBody.length >= 4 && pool.length >= 4) {
+      let shared = false;
+      for (let i = 0; i + 1 < angleBody.length; i += 1) {
+        if (pool.includes(angleBody.slice(i, i + 2))) { shared = true; break; }
+      }
+      if (!shared) angle = "";
+    }
     return {
       ok: true,
-      stance: { ...parsed, why, cond },
+      angle,
+      options: parsed.options,
+      dropped: parsed.dropped || [],
       from: "model",
       raw: String(outcome.value).slice(0, 400),
     };
   }
-
   function startChallenge(debate, input) {
     if (!debate || !Array.isArray(debate.personas)) throw new TypeError("startChallenge 需要一个 debate");
     const payload = typeof input === "string" ? { claim: input } : (input || {});

@@ -479,7 +479,7 @@
     var challenge = el("button", "ds-cta is-primary");
     challenge.type = "button";
     challenge.appendChild(text(el("span", "ds-cta-emoji"), "🔥"));
-    challenge.appendChild(text(el("span", "ds-cta-text"), hasProfile ? "按我的问卷立场下场" : "我来当反方 · 强行开战"));
+    challenge.appendChild(text(el("span", "ds-cta-text"), hasProfile ? "带着我的关注角度下场" : "我来当反方 · 强行开战"));
     box.appendChild(challenge);
 
     var swap = el("button", "ds-cta");
@@ -534,22 +534,33 @@
       // 有问卷：先按他填过的情景推出他自己的立场，填进输入框（他自己的立场，不是凭空示例）；
       // 没有问卷才退回「给两个角度让你挑」。两种都允许他改写。
       if (hasProfile && typeof self.options?.onUserStance === "function") {
-        setNote("正在按你填的问卷，整理出你自己的立场…");
-        Promise.resolve(self.options.onUserStance()).then(function (stance) {
-          if (!stance || !stance.claim) {
-            setNote("你填的问卷里能看出的倾向还不够明确，自己写一句，或者挑一个角度。");
+        setNote("正在看你问卷里关注的角度…");
+        Promise.resolve(self.options.onUserStance()).then(function (payload) {
+          var options = (payload && Array.isArray(payload.options)) ? payload.options.filter(function (item) { return item && item.claim; }) : [];
+          if (!options.length) {
+            setNote("问卷里能看出的关注点还不够明确，自己写一句，或者挑一个角度。");
             loadSuggestions();
             return;
           }
-          self.userStance = stance;
-          input.value = String(stance.claim);
-          input.setSelectionRange(input.value.length, input.value.length);
-          var extra = [
-            stance.angle ? "你的角度：" + stance.angle : "",
-            stance.why ? "凭什么：" + stance.why : "",
-            stance.cond ? "条件：" + stance.cond : "",
-          ].filter(Boolean).join("；");
-          setNote("根据你问卷里的选择" + (extra ? "（" + extra + "）" : "") + "，可以直接下场，也可以改。");
+          // 只给角度和两个方向，立场由他自己挑/自己写——问卷问的是关注什么，推不出站哪边
+          self.userAngle = payload;
+          chips.hidden = false;
+          chips.replaceChildren();
+          chips.appendChild(text(el("span", "ds-cform-chips-hint"), payload.angle ? "你关注的角度：" + payload.angle + "，下面两个方向挑一个：" : "下面两个方向挑一个："));
+          options.slice(0, 2).forEach(function (item) {
+            var chip = text(el("button", "ds-cform-chip"), String(item.claim));
+            chip.type = "button";
+            chip.addEventListener("click", function () {
+              input.value = String(item.claim);
+              input.focus();
+              input.setSelectionRange(input.value.length, input.value.length);
+              Array.prototype.forEach.call(chips.querySelectorAll(".ds-cform-chip"), function (node) {
+                node.classList.toggle("is-on", node === chip);
+              });
+            });
+            chips.appendChild(chip);
+          });
+          setNote("立场不是 AI 替你定的：上面是两个方向，点一个或者自己写。");
         }).catch(function () {
           setNote("AI 找不到反对派，那就你来当：挑一条下面的角度，或者自己写。");
           loadSuggestions();

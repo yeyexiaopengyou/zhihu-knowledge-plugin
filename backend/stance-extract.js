@@ -393,7 +393,7 @@ export function parseRebuttals(answer) {
 // 这里只做机械可判的事：长度、分句数、绕口的双重否定、把家庭/钱包细节塞进主张。
 const PERSONAL_DETAIL = /(家里|老婆|老公|孩子|小孩|娃|父母|房贷|车贷|存款|手头|月薪|工资条)/u;
 const GARBLED = /(不认可以|不认为可以|不能说|并不能说|不一定是|不一定该|在于能否|取决于能否|视情况而定|看情况而定)/u;
-const CONCRETE_VERB = /(应该|该|别|不要|不必|没必要|先|再|值得|支持|反对|可以|不能|必须|需要|建议|劝|保住|辞职|考|选|做|试|攒|留|换|等)/u;
+const CONCRETE_VERB = /(应该|该|别|不要|不必|没必要|先|再|值得|支持|反对|可以|不能|必须|需要|建议|劝|保住|辞职|考|选|做|试|攒|留|换|会|将|正在|已经|越来越|减少|增加|消失|取代|涨|跌|仍|还)/u;
 
 export function scoreClaimReadability(claim) {
   const body = String(claim || "").replace(/\s+/gu, " ").replace(/[。！？]+$/u, "").trim();
@@ -447,11 +447,17 @@ export function pickReadableClaim(claims) {
 //
 // profile 结构（前端从 questionnaireFlow.saved 里挑）：
 //   { summary: '情景：…；关注点：…', attributes: [{name,value}], customAngles: ['…'], facts: ['…'] }
-// 用户立场的 prompt：要**人话**，而且一次给两个候选，代码挑更好读的那句。
-// 之前的问题是模型写出「不认可以等AI取代程序员」——句子本身就不通，用户看不懂。
-// 用户立场的 prompt：**必须从这份问卷的具体维度和他的选择出发**，而不是泛泛地劝一句。
-// 队友的意思：问卷里问的是「关注重点 / 最不希望妥协的 / 现在准备到哪一步 / 更想先解决哪个疑问」，
-// 用户勾了什么，就决定了他站在哪个角度——立场应该是这些维度的结论，而不是凭空一句建议。
+// 用户「关注角度 → 下场」的 prompt。
+//
+// 用户指出的关键问题（必须记住）：
+//   队友那份问卷问的是**关注什么**（关注重点 / 核心议题 / 信源视角），
+//   不是**你站哪一边**。所以「他关注岗位数量变化」推不出「他认为初级岗会消失」——
+//   中间那个「所以」是没有逻辑的。之前就是这么硬推的，属于替用户拍板。
+//
+// 现在的分工：
+//   · 模型只做两件有依据的事：① 提炼他的**关注角度**（必须能对上他勾的选项）；
+//     ② 在这个角度下给出**两个方向相反**的候选立场（正/反各一），让用户自己选；
+//   · 立场由用户点选或自己写，AI 不替他决定。
 export function buildUserStancePrompt(question, profile = {}) {
   const answers = Array.isArray(profile.answers) ? profile.answers : [];
   const summary = String(profile.summary || "").trim().slice(0, 400);
@@ -462,7 +468,8 @@ export function buildUserStancePrompt(question, profile = {}) {
   const lines = [
     `主问题：《${question}》`,
     "",
-    "这位读者刚填完一份情景问卷。下面是**他勾的每一道题和选项**（这就是他的角度来源）：",
+    "这位读者刚填完一份情景问卷。**注意：问卷问的是他关注什么、依据什么看，不是他站哪一边。**",
+    "他勾的题和选项如下：",
   ];
   if (answers.length) {
     answers.forEach((item, index) => {
@@ -470,7 +477,7 @@ export function buildUserStancePrompt(question, profile = {}) {
       lines.push(`     他选：${(item.options || []).join("、")}`);
     });
   } else {
-    lines.push("  （问卷没有勾选，只有下面的补充）");
+    lines.push("  （没有勾选，只有下面的补充）");
   }
   if (topic) lines.push(`问卷主题：${topic}`);
   if (facts.length) lines.push(`问题里已明确的条件：${facts.join("；")}`);
@@ -479,25 +486,22 @@ export function buildUserStancePrompt(question, profile = {}) {
 
   lines.push(
     "",
-    "任务：**根据他勾的这几道题**，得出他在这场争论里站的角度，并写成一个普通人的立场。",
+    "任务：只做两件事，都不许替读者决定立场。",
     "",
-    "输出三个字段：",
-    "· angle：他的角度/关注点，8–14 字，从他的选项里提炼（例如「先保现金流」「先把门槛搞清楚」「先小步验证」）；",
-    "· claims：2 个候选立场，每句 12–28 字，必须**直接回答主问题**、一个逗号以内、像人话；",
-    "· why：≤26 字，固定写成「你选了「<他勾的那个选项原词>」，所以…」——",
-    "  引号里的词**必须逐字出现在他勾的选项里**，写不出就留空字符串；不许编造家庭收入、房贷、存款金额；",
-    "· cond：≤16 字，他的前提或保留（同样只能来自选项），没有就空字符串。",
+    "① angle：他从这些选项里显现的**关注角度**，8–14 字，必须能对上他勾的选项",
+    "   （例：选了「职业岗位数量变化」→「关注岗位数量的实际变化」；选了「时间与机会成本」→「先算时间与机会成本」）；",
+    "② options：在**这个角度下**给出两个**方向相反**的候选立场，各一句，12–28 字、一个逗号以内、能直接回答主问题；",
+    "   · 一句偏「该做/看好」，一句偏「不该做/看衰」，两句都必须用他关注的角度说话；",
+    "   · side 写「一边」或「另一边」，不要写成「支持/反对」以外的自我评价。",
     "",
     "硬性要求：",
-    "· 立场必须能看出**是那他勾的这些维度推出来的**（关注点、约束、准备程度、想先解决什么），",
-    "  不许写成放之四海皆准的建议，也不许跟他勾的选项相反；",
-    "· 不许照抄选项原文当主张；不许把家庭/存款/月薪细节塞进 claims；",
-    "· **不许编造他没勾过的处境**：他没说家里有房贷，就不能替他写「有房贷」；",
-    "· 不许绕口：禁止「不认可以…」「不认为可以…」「取决于能否…」「视情况而定」这类写法；",
-    "· 如果这些选项太泛、推不出明确立场（例如全选「不确定 / 暂不提供」），输出 {\"claims\":[]}。",
+    "· 不许从「他关注什么」直接跳到「他认为什么」——角度归角度，立场必须留给读者自己选；",
+    "· 不许编造他没勾过的处境（收入、房贷、孩子）；",
+    "· 不许绕口：禁止「不认可以…」「取决于能否…」「视情况而定」；",
+    "· 选项太泛（全是不确定）→ 输出 {\"angle\":\"\",\"options\":[]}。",
     "",
     "只输出这一行 JSON，不要解释：",
-    '{"angle":"…","claims":["…","…"],"why":"…","cond":""}',
+    '{"angle":"…","options":[{"side":"一边","claim":"…"},{"side":"另一边","claim":"…"}]}',
   );
   return lines.join("\n");
 }
@@ -513,24 +517,24 @@ export function parseUserStance(answer) {
     if (braced) { try { data = JSON.parse(braced[0]); } catch { data = null; } }
   }
   if (!data || typeof data !== "object") return null;
-  const claims = Array.isArray(data.claims)
-    ? data.claims.map((item) => tidyClaim(item)).filter(Boolean)
-    : [tidyClaim(data.claim)].filter(Boolean);
-  // 截断不能切在半个词上（实测出现过「所以判断要看岗位统」这种断尾）
-  const cutAtPunct = (text, max) => {
-    const body = tidyClaim(text);
+  const cutAtPunct = (value, max) => {
+    const body = tidyClaim(value);
     if (body.length <= max) return body;
     const head = body.slice(0, max);
     const lastPunct = Math.max(head.lastIndexOf("，"), head.lastIndexOf("；"), head.lastIndexOf("、"), head.lastIndexOf("："));
     return lastPunct >= Math.floor(max * 0.5) ? head.slice(0, lastPunct) : head;
   };
   const angle = cutAtPunct(data.angle, 16);
-  const why = cutAtPunct(data.why, 34);
-  const cond = cutAtPunct(data.cond, 20);
-  if (!claims.length) return { angle, claims: [], why, cond, claim: null };
-  // 挑最好读的那句；都不可读就返回 null（由上层判定「不硬上」）
-  const readable = pickReadableClaim(claims);
-  return { angle, claims, claim: readable, why, cond };
+  const rawOptions = Array.isArray(data.options) ? data.options : [];
+  const options = rawOptions.map((item, index) => {
+    const claim = tidyClaim(item && item.claim);
+    const side = tidyClaim(item && item.side) || (index === 0 ? "一边" : "另一边");
+    const read = scoreClaimReadability(claim);
+    return { side: side.slice(0, 6), claim, readable: read.readable, problems: read.problems };
+  }).filter((item) => item.claim);
+  const usable = options.filter((item) => item.readable);
+  if (!angle && !usable.length) return null;
+  return { angle, options: usable, dropped: options.filter((item) => !item.readable) };
 }
 
 // 问卷为空时的确定性兜底：用他选的「最不希望妥协」+ 主问题拼一句，至少比空白强。
