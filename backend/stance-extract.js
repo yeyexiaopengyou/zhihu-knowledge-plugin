@@ -388,3 +388,174 @@ export function parseRebuttals(answer) {
     .filter((item) => !DANGLING_LEAD.test(item) && !DANGLING_ANY.test(item))
     .slice(0, 2);
 }
+
+// 用户立场的「好不好读」体检：模型很容易写出「不认可以等AI取代程序员」这种谁也看不懂的句子。
+// 这里只做机械可判的事：长度、分句数、绕口的双重否定、把家庭/钱包细节塞进主张。
+const PERSONAL_DETAIL = /(家里|老婆|老公|孩子|小孩|娃|父母|房贷|车贷|存款|手头|月薪|工资条)/u;
+const GARBLED = /(不认可以|不认为可以|不能说|并不能说|不一定是|不一定该|在于能否|取决于能否|视情况而定|看情况而定)/u;
+const CONCRETE_VERB = /(应该|该|别|不要|不必|没必要|先|再|值得|支持|反对|可以|不能|必须|需要|建议|劝|保住|辞职|考|选|做|试|攒|留|换|会|将|正在|已经|越来越|减少|增加|消失|取代|涨|跌|仍|还)/u;
+
+export function scoreClaimReadability(claim) {
+  const body = String(claim || "").replace(/\s+/gu, " ").replace(/[。！？]+$/u, "").trim();
+  let score = 0;
+  const problems = [];
+  if (body.length < 10) { problems.push("太短"); } else if (body.length > 32) { problems.push("太长"); } else score += 2;
+  const commas = (body.match(/[，,；;]/gu) || []).length;
+  if (commas > 1) { problems.push("分句太多"); } else score += 2;
+  if (PERSONAL_DETAIL.test(body)) { problems.push("把家庭/钱包细节写进了主张"); } else score += 2;
+  if (GARBLED.test(body)) { problems.push("绕口的双重否定"); } else score += 2;
+  if (CONCRETE_VERB.test(body)) score += 2; else problems.push("看不出主张");
+  // 同一个词在很近的位置重复（「整体不会整体消失」）读起来就是病句
+  if (/([\u4e00-\u9fa5]{2,4})[^，。；]{0,6}\1/u.test(body)) problems.push("重复啰嗦");
+  if (/^(我|你|他|她)/u.test(body)) score += 0.5; // 口语一点更好读，不算扣分项
+  return { score, problems, readable: problems.length === 0 };
+}
+
+// 模型会在 why 里编造处境（「家里开销得靠工资」），但他问卷里根本没勾过这类信息。
+// 只要「问卷原文里没有」这些词，就把编出来的 wh y 清掉，宁可只显示角度。
+export function sanitizeReason(reason, profileText) {
+  const body = String(reason || "").trim();
+  if (!body) return "";
+  // 「你选了「X」，所以…」这种没说完的残句不要（实测出过）
+  if (/…/u.test(body)) return "";
+  if (/\.\.{2,}/u.test(body)) return "";
+  if (/(所以|因为|因此|也就是说|所以说是)$/u.test(body)) return "";
+  const source = String(profileText || "");
+  const hits = body.match(PERSONAL_DETAIL);
+  if (!hits) return body;
+  const invented = [...new Set(hits.filter((word) => !source.includes(word)))];
+  return invented.length ? "" : body;
+}
+
+// 从几个候选里挑最好读的那句；都不可读就返回 null
+export function pickReadableClaim(claims) {
+  const list = (Array.isArray(claims) ? claims : [])
+    .map((item) => String(item || "").replace(/\s+/gu, " ").trim())
+    .filter(Boolean);
+  let best = null;
+  list.forEach((claim) => {
+    const result = scoreClaimReadability(claim);
+    if (!result.readable) return;
+    if (!best || result.score > best.score) best = { claim, ...result };
+  });
+  return best ? best.claim : null;
+}
+
+// ---------- 用户立场：从问卷答案推出「他自己的主张」 ----------
+// 队友的建议：用户下场时不该凭空当「反方」，而应该带着问卷里已经填过的情景/关注点/约束下场。
+// 这里给一次调用：主问题 + 用户问卷摘要 → 一句能独立看懂的主张 + 理由 + 条件。
+//
+// profile 结构（前端从 questionnaireFlow.saved 里挑）：
+//   { summary: '情景：…；关注点：…', attributes: [{name,value}], customAngles: ['…'], facts: ['…'] }
+// 用户「关注角度 → 下场」的 prompt。
+//
+// 用户指出的关键问题（必须记住）：
+//   队友那份问卷问的是**关注什么**（关注重点 / 核心议题 / 信源视角），
+//   不是**你站哪一边**。所以「他关注岗位数量变化」推不出「他认为初级岗会消失」——
+//   中间那个「所以」是没有逻辑的。之前就是这么硬推的，属于替用户拍板。
+//
+// 现在的分工：
+//   · 模型只做两件有依据的事：① 提炼他的**关注角度**（必须能对上他勾的选项）；
+//     ② 在这个角度下给出**两个方向相反**的候选立场（正/反各一），让用户自己选；
+//   · 立场由用户点选或自己写，AI 不替他决定。
+export function buildUserStancePrompt(question, profile = {}) {
+  const answers = Array.isArray(profile.answers) ? profile.answers : [];
+  const summary = String(profile.summary || "").trim().slice(0, 400);
+  const angles = (profile.customAngles || []).map((item) => String(item).trim()).filter(Boolean).slice(0, 6);
+  const facts = (profile.facts || []).map((item) => String(item).trim()).filter(Boolean).slice(0, 6);
+  const topic = String(profile.topic || "").trim().slice(0, 40);
+
+  const lines = [
+    `主问题：《${question}》`,
+    "",
+    "这位读者刚填完一份情景问卷。**注意：问卷问的是他关注什么、依据什么看，不是他站哪一边。**",
+    "他勾的题和选项如下：",
+  ];
+  if (answers.length) {
+    answers.forEach((item, index) => {
+      lines.push(`  ${index + 1}. 问：${item.question}`);
+      lines.push(`     他选：${(item.options || []).join("、")}`);
+    });
+  } else {
+    lines.push("  （没有勾选，只有下面的补充）");
+  }
+  if (topic) lines.push(`问卷主题：${topic}`);
+  if (facts.length) lines.push(`问题里已明确的条件：${facts.join("；")}`);
+  if (angles.length) lines.push(`他自己补充的角度：${angles.join("；")}`);
+  if (summary) lines.push(`（系统摘要，可参考：${summary}）`);
+
+  lines.push(
+    "",
+    "任务：只做两件事，都不许替读者决定立场。",
+    "",
+    "① angle：他从这些选项里显现的**关注角度**，8–14 字，必须能对上他勾的选项",
+    "   （例：选了「职业岗位数量变化」→「关注岗位数量的实际变化」；选了「时间与机会成本」→「先算时间与机会成本」）；",
+    "② options：在**这个角度下**给出两个**方向相反**的候选立场，各一句，12–28 字、一个逗号以内、能直接回答主问题；",
+    "   · 一句偏「该做/看好」，一句偏「不该做/看衰」，两句都必须用他关注的角度说话；",
+    "   · side 写「一边」或「另一边」，不要写成「支持/反对」以外的自我评价。",
+    "",
+    "硬性要求：",
+    "· 不许从「他关注什么」直接跳到「他认为什么」——角度归角度，立场必须留给读者自己选；",
+    "· 不许编造他没勾过的处境（收入、房贷、孩子）；",
+    "· 不许绕口：禁止「不认可以…」「取决于能否…」「视情况而定」；",
+    "· 选项太泛（全是不确定）→ 输出 {\"angle\":\"\",\"options\":[]}。",
+    "",
+    "",
+    "③ constraints：他勾的选项里能落成**可判定条件**的，最多 2 条（这是给他自己的约束，不是立场）：",
+    "   · text：一句可判定的条件，≤18 字，例如「6 个月内要回本」「不能断收入」「每周只有几小时」；",
+    "   · from：这条来自他勾的哪个选项，**逐字抄那个选项的原文**；",
+    "   · 拼不出条件就不要写（宁可空），不要把「关注什么」抄成约束。",
+    "",
+    "只输出这一行 JSON，不要解释：",
+    '{"angle":"…","options":[{"side":"一边","claim":"…"},{"side":"另一边","claim":"…"}],"constraints":[{"text":"…","from":"…"}]}',
+  );
+  return lines.join("\n");
+}
+
+export function parseUserStance(answer) {
+  if (typeof answer !== "string" || !answer.trim()) return null;
+  const text = answer.replace(/```json/giu, "").replace(/```/gu, "").trim();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    const braced = text.match(/\{[\s\S]*\}/u);
+    if (braced) { try { data = JSON.parse(braced[0]); } catch { data = null; } }
+  }
+  if (!data || typeof data !== "object") return null;
+  const cutAtPunct = (value, max) => {
+    const body = tidyClaim(value);
+    if (body.length <= max) return body;
+    const head = body.slice(0, max);
+    const lastPunct = Math.max(head.lastIndexOf("，"), head.lastIndexOf("；"), head.lastIndexOf("、"), head.lastIndexOf("："));
+    return lastPunct >= Math.floor(max * 0.5) ? head.slice(0, lastPunct) : head;
+  };
+  const angle = cutAtPunct(data.angle, 16);
+  const rawOptions = Array.isArray(data.options) ? data.options : [];
+  const options = rawOptions.map((item, index) => {
+    const claim = tidyClaim(item && item.claim);
+    const side = tidyClaim(item && item.side) || (index === 0 ? "一边" : "另一边");
+    const read = scoreClaimReadability(claim);
+    return { side: side.slice(0, 6), claim, readable: read.readable, problems: read.problems };
+  }).filter((item) => item.claim);
+  const usable = options.filter((item) => item.readable);
+  const constraints = (Array.isArray(data.constraints) ? data.constraints : []).map((item) => ({
+    text: tidyClaim(item && item.text).slice(0, 30),
+    from: tidyClaim(item && item.from).slice(0, 20),
+  })).filter((item) => item.text);
+  if (!angle && !usable.length) return null;
+  return { angle, options: usable, dropped: options.filter((item) => !item.readable), constraints };
+}
+
+// 问卷为空时的确定性兜底：用他选的「最不希望妥协」+ 主问题拼一句，至少比空白强。
+export function fallbackUserStance(question, profile = {}) {
+  const body = String(question || "").replace(/[？?！!。]+$/u, "");
+  const angle = (profile.customAngles || [])[0] || "";
+  const summary = String(profile.summary || "");
+  const constraint = summary.split("；").map((item) => item.trim())
+    .find((item) => /不希望妥协|承受范围|时间精力|用途|调整余地|预算|约束/u.test(item));
+  const tail = String(constraint || angle || "").replace(/^[^：:]*[：:]/u, "").trim();
+  if (!tail) return null;
+  const claim = `${body}这件事，我先看能不能满足「${tail.slice(0, 16)}」`.slice(0, 40);
+  return { claim, why: tail.slice(0, 20), cond: "" };
+}

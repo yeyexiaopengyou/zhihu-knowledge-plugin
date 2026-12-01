@@ -5,7 +5,7 @@
 <title>真实帖子辩驳舞台 · 截图页</title>
 <!-- 和 stage-preview.html 的区别：这里没有任何假数据，全部来自 real-debate.json
      那是 backend/tools/snap-real.mjs 用真实知乎帖 + 真实模型跑出来的。 -->
-<link rel="stylesheet" href="./styles.css?v=20261202e">
+<link rel="stylesheet" href="./styles.css?v=20261202h">
 <link rel="stylesheet" href="./debate-stage.css?v=27">
 <link rel="stylesheet" href="./debate-stage-themes.css?v=6">
 <style>
@@ -53,7 +53,7 @@
   })();
 </script>
 <script src="./pixel-hero.js?v=4"></script>
-<script src="./debate-stage.js?v=32"></script>
+<script src="./debate-stage.js?v=36"></script>
 <script>
 (async function () {
   var params = new URLSearchParams(location.search);
@@ -90,7 +90,26 @@
   // 只留渲染需要的字段（真实 debate 里还有一大堆轮次状态）
   debate.rounds = data.rounds || [];
   // ?stub=1：这三个按钮接到本地真实接口（点「我来当反方」会真的去要参考反驳）
+  var demoProfile = {
+    topic: "35岁转行决策",
+    answers: [
+      { question: "你最不希望妥协的是什么", options: ["现金流不能断", "不占用太多业余时间"] },
+      { question: "你更希望先解决哪个疑问", options: ["能不能边工作边试"] }
+    ],
+    customAngles: ["家里有小孩，不能半年没收入"],
+    facts: ["手里有 50 万"]
+  };
   var api = (location.search.match(/stub=1/) ? {
+    hasProfile: true,
+    onUserStance: function () {
+      return fetch("http://127.0.0.1:3000/api/debate/user-stance", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ debate: debate, profile: demoProfile }),
+      }).then(function (res) { return res.json(); }).then(function (data) {
+        // 新契约：{ ok, angle, options:[{side, claim}] } —— 只给角度和两个方向
+        return data && data.ok ? { angle: data.angle, options: data.options } : null;
+      }).catch(function () { return null; });
+    },
     onChallenge: function (claim) {
       return fetch("http://127.0.0.1:3000/api/debate/challenge", {
         method: "POST", headers: { "Content-Type": "application/json" },

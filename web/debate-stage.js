@@ -475,10 +475,11 @@
     var self = this;
     var box = el("div", "ds-cactions");
 
+    var hasProfile = Boolean(self.options?.hasProfile);
     var challenge = el("button", "ds-cta is-primary");
     challenge.type = "button";
     challenge.appendChild(text(el("span", "ds-cta-emoji"), "🔥"));
-    challenge.appendChild(text(el("span", "ds-cta-text"), "我来当反方 · 强行开战"));
+    challenge.appendChild(text(el("span", "ds-cta-text"), hasProfile ? "带着我的关注角度下场" : "我来当反方 · 强行开战"));
     box.appendChild(challenge);
 
     var swap = el("button", "ds-cta");
@@ -529,11 +530,48 @@
         return;
       }
       form.hidden = false;
-      // 不预填任何示例句（用户拍板）：点开时去要两条贴题的建议，用户点哪条才填哪条，
-      // 也可以完全自己写。这样永远不会出现「跟主问题无关的默认句」。
       input.focus();
-      setNote("AI 找不到反对派，那就你来当：挑一条下面的角度，或者自己写。");
-      loadSuggestions();
+      // 有问卷：先按他填过的情景推出他自己的立场，填进输入框（他自己的立场，不是凭空示例）；
+      // 没有问卷才退回「给两个角度让你挑」。两种都允许他改写。
+      if (hasProfile && typeof self.options?.onUserStance === "function") {
+        setNote("正在看你问卷里关注的角度…");
+        Promise.resolve(self.options.onUserStance()).then(function (payload) {
+          var options = (payload && Array.isArray(payload.options)) ? payload.options.filter(function (item) { return item && item.claim; }) : [];
+          if (!options.length) {
+            setNote("问卷里能看出的关注点还不够明确，自己写一句，或者挑一个角度。");
+            loadSuggestions();
+            return;
+          }
+          // 只给角度和两个方向，立场由他自己挑/自己写——问卷问的是关注什么，推不出站哪边
+          self.userAngle = payload;
+          chips.hidden = false;
+          chips.replaceChildren();
+          chips.appendChild(text(el("span", "ds-cform-chips-hint"), payload.angle ? "你关注的角度：" + payload.angle + "，下面两个方向挑一个：" : "下面两个方向挑一个："));
+          options.slice(0, 2).forEach(function (item) {
+            var chip = text(el("button", "ds-cform-chip"), String(item.claim));
+            chip.type = "button";
+            chip.addEventListener("click", function () {
+              input.value = String(item.claim);
+              input.focus();
+              input.setSelectionRange(input.value.length, input.value.length);
+              Array.prototype.forEach.call(chips.querySelectorAll(".ds-cform-chip"), function (node) {
+                node.classList.toggle("is-on", node === chip);
+              });
+            });
+            chips.appendChild(chip);
+          });
+          var cons = (payload && Array.isArray(payload.constraints)) ? payload.constraints : [];
+          var consText = cons.length ? "（你的约束：" + cons.map(function (c) { return c.text; }).join("；") + "）" : "";
+          setNote("立场不是 AI 替你定的：上面是两个方向，点一个或者自己写" + consText + "。");
+          self.userConstraints = cons;
+        }).catch(function () {
+          setNote("AI 找不到反对派，那就你来当：挑一条下面的角度，或者自己写。");
+          loadSuggestions();
+        });
+      } else {
+        setNote("AI 找不到反对派，那就你来当：挑一条下面的角度，或者自己写。");
+        loadSuggestions();
+      }
     });
 
     cancel.addEventListener("click", function () {
@@ -1097,6 +1135,8 @@
     this.chatLog.appendChild(msg);
     // 谬误不进气泡：抛一条居中的灰色系统提示，像微信里「XX 撤回了一条消息」那种位置。
     if (stamp) this.chatLog.appendChild(stampNote(stamp, round.index));
+    var myFit = (round.fits || []).filter(function (item) { return item && item.index === round.index; })[0];
+    if (myFit) this.chatLog.appendChild(fitNote(myFit));
     // 主持人抛新弹药（第 5/9/13 轮）：居中一张小卡，说明这条原话还没人接
     if (round.moderator) this.chatLog.appendChild(moderatorCard(round.moderator));
     // 用户正在上面读历史（离底超过 50px）→ 只亮浮标，绝不把视角拽回底部
@@ -1170,6 +1210,17 @@
     note.appendChild(text(el("span", "ds-chat-note-name"), stamp.fallacy || "谬误"));
     var hint = FALLACY_HINT[stamp.fallacy];
     if (hint) note.appendChild(text(el("span", "ds-chat-note-hint"), hint));
+    return note;
+  }
+
+  // 约束适配标（不扣血）：只在这一句「在他的约束下不成立」时出现，
+  // 语气是「对你」而不是「他说错了」——辩手不知道你的预算，不是他的错。
+  function fitNote(item) {
+    var note = el("p", "ds-chat-note ds-fit-note");
+    if (item && item.index) note.dataset.round = String(item.index);
+    note.dataset.kind = "fit";
+    note.appendChild(text(el("span", "ds-chat-note-name"), "对你不成立"));
+    if (item && item.fitWhy) note.appendChild(text(el("span", "ds-chat-note-hint"), item.fitWhy));
     return note;
   }
 
@@ -1741,6 +1792,8 @@
     if (!this.markPendingNew()) stickToLatest(box);
     this.updateJumpLatest();
 
+    var arcadeFit = (round.fits || []).filter(function (item) { return item && item.index === round.index; })[0];
+    if (arcadeFit) box.appendChild(text(el("span", "ds-fit-tag"), "对你不成立 · " + (arcadeFit.fitWhy || "")));
     if (stamp) {
       this.later(T.stampDelay, function () { self.drop(speaker, stamp); });
     }

@@ -14587,6 +14587,67 @@ init();
     modal.querySelector(".ds-host")?.remove();
   }
 
+  // 把问卷答案收成一份「用户画像」：下场时推立场、帖主回答时也看得到
+  function debateUserProfile() {
+    const flow = questionnaireFlow;
+    const saved = flow && flow.saved;
+    if (!saved) return null;
+    const questions = (flow.result && flow.result.questionnaire && flow.result.questionnaire.questions) || [];
+    const selections = flow.selections || {};
+    // 结构化答案：题干 + 他勾的选项标签（这才是问卷真正的信息量）
+    const answers = questions.map((q) => {
+      const ids = Array.isArray(selections[q.id]) ? selections[q.id] : [];
+      const labels = ids.map((id) => {
+        const hit = (q.options || []).find((option) => option.id === id);
+        return hit && hit.label ? String(hit.label) : "";
+      }).filter(Boolean);
+      if (!labels.length) return null;
+      return { question: String(q.title || q.text || "").slice(0, 40), options: labels.slice(0, 3) };
+    }).filter(Boolean).slice(0, 6);
+    const angles = (flow.custom_angles || []).map(String).filter(Boolean).slice(0, 6);
+    const facts = (saved.attributes || [])
+      .filter((item) => item && item.source && item.source.type === "question_text")
+      .map((item) => String(item.value || "")).filter(Boolean).slice(0, 6);
+    const profile = {
+      topic: String((flow.result && flow.result.topic && flow.result.topic.label) || flow.query || "").slice(0, 40),
+      answers,
+      summary: String(saved.summary || "").slice(0, 400),
+      customAngles: angles,
+      facts,
+    };
+    if (!profile.answers.length && !profile.summary && !profile.customAngles.length && !profile.facts.length) return null;
+    return profile;
+  }
+
+  function debateProfileText() {
+    const profile = debateUserProfile();
+    if (!profile) {
+      window.__zhitanUserProfile = "";
+      return "";
+    }
+    const qa = (profile.answers || []).map((item) => `${item.question}：${item.options.join("、")}`);
+    const text = [...qa, profile.summary, ...profile.customAngles.map((item) => "补充：" + item)]
+      .filter(Boolean).join("；").slice(0, 300);
+    // 帖主卡片是独立文件，拿不到这里的闭包，挂到 window 上一份给它用
+    window.__zhitanUserProfile = text;
+    return text;
+  }
+
+  // 按问卷推出「他自己的立场」（1 次调用；没有问卷就返回 null，退回手写）
+  // 只拿「关注角度 + 两侧候选」：立场由用户自己挑/自己写（问卷问的是关注什么，推不出站哪边）
+  async function suggestUserStance() {
+    const debate = debateCtl.debate;
+    const profile = debateUserProfile();
+    if (!debate || !profile) return null;
+    const res = await gatewayPost("/api/debate/user-stance", { debate, profile });
+    if (!res.ok || !res.data || !res.data.ok) {
+      debateCtl.userAngle = null;
+      return null;
+    }
+    debateCtl.userAngle = { angle: res.data.angle || "", options: res.data.options || [] };
+    return debateCtl.userAngle;
+  }
+
   // ===== 共识局的两个出口（按钮在舞台的共识页上） =====
   // 出口 1：用户自己当孤胆反方，强行开战 → 后端把用户那句变成场上一席（1 挑 N）
   async function challengeConsensusDebate(claim) {
@@ -14594,7 +14655,11 @@ init();
     if (!debate) return { ok: false, message: "这场还没准备好。" };
     const body = String(claim || "").trim();
     if (body.length < 4) return { ok: false, message: "再写长一点，至少 4 个字。" };
-    const res = await gatewayPost("/api/debate/challenge", { debate, claim: body });
+    // 约束跟着这一局走：只用于「这条论据对你成不成立」的打标，不参与扣血
+    const constraints = (debateCtl.userAngle && Array.isArray(debateCtl.userAngle.constraints))
+      ? debateCtl.userAngle.constraints
+      : [];
+    const res = await gatewayPost("/api/debate/challenge", { debate, claim: body, constraints });
     if (!res.ok) {
       const message = res.code === "invalid_claim"
         ? (res.message || "这句接不上，换个说法再试。")
@@ -14610,7 +14675,7 @@ init();
     debateCtl.nextIndex = (next.rounds || []).length + 1;
     debateCtl.prefetch = null;
     debateCtl.sides = {};
-    setDebateStatus("你是孤胆反方：共识派会一个个回你，随时插话回击。");
+    setDebateStatus("你带着自己的立场上场：各派会轮番来打你，随时插话回击。");
     // 重建舞台：这一局的 stance.ok 已经是 true，会自动切成正常辩论场（血条/阵营/插话）
     renderDebatePersonas(next);
     syncDebateControls();
@@ -14676,6 +14741,9 @@ init();
           onSwitchTopic: switchToHotDebate,
           // 点「我来当反方」时才要两条贴题的反驳建议（不预填任何默认句）
           onSuggestRebuttals: suggestRebuttals,
+          // 有问卷时：按问卷推出「你自己的立场」，让用户带着自己的视角下场
+          onUserStance: suggestUserStance,
+          hasProfile: Boolean(debateUserProfile()),
         }),
       };
       mounted.stage.enter();

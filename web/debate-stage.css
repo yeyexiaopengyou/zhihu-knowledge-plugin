@@ -2386,3 +2386,20 @@ body:has(#debate-modal:not([hidden]) .dm-panel) { overflow: hidden; }
 [data-theme="arcade"] .ds-stage .ds-stance-mini {
   -webkit-line-clamp: 2;
 }
+
+/* ==========================================================================
+   约束适配标（读者视角）：只说明「这条论据对你不成立」，不是说话人犯规，
+   所以用中性色 + 虚线框，绝不参与血条。只有「不符合」才会出现。
+   ========================================================================== */
+.ds-chat-note.ds-fit-note .ds-chat-note-name { color: var(--muted, var(--ds-muted)); font-weight: 600; }
+.ds-chat-note.ds-fit-note .ds-chat-note-hint { color: var(--muted, var(--ds-muted)); }
+.ds-fit-tag {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 6px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--ds-muted, #A6A2BC);
+  border: 1px dashed var(--ds-buff, #262044);
+  border-radius: 3px;
+}

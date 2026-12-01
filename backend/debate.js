@@ -86,7 +86,13 @@ import {
   EXTRACT_SYSTEM,
   buildRebuttalPrompt,
   parseRebuttals,
+  buildUserStancePrompt,
+  parseUserStance,
+  fallbackUserStance,
+  checkClaim,
+  sanitizeReason,
 } from "./stance-extract.js";
+import { constraintLines, verifyConstraints, readFit, FIT_NO } from "./fit.js";
 
 // 立场判定与「动态 N 派」都在 ./stance-plan.js：纯规则、零模型调用。
 // 这里 import 它的判定函数，保证「营卡」和「分身卡」用的是同一套词表（曾出现两处各判一次、
@@ -696,6 +702,7 @@ export function createDebateEngine({ llm = null } = {}) {
               && prev.utterance && prev.utterance.text),
           })),
           judge, batchBudget,
+          Array.isArray(debate.constraints) ? debate.constraints : [],
         );
         const retro = [];
         history.forEach((item, i) => {
@@ -938,106 +945,212 @@ export function createDebateEngine({ llm = null } = {}) {
     return body.length <= max ? body : `${body.slice(0, max)}…`;
   };
 
-  function startChallenge(debate, claim) {
+  // ===================== 用「你自己的立场」下场 =====================
+  // 队友的建议：用户不该凭空当「反方」，而应带着问卷里填过的情景 / 关注点 / 约束下场。
+  // 注意（用户拍板）：这里必须**用大模型总结问卷**，不能把问卷选项原文直接当观点/关键词。
+  // 总结不出来就老实说「信息不够」，让用户自己写一句 —— 绝不硬拼。
+  // 用户下场前的「角度」整理：只输出他自己关注的角度 + 该角度下两个方向相反的候选立场。
+  // 用户拍板：问卷问的是「关注什么」，推不出「站哪边」，所以立场必须由他点选或自己写，AI 不代拍。
+  async function suggestUserStance(debate, profile = {}, { budgetMs = 12000 } = {}) {
+    const question = (debate && debate.stance && debate.stance.proposition && debate.stance.proposition.question)
+      || (debate && debate.topicQuery) || "";
+    if (!question) return { ok: false, reason: "no_question" };
+    const answers = Array.isArray(profile && profile.answers) ? profile.answers : [];
+    const answerText = answers
+      .map((item) => [item && item.question, ...((item && item.options) || [])].filter(Boolean).join("："))
+      .join("；");
+    const hasProfile = Boolean(
+      answerText.trim()
+      || String(profile && profile.summary || "").trim()
+      || (profile && Array.isArray(profile.customAngles) && profile.customAngles.length)
+      || (profile && Array.isArray(profile.facts) && profile.facts.length),
+    );
+    if (!hasProfile) return { ok: false, reason: "no_profile" };
+    const meaningful = [
+      answerText,
+      String(profile.summary || ""),
+      ...(Array.isArray(profile.customAngles) ? profile.customAngles : []),
+      ...(Array.isArray(profile.facts) ? profile.facts : []),
+    ].join("；").replace(/不确定|暂不提供|未提供|没有标准答案|暂无/gu, "").replace(/[；;：:，,\s]+/gu, "");
+    if (meaningful.length < 6) return { ok: false, reason: "profile_thin" };
+    if (typeof llm !== "function") return { ok: false, reason: "llm_off" };
+    const outcome = await withDeadline(
+      llm({ system: EXTRACT_SYSTEM, user: buildUserStancePrompt(question, profile), temperature: 0.3 }),
+      budgetMs,
+    );
+    if (outcome.timedOut) return { ok: false, reason: "timeout" };
+    if (!outcome.value) return { ok: false, reason: "empty" };
+    const parsed = parseUserStance(outcome.value);
+    if (!parsed) return { ok: false, reason: "parse", raw: String(outcome.value).slice(0, 200) };
+    if (!parsed.options.length) {
+      return { ok: false, reason: "not_readable", angle: parsed.angle, dropped: parsed.dropped || [], raw: String(outcome.value).slice(0, 300) };
+    }
+    // 角度必须能对上他勾的选项：抽一个选项里的二字片段核对，对不上就只留候选、不展示角度
+    const pool = [answerText, String(profile.summary || ""), ...(profile.customAngles || [])].join("；").replace(/[\s：:，,、；;。]/gu, "");
+    const angleBody = String(parsed.angle || "").replace(/[\s：:，,、；;。]/gu, "");
+    let angle = parsed.angle;
+    if (angleBody.length >= 4 && pool.length >= 4) {
+      let shared = false;
+      for (let i = 0; i + 1 < angleBody.length; i += 1) {
+        if (pool.includes(angleBody.slice(i, i + 2))) { shared = true; break; }
+      }
+      if (!shared) angle = "";
+    }
+    // 约束必须能对上他勾的选项，否则这条不算（防止「关键词过多」把有意义的话判死）
+    const constraintPool = [answerText, String(profile.summary || ""), ...(profile.customAngles || []), ...(profile.facts || [])].join("；");
+    const constraints = verifyConstraints(parsed.constraints, constraintPool);
+    return {
+      ok: true,
+      angle,
+      options: parsed.options,
+      constraints,
+      dropped: parsed.dropped || [],
+      from: "model",
+      raw: String(outcome.value).slice(0, 400),
+    };
+  }
+  function startChallenge(debate, input) {
     if (!debate || !Array.isArray(debate.personas)) throw new TypeError("startChallenge 需要一个 debate");
-    const body = String(claim || "").replace(/\s+/gu, " ").trim();
+    const payload = typeof input === "string" ? { claim: input } : (input || {});
+    const body = String(payload.claim || "").replace(/\s+/gu, " ").trim();
     if (body.length < 4) throw new RangeError("反驳至少写 4 个字，不然对方没法接");
     if (body.length > 120) throw new RangeError("一句话别超过 120 字");
+    const mine = {
+      claim: body,
+      why: String(payload.why || "").replace(/\s+/gu, " ").trim().slice(0, 24),
+      cond: String(payload.cond || "").replace(/\s+/gu, " ").trim().slice(0, 20),
+    };
+
     const stance = debate.stance || {};
-    const camps = Array.isArray(stance.camps) ? stance.camps : [];
-    const consensusCamp = camps[0] || null;
-    // 标签优先用共识派自己的名字；熔断时 camps 常是空的，那时别拿抽象对象词
-    // （「工作」「创业」）当人名——轴条会变成「工作 vs 你」，读着莫名其妙。
-    const consensusLabel = String(
-      (consensusCamp && (consensusCamp.label || consensusCamp.headline)) || "共识派",
-    ).slice(0, 14);
-    // 最多 3 个 AI 上场：1v3 已经够喘不过气，再多就是刷屏
-    const others = debate.personas.filter((persona) => persona && persona.personaId).slice(0, 3).map((persona) => ({
-      ...persona,
-      campId: "consensus",
-      camp: consensusLabel,
-    }));
-    if (others.length < 1) throw new RangeError("这场没有可以应战的 AI 分身");
+    let camps = Array.isArray(stance.camps) ? stance.camps.filter((camp) => camp && camp.campId) : [];
+
+    // ① 其他 AI 保持各自阵营（以前统一改成 consensus，多派局会全被打乱）
+    const others = debate.personas
+      .filter((persona) => persona && persona.personaId && persona.personaId !== "challenger")
+      .slice(0, 3)
+      .map((persona) => ({ ...persona }));
+
+    // ② 熔断局常没有 camps：用场上这些 AI 分身合成一个「共识派」，否则用户会变成光杆一人
+    if (!camps.length) {
+      const raw = String((stance.proposition && stance.proposition.object) || "");
+      const label = raw && raw !== "这件事" ? raw.slice(0, 12) : "共识派";
+      camps = [{
+        campId: "consensus",
+        label,
+        headline: raw && raw !== "这件事" ? raw : "评论区的主流看法",
+        attitude: "支持",
+        kind: "support",
+        object: stance.object || "",
+        size: others.length,
+        solo: others.length === 1,
+        weight: 0,
+        speakerId: others[0] ? others[0].personaId : "",
+        memberIds: others.map((persona) => persona.personaId),
+        members: others.map((persona) => ({
+          contentId: persona.personaId,
+          authorName: persona.name || "匿名",
+          text: String(persona.headline || persona.belief || "").slice(0, 40),
+          url: (persona.source && persona.source.url) || "",
+          votes: Number(persona.votes) || 0,
+        })),
+      }];
+      others.forEach((persona) => {
+        persona.campId = "consensus";
+        persona.camp = camps[0].label;
+      });
+    }
+
+    // ③ 不给用户划阵营（用户拍板）：他带着自己的立场单独一席，
+    //    不强行并进哪一派——并错派比不并派更糟。
     const challenger = {
       personaId: "challenger",
       name: "你",
       campId: "you",
-      camp: "你（孤胆反方）",
-      stanceLabel: "你（孤胆反方）",
-      headline: shortText(body, 20),
-      belief: body,
-      neverYield: body,
-      quotes: [{ text: body, from: "user" }],
-      source: (debate.owner && debate.owner.source) || others[0].source || null,
+      camp: "你（自己的立场）",
+      stanceLabel: "你（自己的立场）",
+      claim: mine.claim,
+      why: mine.why,
+      cond: mine.cond,
+      headline: mine.claim,
+      belief: mine.claim,
+      neverYield: mine.claim,
+      quotes: [{ text: mine.claim, from: "user" }],
+      source: (debate.owner && debate.owner.source) || (debate.personas[0] && debate.personas[0].source) || null,
     };
-    const youCamp = {
-      campId: "you",
-      label: "你（孤胆反方）",
-      headline: shortText(body, 20),
-      attitude: "反对",
-      kind: "challenge",
-      object: stance.object || "这件事",
-      size: 1,
-      solo: true,
-      weight: 0,
-      speakerId: "challenger",
-      memberIds: ["challenger"],
-      members: [{ contentId: "challenger", text: body, authorName: "你", title: "", url: "", votes: 0 }],
+
+    // ④ 阵营 = 原有的几派 + 你自己的这一席
+    const userCamp = {
+        campId: "you",
+        label: "你（自己的立场）",
+        headline: mine.claim,
+        why: mine.why,
+        cond: mine.cond,
+        attitude: "自定义",
+        kind: "challenge",
+        object: stance.object || "",
+        size: 1,
+        solo: true,
+        weight: 0,
+        speakerId: "challenger",
+        memberIds: ["challenger"],
+        members: [{
+          contentId: "challenger", authorName: "你", text: mine.claim, claim: mine.claim,
+          why: mine.why, cond: mine.cond, url: "", votes: 0,
+        }],
     };
-    const crowdCamp = {
-      campId: "consensus",
-      label: consensusLabel,
-      headline: (consensusCamp && consensusCamp.headline) || consensusLabel,
-      attitude: (consensusCamp && consensusCamp.attitude) || "支持",
-      kind: (consensusCamp && consensusCamp.kind) || "support",
-      object: stance.object || "这件事",
-      size: others.length,
-      solo: others.length === 1,
-      weight: 0,
-      speakerId: others[0].personaId,
-      memberIds: others.map((persona) => persona.personaId),
-      members: others.map((persona) => ({
-        contentId: persona.personaId,
-        text: String(persona.headline || persona.belief || "").slice(0, 40),
-        authorName: persona.name || "匿名",
-        title: (persona.source && persona.source.title) || "",
-        url: (persona.source && persona.source.url) || "",
-        votes: Number(persona.votes) || 0,
-      })),
-    };
-    // 排期只让共识派打你：你出招走「插话」，那样才是一句话顶回去，而不是让模型替你说话
+    const finalCamps = [...camps, userCamp];
+    const userCampId = userCamp.campId;
+    const rivals = finalCamps.filter((camp) => camp.campId !== userCampId);
+    const opponents = others.filter((persona) => persona.campId !== userCampId);
+
+    // ⑤ 排期：各派的 AI 轮番打你；用户自己出招走「插话」，不让模型替他说话。
     const roundPlan = [];
     for (let i = 0; i < ROUND_TOTAL; i += 1) {
-      const attacker = others[i % others.length];
-      roundPlan.push({
-        attacker: attacker.personaId,
-        target: "challenger",
-        pair: `${attacker.personaId}-challenger`,
-        pass: Math.floor(i / others.length) + 1,
-      });
+      if (opponents.length) {
+        const attacker = opponents[i % opponents.length];
+        roundPlan.push({
+          attacker: attacker.personaId, target: "challenger",
+          pair: `${attacker.personaId}-challenger`, pass: Math.floor(i / opponents.length) + 1,
+        });
+      } else {
+        roundPlan.push({ attacker: userCampId, target: "challenger", pair: "self", pass: 1 });
+      }
     }
+
+    const hp = {};
+    finalCamps.forEach((camp) => {
+      const before = Number((debate.hp || {})[camp.campId]);
+      hp[camp.campId] = Number.isFinite(before) && before > 0 ? before : CAMP_HP_MAX;
+    });
+    const rivalLabel = rivals.length === 0 ? "没人"
+      : (rivals.length === 1 ? rivals[0].label : `${rivals.length} 派`);
+
     return {
       ...debate,
       debateId: `d_${Date.now().toString(36)}`,
       state: "in_progress",
       personas: [...others, challenger],
       rounds: [],
-      challengerClaim: body,
+      challengerClaim: mine.claim,
+      challengerWhy: mine.why,
+      challengerCond: mine.cond,
+      challengerCampId: userCampId,
       stance: {
         ok: true,
         mode: "challenge",
-        object: stance.object || "这件事",
-        axis: `${consensusLabel} vs 你`,
+        object: stance.object || "",
+        axis: `${userCamp.label} vs ${rivalLabel}`.slice(0, 40),
         proposition: stance.proposition || { question: debate.topicQuery || "" },
-        camps: [crowdCamp, youCamp],
+        camps: finalCamps,
         sidelines: [],
         fuse: null,
-        note: "你是孤胆反方：共识派会一个个回你，随时插话回击。",
+        rebuttals: [],
+        note: `你带着自己的立场上场，${rivals.length === 1 ? "对面这一派" : `对面 ${rivals.length} 派`}会轮番来打你。`,
         stats: stance.stats || null,
       },
       roundPlan,
       roundTotal: roundPlan.length,
-      hp: { consensus: CAMP_HP_MAX, you: CAMP_HP_MAX },
+      hp,
       hpMax: CAMP_HP_MAX,
       stampDamage: STAMP_DAMAGE,
     };
@@ -1060,7 +1173,22 @@ export function createDebateEngine({ llm = null } = {}) {
     return parseRebuttals(outcome.value);
   }
 
-  return { createDebate, runRound, runUserTurn, startChallenge, refineCamps, suggestRebuttals, mode };
+  // 约束适配：交给独立接口调用（不占轮次预算，失败就只少一个标注）
+  async function checkFits(debate, items, { budgetMs = 12000 } = {}) {
+    const constraints = Array.isArray(debate && debate.constraints) ? debate.constraints : [];
+    if (!constraints.length || typeof llm !== "function") return [];
+    const list = (Array.isArray(items) ? items : [])
+      .filter((item) => item && Number.isInteger(Number(item.index)) && String(item.text || "").trim())
+      .map((item) => ({ index: Number(item.index), attacker: String(item.attacker || ""), text: String(item.text) }));
+    if (!list.length) return [];
+    const rows = await judgeFits(list, llm, budgetMs, constraints);
+    return rows.map((row) => {
+      const item = list[row.i - 1];
+      return item ? { index: item.index, attacker: item.attacker, fit: row.fit, fitWhy: row.why } : null;
+    }).filter(Boolean);
+  }
+
+  return { createDebate, runRound, runUserTurn, startChallenge, refineCamps, suggestRebuttals, suggestUserStance, checkFits, mode };
 }
 
 // 解析「主持人起的名字」：优先按「序号|口号|主张」的行格式；顺手兼容 JSON。
@@ -1619,7 +1747,53 @@ export function stampsModeFromEnv(env = process.env) {
   return ["rule", "fast", "off", "none"].includes(raw) ? "rule" : "batch";
 }
 
+// 从批量裁判的同一份回包里取「约束适配」——不额外调用模型
+
+// ===================== 约束适配（独立 1 次调用，与血条无关） =====================
+// 为什么不塞进批量裁判：实测过，加了约束段模型就开始写分析、不再吐 JSON，
+// 会把谬误判定一起废掉（= 可能错扣血）。所以单独调用、单独预算、失败就当作没判。
+async function judgeFits(items, llm, budgetMs, constraints) {
+  const block = constraintLines(constraints);
+  if (!block || !items.length) return [];
+  const lines = items.map((item, i) => `【${i + 1}】${String(item.text || "").slice(0, 60)}`).join("\n");
+  const system = [
+    "你是读者视角的检查员。下面是几条辩论发言，请判断每条放在这位读者的约束下还站不站得住。",
+    "读者约束：",
+    block,
+    "判定只有三种：符合 / 不符合 / 没谈到。",
+    "只有这条发言的论据和他的约束直接冲突（例如他要求 6 个月回本、发言只谈旺季日流水）才写「不符合」；",
+    "说不清、或者发言没涉及他的约束，一律写「没谈到」。判不准就写「没谈到」，宁可漏判。",
+    "不许评价发言好坏，不许写分析。",
+    '只输出一行 JSON：{"fits":[{"i":1,"fit":"没谈到","why":""}]}，i 从 1 开始对应上面每条。',
+  ].join("\n");
+  const outcome = await withDeadline(llm({ system, user: lines }), budgetMs);
+  judgeFits.last = { timedOut: Boolean(outcome.timedOut), len: String(outcome.value || "").length };
+  if (outcome.timedOut || !outcome.value) return [];
+  const text = String(outcome.value).replace(/```json/giu, "").replace(/```/gu, "").trim();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    const braced = text.match(/\{[\s\S]*\}/u);
+    if (braced) {
+      try { data = JSON.parse(braced[0]); } catch { data = null; }
+    }
+  }
+  const rows = Array.isArray(data && data.fits) ? data.fits : [];
+  judgeFits.last.parsed = rows.length;
+  judgeFits.last.sample = String(outcome.value).slice(0, 160);
+  return rows
+    .map((row) => {
+      const i = Number(row && row.i);
+      const fit = String((row && row.fit) || "").trim();
+      const why = String((row && (row.why || row.fitWhy)) || "").replace(/\s+/gu, " ").trim().slice(0, 40);
+      return { i, fit, why };
+    })
+    .filter((row) => Number.isInteger(row.i) && row.i >= 1 && row.fit === FIT_NO && row.why);
+}
+
 async function stampBatch(items, llm, budgetMs) {
+
   const texts = items.map((item) => String(item.text || ""));
   const lines = items.map((item, i) => {
     const signals = detectFallacies({ text: texts[i] }, { text: item.heard || "" }).map((c) => c.fallacy);
@@ -1775,6 +1949,20 @@ async function dispatch(route, payload) {
       debate: refined,
     };
   }
+  if (route === "/api/debate/user-stance") {
+    // 用户下场前先问一句：按他填过的问卷，他自己的立场是什么
+    const { debate, profile } = payload || {};
+    const engine = getEngine();
+    if (typeof engine.suggestUserStance !== "function") return { ok: false, reason: "unsupported" };
+    return engine.suggestUserStance(debate, profile && typeof profile === "object" ? profile : {});
+  }
+  if (route === "/api/debate/fits") {
+    // 约束适配（不扣血、不占轮次预算）：前端在每次批量裁判之后单独问一次
+    const { debate, items } = payload || {};
+    const engine = getEngine();
+    if (typeof engine.checkFits !== "function") return { fits: [] };
+    return { fits: await engine.checkFits(debate, items) };
+  }
   if (route === "/api/debate/rebuttals") {
     // 用户点「我来当反方」才生成参考反驳：按需 1 次调用，不点不花钱
     const { debate } = payload || {};
@@ -1785,7 +1973,7 @@ async function dispatch(route, payload) {
   if (route === "/api/debate/challenge") {
     // 共识局的出口：用户当孤胆反方强行开战。
     // 这里一次把「建局面 + 第一轮」都做完，前端拿到就能直接上舞台，不用再点一下「下一轮」。
-    const { debate, claim } = payload || {};
+    const { debate, claim, why, cond, constraints, stance: userStance } = payload || {};
     if (!debate || !Array.isArray(debate.personas)) {
       throw new HttpError(400, "invalid_params", "缺少 debate，或 debate.personas 不是数组");
     }
@@ -1795,7 +1983,18 @@ async function dispatch(route, payload) {
     }
     let started = null;
     try {
-      started = engine.startChallenge(debate, claim);
+      // 优先用「问卷推出来的立场」，没有就退回用户手写的那句
+      const mine = userStance && userStance.claim
+        ? { claim: userStance.claim, why: userStance.why || why || "", cond: userStance.cond || cond || "" }
+        : { claim, why: why || "", cond: cond || "" };
+      started = engine.startChallenge(debate, mine);
+      // 约束挂在这一局上：批量裁判会顺手判「这条论据对你成立吗」，但**不影响血条**
+      if (Array.isArray(constraints)) {
+        started.constraints = constraints
+          .filter((item) => item && item.text)
+          .slice(0, 2)
+          .map((item) => ({ text: String(item.text).slice(0, 30), from: String(item.from || "").slice(0, 20) }));
+      }
     } catch (error) {
       if (error instanceof RangeError) throw new HttpError(400, "invalid_claim", error.message);
       throw error;
@@ -1851,9 +2050,11 @@ async function dispatch(route, payload) {
   }
   if (route === "/api/debate/author/chat") {
     // 与这个角色对话/辩论：1 次模型调用，答案必须落在原文里
-    const { persona, question, history } = payload || {};
+    const { persona, question, history, userProfile } = payload || {};
     const result = await chatWithAuthor({
       persona, question, history: Array.isArray(history) ? history : [], llm: getSharedLlm(),
+      // 这位读者填过的情景（问卷摘要）：让帖主针对他的条件回答，而不是泛泛而谈
+      userProfile: typeof userProfile === "string" ? userProfile : "",
     });
     if (!result.ok) throw new HttpError(result.code === "empty_question" ? 400 : 503, result.code, "这个角色暂时答不上话，稍后再试");
     return result;

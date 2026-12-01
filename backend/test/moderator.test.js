@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createDebateEngine } from "../debate.js";
 import { buildDigest } from "../digest.js";
+import { scoreClaimReadability, pickReadableClaim, parseUserStance, buildUserStancePrompt } from "../stance-extract.js";
 
 const QUESTION = "手里有 50 万，要不要辞职去开店？";
 function post(contentId, summary, votes = 0) {
@@ -224,4 +225,136 @@ test("startChallenge：空话/太短直接拒绝，不静默开一场空战", ()
   assert.throws(() => engine.startChallenge(debate, ""), /至少/);
   assert.throws(() => engine.startChallenge(debate, "嗯"), /至少/);
   assert.throws(() => engine.startChallenge(debate, "x".repeat(130)), /120/);
+});
+
+
+// ---------- 用户立场：从问卷推算，并按立场并入同派 ----------
+test("suggestUserStance：只给「关注角度 + 两个方向候选」，不替用户选立场", async () => {
+  // 用户拍板：问卷问的是「关注什么」，推不出「站哪边」——AI 只能给角度和两侧候选。
+  const llm = async ({ system, user }) => {
+    if (String(system).includes("格式化工具") && String(user).includes("问卷")) {
+      return JSON.stringify({
+        angle: "关注岗位数量的实际变化",
+        options: [
+          { side: "一边", claim: "初级岗会被压缩，但程序员总数还在涨" },
+          { side: "另一边", claim: "岗位数量会持续减少，入行门槛越来越高" },
+        ],
+      });
+    }
+    return JSON.stringify({ say: "x" });
+  };
+  const engine = createDebateEngine({ llm });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  const result = await engine.suggestUserStance(debate, {
+    answers: [{ question: "关注重点", options: ["职业岗位数量变化"] }],
+  });
+  assert.equal(result.ok, true);
+  assert.ok(result.angle.includes("岗位"), "角度要来自他的选项：" + result.angle);
+  assert.equal(result.options.length, 2, "要给两个候选，不是一个结论");
+  assert.equal(result.stance, undefined, "不能再直接给一个立场");
+  assert.ok(result.options.every((item) => item.claim.length >= 6));
+});
+
+test("suggestUserStance：模型不可用或总结不出来时返回 ok:false，绝不把问卷选项硬拼成观点", async () => {
+  // 用户拍板：问卷信息不够旗帜鲜明时，不能直接把答案当观点，必须由模型总结；
+  // 总结不了就让前端退回「自己写一句 / 挑个角度」。
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  const noModel = await engine.suggestUserStance(debate, {
+    summary: "围绕这次选择，你最不希望妥协的是什么：不占用太多时间精力",
+  });
+  assert.equal(noModel.ok, false, "没有模型时不许硬拼");
+  assert.equal(noModel.reason, "llm_off");
+
+  const chatty = createDebateEngine({
+    llm: async () => JSON.stringify({ claim: "看不出来", why: "", cond: "" }),
+  });
+  const tooShort = await chatty.suggestUserStance(debate, { summary: "预算：每月 3000 元" });
+  assert.equal(tooShort.ok, false, "主张不成立时也不许硬上");
+
+  const empty = await engine.suggestUserStance(debate, {});
+  assert.equal(empty.reason, "no_profile", "没有问卷就直接说不");
+});
+
+test("startChallenge：用户始终独立成席（不给他划阵营），各派轮番打他", () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  debate.stance.camps[0].headline = "该开店，位置空着就是在等人";
+  debate.stance.camps[0].label = "该开店，位置空着就是在等人";
+  debate.personas[0].campId = debate.stance.camps[0].campId;
+  const out = engine.startChallenge(debate, {
+    claim: "该开店，位置空着就是在等人，越等越贵",
+    why: "租金只会涨",
+    cond: "现金流能撑半年",
+  });
+  // 即使用户的话和第一派很像，也不并进去：并错派比不并派更糟（用户拍板）
+  assert.equal(out.challengerCampId, "you");
+  const challenger = out.personas.find((p) => p.personaId === "challenger");
+  assert.equal(challenger.campId, "you");
+  assert.equal(challenger.camp, "你（自己的立场）");
+  assert.equal(challenger.why, "租金只会涨");
+  assert.equal(challenger.cond, "现金流能撑半年");
+  // 原来的几派原样保留，你的这一席是新增的
+  const userCamp = out.stance.camps.find((camp) => camp.campId === "you");
+  assert.ok(userCamp, "要有你自己那一席");
+  assert.equal(userCamp.claim, undefined);
+  assert.equal(userCamp.headline, "该开店，位置空着就是在等人，越等越贵");
+  // 每一轮都打在你这席上，没有任何「自己人打自己人」
+  assert.ok(out.roundPlan.every((step) => step.target === "challenger"));
+});
+
+
+// ---------- 用户立场的可读性：绕口 / 塞满细节的句子一律不要 ----------
+test("可读性：绕口的双重否定、塞家底的句子判为不可读", () => {
+  const bad1 = scoreClaimReadability("不认可以等AI取代程序员，该先保住现金流并验证稳定顾客，家里有小孩。");
+  assert.equal(bad1.readable, false, "绕口 + 太长 + 塞细节，应该判不可读");
+  assert.ok(bad1.problems.length >= 2);
+  const bad2 = scoreClaimReadability("有小孩且现金流不能断时，不该辞职进大厂，应考公务员");
+  assert.equal(bad2.readable, false, "家庭细节塞进主张，应该判不可读");
+  const bad3 = scoreClaimReadability("取决于能否找到稳定顾客");
+  assert.equal(bad3.readable, false, "「取决于能否」这种绕口写法应该判不可读");
+  const good = scoreClaimReadability("先保住现在的工作，别急着赌AI换赛道");
+  assert.equal(good.readable, true, "人话应该通过：" + JSON.stringify(good.problems));
+});
+
+test("可读性：两侧候选都会过体检，病句被丢掉", () => {
+  const parsed = parseUserStance(JSON.stringify({
+    angle: "关注岗位数量",
+    options: [
+      { side: "一边", claim: "整体不会整体消失，却会按资历把程序员重新分层" },
+      { side: "另一边", claim: "岗位数量会持续减少，入行门槛越来越高" },
+    ],
+  }));
+  assert.equal(parsed.options.length, 1, "病句候选要被丢掉");
+  assert.equal(parsed.options[0].claim, "岗位数量会持续减少，入行门槛越来越高");
+  assert.equal(parsed.dropped.length, 1);
+  assert.ok(pickReadableClaim(["取决于能否找到稳定顾客", "视情况而定"]) === null);
+});
+
+// ---------- 立场必须从「问卷勾选的维度」推出来 ----------
+test("用户角度 prompt：带上他勾的题与选项，并明确「问卷只反映关注点」", () => {
+  const prompt = buildUserStancePrompt("AI 会不会取代程序员", {
+    topic: "AI取代程序员",
+    answers: [
+      { question: "关注重点", options: ["职业岗位数量变化"] },
+      { question: "核心议题", options: ["初级与资深程序员差异"] },
+    ],
+  });
+  assert.ok(prompt.includes("职业岗位数量变化"), "要带上他勾的选项原文");
+  assert.ok(prompt.includes("问卷问的是他关注什么"), "要说明问卷只反映关注点");
+  assert.ok(prompt.includes("方向相反"), "要要求给两侧候选");
+  assert.ok(prompt.includes("不许从"), "要禁止「关注什么 → 认为什么」的跳跃");
+});
+
+test("用户角度解析：返回 angle 和两侧候选，且不带单一结论", () => {
+  const parsed = parseUserStance(JSON.stringify({
+    angle: "先算时间与机会成本",
+    options: [
+      { side: "一边", claim: "30岁考研可行，但在职读更稳妥" },
+      { side: "另一边", claim: "30岁脱产考研不划算，三年机会成本太高" },
+    ],
+  }));
+  assert.equal(parsed.angle, "先算时间与机会成本");
+  assert.equal(parsed.options.length, 2);
+  assert.equal(parsed.claim, undefined, "不再有「采用的那一句」");
 });

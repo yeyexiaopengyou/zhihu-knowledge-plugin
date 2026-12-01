@@ -410,7 +410,7 @@ export function buildFallacyBatchSystem(count) {
     "",
     `只输出 JSON，不要解释：{"results":[{"i":1,"fallacy":"名字或 无","evidence":"逐字来自该条发言的片段"}]}`,
     `results 必须正好 ${count} 条，i 从 1 开始，按顺序对应上面每条发言；判不出的那条写 {"i":n,"fallacy":"无"}。`,
-  ].join("\n");
+    ].join("\n");
 }
 
 // 解析批量裁判输出：逐条校验「名字合法 + 证据是这句的子串」，不合格的那条当作「无」
