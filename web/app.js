@@ -13736,8 +13736,29 @@ function onFoxLeftClick() {
     flashBubble(lines[Math.floor(Math.random() * lines.length)], 1000);
     return;
   }
+  holdPetFeet();
   if (isPetMoodOpen()) closePetMood();
   else openPetMood();
+}
+
+/* 单击桌宠只该开关表情面板，**不该让它挪窝**。
+   面板开关会把气泡 display:none / 显示回来，#pet 高度随之变化，历史上就有过
+   跟随中的看山被顶回右下角的 bug（高度差没补、或补错方向都会挪位）。
+   ResizeObserver 已经按「保住底边」修过了，这里再兜一层：
+   下一帧比对「脚底」坐标，位移超过 12px 且不是在拖拽 / 摔落 / 回家，就放回原处。
+   正常跟随时一帧最多走几 px，不会误触。 */
+function holdPetFeet() {
+  const x = pet.x;
+  if (x == null || pet.y == null) return;
+  const feet = pet.y + petSize().h;
+  requestAnimationFrame(() => {
+    if (pet.x == null) return;
+    if (pet.dragging || pet.mode === "held" || pet.mode === "falling" ||
+        pet.mode === "tumble" || pet.mode === "rub" || pet.mode === "goHome") return;
+    const { h } = petSize();
+    if (Math.abs(pet.x - x) <= 12 && Math.abs(pet.y + h - feet) <= 12) return;
+    setPetPos(x, feet - h);
+  });
 }
 
 function onBubbleClick() {
@@ -13788,13 +13809,17 @@ function bindPet() {
        2) 高度变大时底边跑出屏幕，半个身子看不见。
      所以这里统一「保住底边」：高度差多少就把 top 反向补多少。
      贴在右下角时底边本来就固定在 PET_HOME_BOTTOM，补完自然还是贴边；
-     跟随中被拖到半路时也不会被拽回角落 —— 用户实测的「跟着我时单击桌宠
-     就瞬移回右下角」，根因就是 openPetMood 把气泡 display:none 让盒子变矮，
-     旧逻辑只要 mode 是 idle 就按新尺寸重新贴边。 */
+     跟随中被拖到半路时也不会被拽回角落。
+
+     注意两件事，都踩过：
+     · 不能写成「按新尺寸重新贴回 homePos()」。openPetMood 会把气泡 display:none
+       让盒子变矮，旧逻辑只要 mode 是 idle 就重新贴边 —— 跟随中单击桌宠会瞬移回角落。
+     · 不能按 mode 过滤。关面板时气泡回来，thinkPet 往往已经把 mode 切成 follow，
+       过滤掉就漏补，看山会原地掉 61px（气泡高度）。补 top 在任何 mode 下都安全：
+       跟随 / 回家 / 掉落每帧都会自己重算坐标，覆盖掉也无所谓。 */
   if (typeof ResizeObserver === "function" && !root.dataset.homeWatch) {
     root.dataset.homeWatch = "1";
     new ResizeObserver(() => {
-      if (pet.mode !== "idle" && pet.mode !== "stare") return;
       if (pet.anchorH == null) return;
       const { h } = petSize();
       const delta = h - pet.anchorH;
@@ -13818,6 +13843,7 @@ function bindPet() {
   $("pet-bubble").addEventListener("click", (event) => {
     event.stopPropagation();
     if (pet.dragged) return;
+    holdPetFeet();
     closePetMenu();
     closePetMood();
     onBubbleClick();
