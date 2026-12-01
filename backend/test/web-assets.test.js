@@ -57,3 +57,16 @@ test("页面资产：web/ 下不存在过期的 mock 预览页（旧四框假数
     .filter((name) => PAGES.includes(name));
   assert.deepEqual(dead, [], `这些旧预览页会让人以为线上还是旧版界面，已删除，别再加回来：${dead.join("、")}`);
 });
+
+test("版本号：manifest.json 的 version 必须和 app.js 里的 PET_BUILD 一致", () => {
+  const manifest = JSON.parse(readFileSync(path.join(WEB_DIR, "manifest.json"), "utf8"));
+  const app = readFileSync(path.join(WEB_DIR, "app.js"), "utf8");
+  const match = app.match(/const PET_BUILD = "([\w.-]+)";/);
+  assert.ok(match, "app.js 里找不到 PET_BUILD 常量");
+  assert.equal(
+    match[1],
+    manifest.version,
+    "改版本号时 manifest.json 和 PET_BUILD 必须一起改：右键菜单底部显示的是 PET_BUILD，"
+      + "两边不一致的话排查「是不是还在跑旧代码」会被误导",
+  );
+});

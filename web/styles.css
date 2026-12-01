@@ -1720,6 +1720,18 @@ html[data-theme="dark"][data-surface="app"] .pet.is-held #pet-canvas {
 .pet-menu li { margin: 0; }
 .pet-menu li[hidden] { display: none !important; }
 
+/* 构建号：让「是不是还在跑旧代码」不用开 DevTools 就能看出来 */
+.pet-menu-build {
+  margin-top: 4px;
+  padding: 5px 8px 1px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: .02em;
+  user-select: none;
+}
+
 .pet-menu button {
   display: block;
   width: 100%;

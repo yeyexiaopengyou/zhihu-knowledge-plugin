@@ -873,6 +873,10 @@ const DRAG_THRESHOLD = 8;
 const PET_PAD = 8;
 const PET_HOME_RIGHT = 18;
 const PET_HOME_BOTTOM = 12;
+/* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
+   backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
+   不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
+const PET_BUILD = "0.1.61";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
@@ -13029,13 +13033,7 @@ function ensurePetXY() {
   const r = $("pet").getBoundingClientRect();
   pet.x = r.left;
   pet.y = r.top;
-  petRememberAnchor();
-}
-
-/* 记下「这一次定位时盒子有多高」。ResizeObserver 靠它算高度差 —— 气泡显隐 /
-   换行都会改高度，差值要补到 top 上才能保住底边。 */
-function petRememberAnchor() {
-  pet.anchorH = $("pet").offsetHeight || 120;
+  pet.gapBottom = window.innerHeight - r.bottom;
 }
 
 function clampPet(x, y) {
@@ -13046,16 +13044,25 @@ function clampPet(x, y) {
   };
 }
 
+/* 定位**锚底边**，不用 top。
+   #pet 的高度是内容撑出来的（气泡显示 / 换行 / 坐骑贴图），而看山本体是最后一个
+   子元素 —— 只要底边钉住，高度怎么变都不会移动看山本体。用 top 定位时高度一变
+   就会把本体顶下去（气泡一冒出来掉 43px、关表情面板掉 61px），历史上为此写过
+   ResizeObserver 补偿，补偿漏一次就变成「单击桌宠瞬移回右下角」。
+   这里直接从根上消掉：left + bottom 定位，底边距记在 pet.gapBottom 里。
+   pet.y 仍然缓存「盒子顶边」给跟随 / 边界夹取用，靠 ResizeObserver 同步。 */
 function setPetPos(x, y) {
   const el = $("pet");
   const next = clampPet(x, y);
+  const { h } = petSize();
+  const gap = window.innerHeight - next.y - h;
   el.style.left = `${next.x}px`;
-  el.style.top = `${next.y}px`;
   el.style.right = "auto";
-  el.style.bottom = "auto";
+  el.style.top = "auto";
+  el.style.bottom = `${gap}px`;
   pet.x = next.x;
   pet.y = next.y;
-  petRememberAnchor();
+  pet.gapBottom = gap;
 }
 
 function syncPetClass() {
@@ -13322,6 +13329,8 @@ function openWorkbenchSlot(key) {
 function syncPetMenuItems() {
   const menu = $("pet-menu");
   if (!menu) return;
+  const build = $("pet-build");
+  if (build) build.textContent = `v${PET_BUILD}`;
   const entryOnly = state.view === "entry";
   menu.querySelectorAll("li").forEach((item) => {
     const act = item.querySelector("button[data-act]");
@@ -13803,28 +13812,17 @@ function bindPet() {
   syncFollowLabels();
   pet.nextThink = performance.now() + 5000;
   requestAnimationFrame(tickPet);
-  /* #pet 的高度是内容撑出来的（气泡显示 / 换行），而位置靠 left/top 定。
-     高度一变就有两个坑：
-       1) 顶边钉住不动 → 气泡冒出来时看山被往下推、气泡消失时往上飘；
-       2) 高度变大时底边跑出屏幕，半个身子看不见。
-     所以这里统一「保住底边」：高度差多少就把 top 反向补多少。
-     贴在右下角时底边本来就固定在 PET_HOME_BOTTOM，补完自然还是贴边；
-     跟随中被拖到半路时也不会被拽回角落。
-
-     注意两件事，都踩过：
-     · 不能写成「按新尺寸重新贴回 homePos()」。openPetMood 会把气泡 display:none
-       让盒子变矮，旧逻辑只要 mode 是 idle 就重新贴边 —— 跟随中单击桌宠会瞬移回角落。
-     · 不能按 mode 过滤。关面板时气泡回来，thinkPet 往往已经把 mode 切成 follow，
-       过滤掉就漏补，看山会原地掉 61px（气泡高度）。补 top 在任何 mode 下都安全：
-       跟随 / 回家 / 掉落每帧都会自己重算坐标，覆盖掉也无所谓。 */
+  /* #pet 的高度是内容撑出来的（气泡显示 / 换行 / 坐骑贴图异步加载），定位用的是
+     left + bottom（见 setPetPos），所以高度变化**不会**移动看山本体。
+     这里只做一件事：把缓存的 pet.y（盒子顶边）跟着高度同步一下，
+     否则跟随 / 边界夹取会用到过期的顶边坐标。
+     注意：不要在这里写 DOM 位置。以前这里写过「按新尺寸贴回 homePos()」，
+     结果跟随中单击桌宠（openPetMood 隐藏气泡 → 盒子变矮）就瞬移回右下角。 */
   if (typeof ResizeObserver === "function" && !root.dataset.homeWatch) {
     root.dataset.homeWatch = "1";
     new ResizeObserver(() => {
-      if (pet.anchorH == null) return;
-      const { h } = petSize();
-      const delta = h - pet.anchorH;
-      if (Math.abs(delta) < 0.5) return;
-      setPetPos(pet.x, pet.y - delta);
+      if (pet.gapBottom == null) return;
+      pet.y = window.innerHeight - pet.gapBottom - petSize().h;
     }).observe(root);
   }
 
@@ -13962,7 +13960,12 @@ function bindPet() {
   window.addEventListener("resize", () => {
     syncChromeHeight();
     if (pet.x == null) return;
-    setPetPos(pet.x, pet.y);
+    /* 窗口尺寸变了要按「底边距」重算，不能直接沿用旧的顶边坐标，
+       否则贴角的看山会跑到屏幕外面去。 */
+    const y = pet.gapBottom != null
+      ? window.innerHeight - pet.gapBottom - petSize().h
+      : pet.y;
+    setPetPos(pet.x, y);
   });
 
   idleBlinkTimer = window.setInterval(() => {
