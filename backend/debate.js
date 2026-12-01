@@ -950,14 +950,20 @@ export function createDebateEngine({ llm = null } = {}) {
     const question = (debate && debate.stance && debate.stance.proposition && debate.stance.proposition.question)
       || (debate && debate.topicQuery) || "";
     if (!question) return { ok: false, reason: "no_question" };
+    const answers = Array.isArray(profile && profile.answers) ? profile.answers : [];
+    const answerText = answers
+      .map((item) => [item && item.question, ...((item && item.options) || [])].filter(Boolean).join("："))
+      .join("；");
     const hasProfile = Boolean(
-      String(profile && profile.summary || "").trim()
+      answerText.trim()
+      || String(profile && profile.summary || "").trim()
       || (profile && Array.isArray(profile.customAngles) && profile.customAngles.length)
       || (profile && Array.isArray(profile.facts) && profile.facts.length),
     );
     if (!hasProfile) return { ok: false, reason: "no_profile" };
     // 问卷只填了「不确定 / 暂不提供」这类空信息：别再花一次调用硬编立场
     const meaningful = [
+      answerText,
       String(profile.summary || ""),
       ...(Array.isArray(profile.customAngles) ? profile.customAngles : []),
       ...(Array.isArray(profile.facts) ? profile.facts : []),

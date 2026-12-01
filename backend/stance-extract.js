@@ -431,38 +431,55 @@ export function pickReadableClaim(claims) {
 //   { summary: '情景：…；关注点：…', attributes: [{name,value}], customAngles: ['…'], facts: ['…'] }
 // 用户立场的 prompt：要**人话**，而且一次给两个候选，代码挑更好读的那句。
 // 之前的问题是模型写出「不认可以等AI取代程序员」——句子本身就不通，用户看不懂。
+// 用户立场的 prompt：**必须从这份问卷的具体维度和他的选择出发**，而不是泛泛地劝一句。
+// 队友的意思：问卷里问的是「关注重点 / 最不希望妥协的 / 现在准备到哪一步 / 更想先解决哪个疑问」，
+// 用户勾了什么，就决定了他站在哪个角度——立场应该是这些维度的结论，而不是凭空一句建议。
 export function buildUserStancePrompt(question, profile = {}) {
+  const answers = Array.isArray(profile.answers) ? profile.answers : [];
   const summary = String(profile.summary || "").trim().slice(0, 400);
   const angles = (profile.customAngles || []).map((item) => String(item).trim()).filter(Boolean).slice(0, 6);
   const facts = (profile.facts || []).map((item) => String(item).trim()).filter(Boolean).slice(0, 6);
+  const topic = String(profile.topic || "").trim().slice(0, 40);
+
   const lines = [
     `主问题：《${question}》`,
     "",
-    "这位读者填过一份情景问卷。**问卷答案只是背景条件，不是他的观点**：",
-    summary ? `· 问卷摘要：${summary}` : "· 问卷摘要：（未填写）",
-    angles.length ? `· 他自己补充的角度：${angles.join("；")}` : "",
-    facts.length ? `· 问题里已明确的条件：${facts.join("；")}` : "",
+    "这位读者刚填完一份情景问卷。下面是**他勾的每一道题和选项**（这就是他的角度来源）：",
+  ];
+  if (answers.length) {
+    answers.forEach((item, index) => {
+      lines.push(`  ${index + 1}. 问：${item.question}`);
+      lines.push(`     他选：${(item.options || []).join("、")}`);
+    });
+  } else {
+    lines.push("  （问卷没有勾选，只有下面的补充）");
+  }
+  if (topic) lines.push(`问卷主题：${topic}`);
+  if (facts.length) lines.push(`问题里已明确的条件：${facts.join("；")}`);
+  if (angles.length) lines.push(`他自己补充的角度：${angles.join("；")}`);
+  if (summary) lines.push(`（系统摘要，可参考：${summary}）`);
+
+  lines.push(
     "",
-    "请你**综合这些情况**，写出这位读者在**主问题**上的立场。",
+    "任务：**根据他勾的这几道题**，得出他在这场争论里站的角度，并写成一个普通人的立场。",
     "",
-    "要求（重点是让人一眼看懂）：",
-    "· 写 2 个候选，每句 12–28 字，必须像正常人说话，一个逗号以内；",
-    "· 必须**直接回答主问题**：该做 / 不该做 / 什么条件下才做；",
-    "· 读者没看过问卷也要看得懂——不许出现他的家庭情况、存款、月薪这些细节（那些放 why）；",
+    "输出三个字段：",
+    "· angle：他的角度/关注点，8–14 字，从他的选项里提炼（例如「先保现金流」「先把门槛搞清楚」「先小步验证」）；",
+    "· claims：2 个候选立场，每句 12–28 字，必须**直接回答主问题**、一个逗号以内、像人话；",
+    "· why：≤20 字，说明为什么这么选（这里可以写他的处境，例如家里开销大）；",
+    "· cond：≤16 字，他的前提或保留，没有就空字符串。",
+    "",
+    "硬性要求：",
+    "· 立场必须能看出**是那他勾的这些维度推出来的**（关注点、约束、准备程度、想先解决什么），",
+    "  不许写成放之四海皆准的建议，也不许跟他勾的选项相反；",
+    "· 不许照抄选项原文当主张；不许把家庭/存款/月薪细节塞进 claims（放 why）；",
     "· 不许绕口：禁止「不认可以…」「不认为可以…」「取决于能否…」「视情况而定」这类写法；",
-    "· why：≤20 字，说明为什么这么选（这里可以写他的处境）；cond：≤16 字，前提或保留，没有就空。",
-    "",
-    "正例（主问题：AI 会不会取代程序员）",
-    '{"claims":["先保住现在的工作，别急着赌AI换赛道","AI短期替代不了有经验的程序员，先别转行"],"why":"断了现金流家里扛不住","cond":"等收入稳定再考虑转型"}',
-    "",
-    "反例（**不要**这样写）",
-    "· 不认可以等AI取代程序员 ✅ 不通顺",
-    "· 有小孩且现金流不能断时，不该辞职进大厂，应考公务员 ✅ 细节塞太多、太长",
+    "· 如果这些选项太泛、推不出明确立场（例如全选「不确定 / 暂不提供」），输出 {\"claims\":[]}。",
     "",
     "只输出这一行 JSON，不要解释：",
-    '{"claims":["…","…"],"why":"…","cond":""}',
-  ];
-  return lines.filter((line) => line !== "").join("\n");
+    '{"angle":"…","claims":["…","…"],"why":"…","cond":""}',
+  );
+  return lines.join("\n");
 }
 
 export function parseUserStance(answer) {
@@ -476,17 +493,16 @@ export function parseUserStance(answer) {
     if (braced) { try { data = JSON.parse(braced[0]); } catch { data = null; } }
   }
   if (!data || typeof data !== "object") return null;
-  // 两种回包都收：{claims:[…]} 或 {claim:"…"}
   const claims = Array.isArray(data.claims)
     ? data.claims.map((item) => tidyClaim(item)).filter(Boolean)
     : [tidyClaim(data.claim)].filter(Boolean);
-  if (!claims.length) return null;
+  const angle = tidyClaim(data.angle).slice(0, 16);
   const why = tidyClaim(data.why).slice(0, 24);
   const cond = tidyClaim(data.cond).slice(0, 20);
-  // 挑最好读的那句；都不可读就返回 null（由上层判定「信息不足」，不硬上）
+  if (!claims.length) return { angle, claims: [], why, cond, claim: null };
+  // 挑最好读的那句；都不可读就返回 null（由上层判定「不硬上」）
   const readable = pickReadableClaim(claims);
-  if (!readable) return { claims, why, cond, readable: null };
-  return { claims, claim: readable, why, cond, readable };
+  return { angle, claims, claim: readable, why, cond };
 }
 
 // 问卷为空时的确定性兜底：用他选的「最不希望妥协」+ 主问题拼一句，至少比空白强。

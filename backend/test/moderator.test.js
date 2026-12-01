@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createDebateEngine } from "../debate.js";
 import { buildDigest } from "../digest.js";
-import { scoreClaimReadability, pickReadableClaim, parseUserStance } from "../stance-extract.js";
+import { scoreClaimReadability, pickReadableClaim, parseUserStance, buildUserStancePrompt } from "../stance-extract.js";
 
 const QUESTION = "手里有 50 万，要不要辞职去开店？";
 function post(contentId, summary, votes = 0) {
@@ -329,4 +329,36 @@ test("可读性：多个候选里挑最好读的那句；全不可读就返回 n
   }));
   assert.equal(parsed.claim, "先保住现在的工作，别急着赌AI换赛道");
   assert.equal(parsed.claims.length, 2);
+});
+
+
+// ---------- 立场必须从「问卷勾选的维度」推出来 ----------
+test("用户立场 prompt：必须逐条带上「问什么 + 他选了什么」，并要求产出角度", () => {
+  const prompt = buildUserStancePrompt("AI 会不会取代程序员", {
+    topic: "35岁转行",
+    answers: [
+      { question: "你最不希望妥协的是什么", options: ["现金流不能断", "不占用太多业余时间"] },
+      { question: "更希望先解决哪个疑问", options: ["能不能边工作边试"] },
+    ],
+    customAngles: ["家里有小孩"],
+  });
+  assert.ok(prompt.includes("现金流不能断"), "要带上他勾的选项原文");
+  assert.ok(prompt.includes("能不能边工作边试"), "两道题都要带上");
+  assert.ok(prompt.includes("angle"), "要模型给出角度");
+  assert.ok(prompt.includes("必须能看出"), "要说明立场得从这些维度推出来");
+  assert.ok(!prompt.includes("只依据上面这些情况推断，不许编造"), "旧版泛泛的措辞应该被替换");
+});
+
+test("用户立场解析：带 angle，并且从多个候选里挑好读的那句", () => {
+  const parsed = parseUserStance(JSON.stringify({
+    angle: "先保现金流",
+    claims: ["不认可以等AI取代程序员，家里有小孩", "先边上班边看，别急着转行"],
+    why: "家里开销大", cond: "业余时间先试",
+  }));
+  assert.equal(parsed.angle, "先保现金流");
+  assert.equal(parsed.claim, "先边上班边看，别急着转行");
+  assert.equal(parsed.cond, "业余时间先试");
+  // 全不可读 → claim 为 null，交给用户自己写
+  const bad = parseUserStance(JSON.stringify({ angle: "不确定", claims: ["取决于能否找到稳定顾客"], why: "", cond: "" }));
+  assert.equal(bad.claim, null);
 });

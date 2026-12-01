@@ -53,7 +53,7 @@
   })();
 </script>
 <script src="./pixel-hero.js?v=4"></script>
-<script src="./debate-stage.js?v=34"></script>
+<script src="./debate-stage.js?v=35"></script>
 <script>
 (async function () {
   var params = new URLSearchParams(location.search);
@@ -91,7 +91,11 @@
   debate.rounds = data.rounds || [];
   // ?stub=1：这三个按钮接到本地真实接口（点「我来当反方」会真的去要参考反驳）
   var demoProfile = {
-    summary: "围绕这次选择，你最不希望妥协的是什么：现金流不能断；关注重点：先验证有没有稳定顾客",
+    topic: "35岁转行决策",
+    answers: [
+      { question: "你最不希望妥协的是什么", options: ["现金流不能断", "不占用太多业余时间"] },
+      { question: "你更希望先解决哪个疑问", options: ["能不能边工作边试"] }
+    ],
     customAngles: ["家里有小孩，不能半年没收入"],
     facts: ["手里有 50 万"]
   };

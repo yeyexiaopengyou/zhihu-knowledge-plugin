@@ -544,8 +544,12 @@
           self.userStance = stance;
           input.value = String(stance.claim);
           input.setSelectionRange(input.value.length, input.value.length);
-          var extra = [stance.why ? "凭什么：" + stance.why : "", stance.cond ? "条件：" + stance.cond : ""].filter(Boolean).join("；");
-          setNote("这是按你在问卷里填的情况推出来的立场" + (extra ? "（" + extra + "）" : "") + "，可以直接下场，也可以改。");
+          var extra = [
+            stance.angle ? "你的角度：" + stance.angle : "",
+            stance.why ? "凭什么：" + stance.why : "",
+            stance.cond ? "条件：" + stance.cond : "",
+          ].filter(Boolean).join("；");
+          setNote("根据你问卷里的选择" + (extra ? "（" + extra + "）" : "") + "，可以直接下场，也可以改。");
         }).catch(function () {
           setNote("AI 找不到反对派，那就你来当：挑一条下面的角度，或者自己写。");
           loadSuggestions();

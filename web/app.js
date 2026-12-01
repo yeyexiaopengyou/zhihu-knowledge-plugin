@@ -14390,18 +14390,33 @@ init();
 
   // 把问卷答案收成一份「用户画像」：下场时推立场、帖主回答时也看得到
   function debateUserProfile() {
-    const saved = questionnaireFlow && questionnaireFlow.saved;
+    const flow = questionnaireFlow;
+    const saved = flow && flow.saved;
     if (!saved) return null;
-    const angles = (questionnaireFlow.custom_angles || []).map(String).filter(Boolean).slice(0, 6);
+    const questions = (flow.result && flow.result.questionnaire && flow.result.questionnaire.questions) || [];
+    const selections = flow.selections || {};
+    // 结构化答案：题干 + 他勾的选项标签（这才是问卷真正的信息量）
+    const answers = questions.map((q) => {
+      const ids = Array.isArray(selections[q.id]) ? selections[q.id] : [];
+      const labels = ids.map((id) => {
+        const hit = (q.options || []).find((option) => option.id === id);
+        return hit && hit.label ? String(hit.label) : "";
+      }).filter(Boolean);
+      if (!labels.length) return null;
+      return { question: String(q.title || q.text || "").slice(0, 40), options: labels.slice(0, 3) };
+    }).filter(Boolean).slice(0, 6);
+    const angles = (flow.custom_angles || []).map(String).filter(Boolean).slice(0, 6);
     const facts = (saved.attributes || [])
       .filter((item) => item && item.source && item.source.type === "question_text")
       .map((item) => String(item.value || "")).filter(Boolean).slice(0, 6);
     const profile = {
+      topic: String((flow.result && flow.result.topic && flow.result.topic.label) || flow.query || "").slice(0, 40),
+      answers,
       summary: String(saved.summary || "").slice(0, 400),
       customAngles: angles,
       facts,
     };
-    if (!profile.summary && !profile.customAngles.length && !profile.facts.length) return null;
+    if (!profile.answers.length && !profile.summary && !profile.customAngles.length && !profile.facts.length) return null;
     return profile;
   }
 
@@ -14411,7 +14426,9 @@ init();
       window.__zhitanUserProfile = "";
       return "";
     }
-    const text = [profile.summary, ...profile.customAngles.map((item) => "补充：" + item)].filter(Boolean).join("；").slice(0, 300);
+    const qa = (profile.answers || []).map((item) => `${item.question}：${item.options.join("、")}`);
+    const text = [...qa, profile.summary, ...profile.customAngles.map((item) => "补充：" + item)]
+      .filter(Boolean).join("；").slice(0, 300);
     // 帖主卡片是独立文件，拿不到这里的闭包，挂到 window 上一份给它用
     window.__zhitanUserProfile = text;
     return text;
