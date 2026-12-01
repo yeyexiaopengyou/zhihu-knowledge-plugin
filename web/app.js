@@ -13029,6 +13029,13 @@ function ensurePetXY() {
   const r = $("pet").getBoundingClientRect();
   pet.x = r.left;
   pet.y = r.top;
+  petRememberAnchor();
+}
+
+/* 记下「这一次定位时盒子有多高」。ResizeObserver 靠它算高度差 —— 气泡显隐 /
+   换行都会改高度，差值要补到 top 上才能保住底边。 */
+function petRememberAnchor() {
+  pet.anchorH = $("pet").offsetHeight || 120;
 }
 
 function clampPet(x, y) {
@@ -13048,6 +13055,7 @@ function setPetPos(x, y) {
   el.style.bottom = "auto";
   pet.x = next.x;
   pet.y = next.y;
+  petRememberAnchor();
 }
 
 function syncPetClass() {
@@ -13774,16 +13782,24 @@ function bindPet() {
   syncFollowLabels();
   pet.nextThink = performance.now() + 5000;
   requestAnimationFrame(tickPet);
-  /* #pet 的高度是内容撑出来的：气泡换行、坐骑贴图异步加载都会让它变高，
-     而位置是靠 left/top 定的（贴边靠 bottom），一变高就有半个身子掉到屏幕外。
-     尺寸一变、只要它本来就待在家里（idle），就重新贴一次右下角。 */
+  /* #pet 的高度是内容撑出来的（气泡显示 / 换行），而位置靠 left/top 定。
+     高度一变就有两个坑：
+       1) 顶边钉住不动 → 气泡冒出来时看山被往下推、气泡消失时往上飘；
+       2) 高度变大时底边跑出屏幕，半个身子看不见。
+     所以这里统一「保住底边」：高度差多少就把 top 反向补多少。
+     贴在右下角时底边本来就固定在 PET_HOME_BOTTOM，补完自然还是贴边；
+     跟随中被拖到半路时也不会被拽回角落 —— 用户实测的「跟着我时单击桌宠
+     就瞬移回右下角」，根因就是 openPetMood 把气泡 display:none 让盒子变矮，
+     旧逻辑只要 mode 是 idle 就按新尺寸重新贴边。 */
   if (typeof ResizeObserver === "function" && !root.dataset.homeWatch) {
     root.dataset.homeWatch = "1";
     new ResizeObserver(() => {
-      if (pet.mode !== "idle") return;
-      const home = homePos();
-      if (Math.abs(pet.x - home.x) < 0.5 && Math.abs(pet.y - home.y) < 0.5) return;
-      setPetPos(home.x, home.y);
+      if (pet.mode !== "idle" && pet.mode !== "stare") return;
+      if (pet.anchorH == null) return;
+      const { h } = petSize();
+      const delta = h - pet.anchorH;
+      if (Math.abs(delta) < 0.5) return;
+      setPetPos(pet.x, pet.y - delta);
     }).observe(root);
   }
 
