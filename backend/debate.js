@@ -90,7 +90,6 @@ import {
   parseUserStance,
   fallbackUserStance,
   checkClaim,
-  sameStance,
 } from "./stance-extract.js";
 
 // 立场判定与「动态 N 派」都在 ./stance-plan.js：纯规则、零模型调用。
@@ -945,36 +944,42 @@ export function createDebateEngine({ llm = null } = {}) {
 
   // ===================== 用「你自己的立场」下场 =====================
   // 队友的建议：用户不该凭空当「反方」，而应带着问卷里填过的情景 / 关注点 / 约束下场。
-  // 这个函数就是「把问卷变成一句他自己的主张」（1 次调用，按需触发）。
+  // 注意（用户拍板）：这里必须**用大模型总结问卷**，不能把问卷选项原文直接当观点/关键词。
+  // 总结不出来就老实说「信息不够」，让用户自己写一句 —— 绝不硬拼。
   async function suggestUserStance(debate, profile = {}, { budgetMs = 12000 } = {}) {
     const question = (debate && debate.stance && debate.stance.proposition && debate.stance.proposition.question)
       || (debate && debate.topicQuery) || "";
     if (!question) return { ok: false, reason: "no_question" };
-    const fallback = fallbackUserStance(question, profile);
-    if (typeof llm !== "function") return fallback ? { ok: true, stance: fallback, from: "fallback" } : { ok: false, reason: "llm_off" };
+    const hasProfile = Boolean(
+      String(profile && profile.summary || "").trim()
+      || (profile && Array.isArray(profile.customAngles) && profile.customAngles.length)
+      || (profile && Array.isArray(profile.facts) && profile.facts.length),
+    );
+    if (!hasProfile) return { ok: false, reason: "no_profile" };
+    // 问卷只填了「不确定 / 暂不提供」这类空信息：别再花一次调用硬编立场
+    const meaningful = [
+      String(profile.summary || ""),
+      ...(Array.isArray(profile.customAngles) ? profile.customAngles : []),
+      ...(Array.isArray(profile.facts) ? profile.facts : []),
+    ].join("；")
+      .replace(/不确定|暂不提供|未提供|没有标准答案|暂无/gu, "")
+      .replace(/[；;：:，,\s]+/gu, "");
+    if (meaningful.length < 6) return { ok: false, reason: "profile_thin" };
+    if (typeof llm !== "function") return { ok: false, reason: "llm_off" };
     const outcome = await withDeadline(
       llm({ system: EXTRACT_SYSTEM, user: buildUserStancePrompt(question, profile), temperature: 0.3 }),
       budgetMs,
     );
-    if (outcome.timedOut || !outcome.value) {
-      return fallback ? { ok: true, stance: fallback, from: "fallback" } : { ok: false, reason: outcome.timedOut ? "timeout" : "empty" };
-    }
+    if (outcome.timedOut) return { ok: false, reason: "timeout" };
+    if (!outcome.value) return { ok: false, reason: "empty" };
     const parsed = parseUserStance(outcome.value);
-    if (!parsed) return fallback ? { ok: true, stance: fallback, from: "fallback" } : { ok: false, reason: "parse" };
-    // 这里只做「结构体检」（长度 / 悬空指代 / 有没有主张），
-    // 不做「跑题」判定：用户的立场本来就是从他的问卷推出来的，和他自己的题必然相关。
+    if (!parsed) return { ok: false, reason: "parse", raw: String(outcome.value).slice(0, 200) };
+    // 结构体检（长度 / 悬空指代 / 有没有主张）；不做「跑题」判定——立场是从他自己的问卷里总结出来的。
     const check = checkClaim(parsed.claim, "", "");
-    if (!check.ok) {
-      return fallback
-        ? { ok: true, stance: fallback, from: "fallback", reason: check.reason }
-        : { ok: true, stance: parsed, from: "model_unchecked", reason: check.reason };
-    }
+    if (!check.ok) return { ok: false, reason: check.reason, raw: String(outcome.value).slice(0, 200) };
     return { ok: true, stance: parsed, from: "model", raw: String(outcome.value).slice(0, 400) };
   }
 
-  // 下场：input 可以是字符串（老调用），也可以是 {claim, why, cond}
-  // 关键变化：如果用户的主张和他自己那一派（阵营）接近，就**把他放进那一派**打对面，
-  // 而不是硬造一个「孤胆反方」——这就是「把你的视角当成你自己的立场」。
   function startChallenge(debate, input) {
     if (!debate || !Array.isArray(debate.personas)) throw new TypeError("startChallenge 需要一个 debate");
     const payload = typeof input === "string" ? { claim: input } : (input || {});
@@ -1026,16 +1031,14 @@ export function createDebateEngine({ llm = null } = {}) {
       });
     }
 
-    // ③ 用户的主张更像哪一派？像就并入那一派（联盟局），不像才当场新开一派。
-    //    这是队友提的关键点：用户的视角应该就是他自己的立场，而不是凭空当「反方」。
-    const joined = camps.find((camp) => sameStance(camp.headline || camp.label || "", mine.claim));
-
+    // ③ 不给用户划阵营（用户拍板）：他带着自己的立场单独一席，
+    //    不强行并进哪一派——并错派比不并派更糟。
     const challenger = {
       personaId: "challenger",
       name: "你",
-      campId: joined ? joined.campId : "you",
-      camp: joined ? joined.label : "你（自己的立场）",
-      stanceLabel: joined ? joined.label : "你（自己的立场）",
+      campId: "you",
+      camp: "你（自己的立场）",
+      stanceLabel: "你（自己的立场）",
       claim: mine.claim,
       why: mine.why,
       cond: mine.cond,
@@ -1046,21 +1049,8 @@ export function createDebateEngine({ llm = null } = {}) {
       source: (debate.owner && debate.owner.source) || (debate.personas[0] && debate.personas[0].source) || null,
     };
 
-    // ④ 阵营：并进去的那派补上「你」，否则新开「你（自己的立场）」这一派
-    const nextCamps = camps.map((camp) => (joined && camp.campId === joined.campId
-      ? {
-        ...camp,
-        size: (camp.size || (camp.memberIds || []).length) + 1,
-        memberIds: [...(camp.memberIds || []), "challenger"],
-        members: [...(camp.members || []), {
-          contentId: "challenger", authorName: "你", text: mine.claim, claim: mine.claim,
-          why: mine.why, cond: mine.cond, url: "", votes: 0,
-        }],
-      }
-      : camp));
-    const userCamp = joined
-      ? nextCamps.find((camp) => camp.campId === joined.campId)
-      : {
+    // ④ 阵营 = 原有的几派 + 你自己的这一席
+    const userCamp = {
         campId: "you",
         label: "你（自己的立场）",
         headline: mine.claim,
@@ -1078,30 +1068,20 @@ export function createDebateEngine({ llm = null } = {}) {
           contentId: "challenger", authorName: "你", text: mine.claim, claim: mine.claim,
           why: mine.why, cond: mine.cond, url: "", votes: 0,
         }],
-      };
-    const finalCamps = joined ? nextCamps : [...nextCamps, userCamp];
+    };
+    const finalCamps = [...camps, userCamp];
     const userCampId = userCamp.campId;
     const rivals = finalCamps.filter((camp) => camp.campId !== userCampId);
-    const allies = others.filter((persona) => persona.campId === userCampId);
     const opponents = others.filter((persona) => persona.campId !== userCampId);
 
-    // ⑤ 排期：对面轮番打你；你这一派（如果有 AI 盟友）也去打对面。
-    //    用户自己出招走「插话」，不让模型替他说话。
+    // ⑤ 排期：各派的 AI 轮番打你；用户自己出招走「插话」，不让模型替他说话。
     const roundPlan = [];
     for (let i = 0; i < ROUND_TOTAL; i += 1) {
-      const useAlly = allies.length > 0 && opponents.length > 0 && i % 2 === 1;
-      if (useAlly) {
-        const attacker = allies[i % allies.length];
-        const target = opponents[i % opponents.length];
-        roundPlan.push({
-          attacker: attacker.personaId, target: target.personaId,
-          pair: `${attacker.personaId}-${target.personaId}`, pass: Math.floor(i / 2) + 1,
-        });
-      } else if (opponents.length) {
+      if (opponents.length) {
         const attacker = opponents[i % opponents.length];
         roundPlan.push({
           attacker: attacker.personaId, target: "challenger",
-          pair: `${attacker.personaId}-challenger`, pass: Math.floor(i / 2) + 1,
+          pair: `${attacker.personaId}-challenger`, pass: Math.floor(i / opponents.length) + 1,
         });
       } else {
         roundPlan.push({ attacker: userCampId, target: "challenger", pair: "self", pass: 1 });
@@ -1126,7 +1106,6 @@ export function createDebateEngine({ llm = null } = {}) {
       challengerWhy: mine.why,
       challengerCond: mine.cond,
       challengerCampId: userCampId,
-      challengerAligned: Boolean(joined),
       stance: {
         ok: true,
         mode: "challenge",
@@ -1137,9 +1116,7 @@ export function createDebateEngine({ llm = null } = {}) {
         sidelines: [],
         fuse: null,
         rebuttals: [],
-        note: joined
-          ? `你和「${joined.label}」这一派站在一起，对面 ${rivals.length} 派会轮番来打你。`
-          : `你带着自己的立场上场，${rivals.length} 派会轮番来打你。`,
+        note: `你带着自己的立场上场，${rivals.length === 1 ? "对面这一派" : `对面 ${rivals.length} 派`}会轮番来打你。`,
         stats: stance.stats || null,
       },
       roundPlan,

@@ -537,7 +537,7 @@
         setNote("正在按你填的问卷，整理出你自己的立场…");
         Promise.resolve(self.options.onUserStance()).then(function (stance) {
           if (!stance || !stance.claim) {
-            setNote("AI 找不到反对派，那就你来当：挑一条下面的角度，或者自己写。");
+            setNote("你填的问卷里能看出的倾向还不够明确，自己写一句，或者挑一个角度。");
             loadSuggestions();
             return;
           }

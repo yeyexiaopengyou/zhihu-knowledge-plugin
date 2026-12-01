@@ -14457,9 +14457,7 @@ init();
     debateCtl.nextIndex = (next.rounds || []).length + 1;
     debateCtl.prefetch = null;
     debateCtl.sides = {};
-    setDebateStatus(next.challengerAligned
-      ? "你以自己的立场加入了这一派：对面会轮番来打你，随时插话回击。"
-      : "你带着自己的立场上场：对面会轮番来打你，随时插话回击。");
+    setDebateStatus("你带着自己的立场上场：各派会轮番来打你，随时插话回击。");
     // 重建舞台：这一局的 stance.ok 已经是 true，会自动切成正常辩论场（血条/阵营/插话）
     renderDebatePersonas(next);
     syncDebateControls();

@@ -252,21 +252,30 @@ test("suggestUserStance：按问卷推出「他自己的主张」（要求理由
   assert.ok(result.stance.cond, "要带条件");
 });
 
-test("suggestUserStance：没有模型/模型跑偏时用问卷兜底，绝不返回空", async () => {
+test("suggestUserStance：模型不可用或总结不出来时返回 ok:false，绝不把问卷选项硬拼成观点", async () => {
+  // 用户拍板：问卷信息不够旗帜鲜明时，不能直接把答案当观点，必须由模型总结；
+  // 总结不了就让前端退回「自己写一句 / 挑个角度」。
   const engine = createDebateEngine({ llm: null });
   const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
-  const result = await engine.suggestUserStance(debate, {
+  const noModel = await engine.suggestUserStance(debate, {
     summary: "围绕这次选择，你最不希望妥协的是什么：不占用太多时间精力",
   });
-  assert.equal(result.ok, true);
-  assert.equal(result.from, "fallback");
-  assert.ok(result.stance.claim.length >= 6, "兜底也要是一句能看懂的话");
+  assert.equal(noModel.ok, false, "没有模型时不许硬拼");
+  assert.equal(noModel.reason, "llm_off");
+
+  const chatty = createDebateEngine({
+    llm: async () => JSON.stringify({ claim: "看不出来", why: "", cond: "" }),
+  });
+  const tooShort = await chatty.suggestUserStance(debate, { summary: "预算：每月 3000 元" });
+  assert.equal(tooShort.ok, false, "主张不成立时也不许硬上");
+
+  const empty = await engine.suggestUserStance(debate, {});
+  assert.equal(empty.reason, "no_profile", "没有问卷就直接说不");
 });
 
-test("startChallenge：用户立场和某一派接近 → 并入那一派（不打自己人）", () => {
+test("startChallenge：用户始终独立成席（不给他划阵营），各派轮番打他", () => {
   const engine = createDebateEngine({ llm: null });
   const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
-  // 让第一派的 headline 与用户的话明显同侧
   debate.stance.camps[0].headline = "该开店，位置空着就是在等人";
   debate.stance.camps[0].label = "该开店，位置空着就是在等人";
   debate.personas[0].campId = debate.stance.camps[0].campId;
@@ -275,16 +284,18 @@ test("startChallenge：用户立场和某一派接近 → 并入那一派（不�
     why: "租金只会涨",
     cond: "现金流能撑半年",
   });
-  assert.equal(out.challengerAligned, true, "应该并入同派");
-  assert.equal(out.challengerCampId, debate.stance.camps[0].campId);
-  const joinedCamp = out.stance.camps.find((camp) => camp.campId === out.challengerCampId);
-  assert.ok(joinedCamp.memberIds.includes("challenger"), "你这一席要在该派里");
-  assert.ok(joinedCamp.members.some((m) => m.why === "租金只会涨"), "理由要跟着上场");
-  // 排期里不该出现「你这派的人打你」
-  assert.ok(out.roundPlan.every((step) => !(step.attacker === out.personas[0].personaId && step.target === "challenger" && out.personas[0].campId === out.challengerCampId)),
-    "自己人不该打自己人");
+  // 即使用户的话和第一派很像，也不并进去：并错派比不并派更糟（用户拍板）
+  assert.equal(out.challengerCampId, "you");
   const challenger = out.personas.find((p) => p.personaId === "challenger");
-  assert.equal(challenger.campId, out.challengerCampId);
+  assert.equal(challenger.campId, "you");
+  assert.equal(challenger.camp, "你（自己的立场）");
   assert.equal(challenger.why, "租金只会涨");
   assert.equal(challenger.cond, "现金流能撑半年");
+  // 原来的几派原样保留，你的这一席是新增的
+  const userCamp = out.stance.camps.find((camp) => camp.campId === "you");
+  assert.ok(userCamp, "要有你自己那一席");
+  assert.equal(userCamp.claim, undefined);
+  assert.equal(userCamp.headline, "该开店，位置空着就是在等人，越等越贵");
+  // 每一轮都打在你这席上，没有任何「自己人打自己人」
+  assert.ok(out.roundPlan.every((step) => step.target === "challenger"));
 });
