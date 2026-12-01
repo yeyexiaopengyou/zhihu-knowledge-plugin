@@ -225,3 +225,66 @@ test("startChallenge：空话/太短直接拒绝，不静默开一场空战", ()
   assert.throws(() => engine.startChallenge(debate, "嗯"), /至少/);
   assert.throws(() => engine.startChallenge(debate, "x".repeat(130)), /120/);
 });
+
+
+// ---------- 用户立场：从问卷推算，并按立场并入同派 ----------
+test("suggestUserStance：按问卷推出「他自己的主张」（要求理由与条件）", async () => {
+  const llm = async ({ system, user }) => {
+    if (String(system).includes("格式化工具") && String(user).includes("情景问卷")) {
+      return JSON.stringify({
+        claim: "我会先在现有岗位攒够启动资金再辞职创业",
+        why: "问卷里我最怕现金流断",
+        cond: "手里留足一年生活费",
+      });
+    }
+    return JSON.stringify({ say: "x" });
+  };
+  const engine = createDebateEngine({ llm });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  const result = await engine.suggestUserStance(debate, {
+    summary: "围绕这次选择，你最不希望妥协的是什么：不占用太多时间精力",
+    customAngles: ["家里有小孩要照顾"],
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.from, "model");
+  assert.ok(result.stance.claim.includes("启动资金"), "主张要来自模型：" + result.stance.claim);
+  assert.ok(result.stance.why, "要带理由");
+  assert.ok(result.stance.cond, "要带条件");
+});
+
+test("suggestUserStance：没有模型/模型跑偏时用问卷兜底，绝不返回空", async () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  const result = await engine.suggestUserStance(debate, {
+    summary: "围绕这次选择，你最不希望妥协的是什么：不占用太多时间精力",
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.from, "fallback");
+  assert.ok(result.stance.claim.length >= 6, "兜底也要是一句能看懂的话");
+});
+
+test("startChallenge：用户立场和某一派接近 → 并入那一派（不打自己人）", () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  // 让第一派的 headline 与用户的话明显同侧
+  debate.stance.camps[0].headline = "该开店，位置空着就是在等人";
+  debate.stance.camps[0].label = "该开店，位置空着就是在等人";
+  debate.personas[0].campId = debate.stance.camps[0].campId;
+  const out = engine.startChallenge(debate, {
+    claim: "该开店，位置空着就是在等人，越等越贵",
+    why: "租金只会涨",
+    cond: "现金流能撑半年",
+  });
+  assert.equal(out.challengerAligned, true, "应该并入同派");
+  assert.equal(out.challengerCampId, debate.stance.camps[0].campId);
+  const joinedCamp = out.stance.camps.find((camp) => camp.campId === out.challengerCampId);
+  assert.ok(joinedCamp.memberIds.includes("challenger"), "你这一席要在该派里");
+  assert.ok(joinedCamp.members.some((m) => m.why === "租金只会涨"), "理由要跟着上场");
+  // 排期里不该出现「你这派的人打你」
+  assert.ok(out.roundPlan.every((step) => !(step.attacker === out.personas[0].personaId && step.target === "challenger" && out.personas[0].campId === out.challengerCampId)),
+    "自己人不该打自己人");
+  const challenger = out.personas.find((p) => p.personaId === "challenger");
+  assert.equal(challenger.campId, out.challengerCampId);
+  assert.equal(challenger.why, "租金只会涨");
+  assert.equal(challenger.cond, "现金流能撑半年");
+});

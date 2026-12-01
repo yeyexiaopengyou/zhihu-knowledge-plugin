@@ -14388,6 +14388,47 @@ init();
     modal.querySelector(".ds-host")?.remove();
   }
 
+  // 把问卷答案收成一份「用户画像」：下场时推立场、帖主回答时也看得到
+  function debateUserProfile() {
+    const saved = questionnaireFlow && questionnaireFlow.saved;
+    if (!saved) return null;
+    const angles = (questionnaireFlow.custom_angles || []).map(String).filter(Boolean).slice(0, 6);
+    const facts = (saved.attributes || [])
+      .filter((item) => item && item.source && item.source.type === "question_text")
+      .map((item) => String(item.value || "")).filter(Boolean).slice(0, 6);
+    const profile = {
+      summary: String(saved.summary || "").slice(0, 400),
+      customAngles: angles,
+      facts,
+    };
+    if (!profile.summary && !profile.customAngles.length && !profile.facts.length) return null;
+    return profile;
+  }
+
+  function debateProfileText() {
+    const profile = debateUserProfile();
+    if (!profile) {
+      window.__zhitanUserProfile = "";
+      return "";
+    }
+    const text = [profile.summary, ...profile.customAngles.map((item) => "补充：" + item)].filter(Boolean).join("；").slice(0, 300);
+    // 帖主卡片是独立文件，拿不到这里的闭包，挂到 window 上一份给它用
+    window.__zhitanUserProfile = text;
+    return text;
+  }
+
+  // 按问卷推出「他自己的立场」（1 次调用；没有问卷就返回 null，退回手写）
+  async function suggestUserStance() {
+    const debate = debateCtl.debate;
+    const profile = debateUserProfile();
+    if (!debate || !profile) return null;
+    const res = await gatewayPost("/api/debate/user-stance", { debate, profile });
+    if (!res.ok || !res.data || !res.data.ok || !res.data.stance) return null;
+    // 缓存下来：下场时把理由/条件一起带给后端
+    debateCtl.userStance = res.data.stance;
+    return res.data.stance;
+  }
+
   // ===== 共识局的两个出口（按钮在舞台的共识页上） =====
   // 出口 1：用户自己当孤胆反方，强行开战 → 后端把用户那句变成场上一席（1 挑 N）
   async function challengeConsensusDebate(claim) {
@@ -14395,7 +14436,12 @@ init();
     if (!debate) return { ok: false, message: "这场还没准备好。" };
     const body = String(claim || "").trim();
     if (body.length < 4) return { ok: false, message: "再写长一点，至少 4 个字。" };
-    const res = await gatewayPost("/api/debate/challenge", { debate, claim: body });
+    // 如果这句话就是问卷推出来的立场，把理由/条件一起带上，卡面才完整
+    const mine = debateCtl.userStance;
+    const stance = mine && mine.claim === body
+      ? { claim: body, why: mine.why || "", cond: mine.cond || "" }
+      : null;
+    const res = await gatewayPost("/api/debate/challenge", { debate, claim: body, stance });
     if (!res.ok) {
       const message = res.code === "invalid_claim"
         ? (res.message || "这句接不上，换个说法再试。")
@@ -14411,7 +14457,9 @@ init();
     debateCtl.nextIndex = (next.rounds || []).length + 1;
     debateCtl.prefetch = null;
     debateCtl.sides = {};
-    setDebateStatus("你是孤胆反方：共识派会一个个回你，随时插话回击。");
+    setDebateStatus(next.challengerAligned
+      ? "你以自己的立场加入了这一派：对面会轮番来打你，随时插话回击。"
+      : "你带着自己的立场上场：对面会轮番来打你，随时插话回击。");
     // 重建舞台：这一局的 stance.ok 已经是 true，会自动切成正常辩论场（血条/阵营/插话）
     renderDebatePersonas(next);
     syncDebateControls();
@@ -14477,6 +14525,9 @@ init();
           onSwitchTopic: switchToHotDebate,
           // 点「我来当反方」时才要两条贴题的反驳建议（不预填任何默认句）
           onSuggestRebuttals: suggestRebuttals,
+          // 有问卷时：按问卷推出「你自己的立场」，让用户带着自己的视角下场
+          onUserStance: suggestUserStance,
+          hasProfile: Boolean(debateUserProfile()),
         }),
       };
       mounted.stage.enter();

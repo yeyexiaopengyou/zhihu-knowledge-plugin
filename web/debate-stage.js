@@ -475,10 +475,11 @@
     var self = this;
     var box = el("div", "ds-cactions");
 
+    var hasProfile = Boolean(self.options?.hasProfile);
     var challenge = el("button", "ds-cta is-primary");
     challenge.type = "button";
     challenge.appendChild(text(el("span", "ds-cta-emoji"), "🔥"));
-    challenge.appendChild(text(el("span", "ds-cta-text"), "我来当反方 · 强行开战"));
+    challenge.appendChild(text(el("span", "ds-cta-text"), hasProfile ? "按我的问卷立场下场" : "我来当反方 · 强行开战"));
     box.appendChild(challenge);
 
     var swap = el("button", "ds-cta");
@@ -529,11 +530,30 @@
         return;
       }
       form.hidden = false;
-      // 不预填任何示例句（用户拍板）：点开时去要两条贴题的建议，用户点哪条才填哪条，
-      // 也可以完全自己写。这样永远不会出现「跟主问题无关的默认句」。
       input.focus();
-      setNote("AI 找不到反对派，那就你来当：挑一条下面的角度，或者自己写。");
-      loadSuggestions();
+      // 有问卷：先按他填过的情景推出他自己的立场，填进输入框（他自己的立场，不是凭空示例）；
+      // 没有问卷才退回「给两个角度让你挑」。两种都允许他改写。
+      if (hasProfile && typeof self.options?.onUserStance === "function") {
+        setNote("正在按你填的问卷，整理出你自己的立场…");
+        Promise.resolve(self.options.onUserStance()).then(function (stance) {
+          if (!stance || !stance.claim) {
+            setNote("AI 找不到反对派，那就你来当：挑一条下面的角度，或者自己写。");
+            loadSuggestions();
+            return;
+          }
+          self.userStance = stance;
+          input.value = String(stance.claim);
+          input.setSelectionRange(input.value.length, input.value.length);
+          var extra = [stance.why ? "凭什么：" + stance.why : "", stance.cond ? "条件：" + stance.cond : ""].filter(Boolean).join("；");
+          setNote("这是按你在问卷里填的情况推出来的立场" + (extra ? "（" + extra + "）" : "") + "，可以直接下场，也可以改。");
+        }).catch(function () {
+          setNote("AI 找不到反对派，那就你来当：挑一条下面的角度，或者自己写。");
+          loadSuggestions();
+        });
+      } else {
+        setNote("AI 找不到反对派，那就你来当：挑一条下面的角度，或者自己写。");
+        loadSuggestions();
+      }
     });
 
     cancel.addEventListener("click", function () {

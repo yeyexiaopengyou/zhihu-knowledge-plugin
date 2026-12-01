@@ -150,7 +150,7 @@ export function buildAuthorPersona({ post, siblings = [] } = {}) {
 }
 
 // 与用户对话/辩论：1 次模型调用，必须落在原文里
-export async function chatWithAuthor({ persona, question, history = [], llm, budgetMs = 8000 } = {}) {
+export async function chatWithAuthor({ persona, question, history = [], llm, userProfile = "", budgetMs = 8000 } = {}) {
   const ask = text(question);
   if (!ask) return { ok: false, code: "empty_question", reply: "" };
   if (!persona || !persona.prompt) return { ok: false, code: "no_persona", reply: "" };
@@ -167,8 +167,11 @@ export async function chatWithAuthor({ persona, question, history = [], llm, bud
       ? `【同一作者其他回答的摘要】\n${persona.knowledge.others.map((item) => `- ${item.title}：${item.line}`).join("\n")}`
       : "",
     mem ? `【刚才的对话】\n${mem}` : "",
+    userProfile ? `【这位读者自己填过的情况】${String(userProfile).slice(0, 300)}` : "",
     `【用户现在问】${ask}`,
-    "用不超过 120 字回答；需要引用时用「」括出原文。",
+    userProfile
+      ? "回答要结合他上面的情况说（比如他的预算、时间、顾虑），不要泛泛而谈；用不超过 120 字；需要引用时用「」括出原文。"
+      : "用不超过 120 字回答；需要引用时用「」括出原文。",
   ].filter(Boolean).join("\n\n");
 
   const controller = new AbortController();

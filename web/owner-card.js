@@ -523,7 +523,11 @@
       send.disabled = true;
       send.textContent = "…";
       var req = (typeof gatewayPost === "function")
-        ? gatewayPost("/api/debate/author/chat", { persona: currentAuthor, question: question, history: history.slice(-6) })
+        ? gatewayPost("/api/debate/author/chat", {
+          persona: currentAuthor, question: question, history: history.slice(-6),
+          // 这位读者填过的问卷摘要：帖主回答要针对他的条件，而不是泛泛而谈
+          userProfile: window.__zhitanUserProfile || "",
+        })
         : Promise.resolve({ ok: false });
       Promise.resolve(req).then(function (res) {
         if (currentAuthor !== persona) return;

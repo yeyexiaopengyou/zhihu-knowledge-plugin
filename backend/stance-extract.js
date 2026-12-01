@@ -388,3 +388,68 @@ export function parseRebuttals(answer) {
     .filter((item) => !DANGLING_LEAD.test(item) && !DANGLING_ANY.test(item))
     .slice(0, 2);
 }
+
+// ---------- 用户立场：从问卷答案推出「他自己的主张」 ----------
+// 队友的建议：用户下场时不该凭空当「反方」，而应该带着问卷里已经填过的情景/关注点/约束下场。
+// 这里给一次调用：主问题 + 用户问卷摘要 → 一句能独立看懂的主张 + 理由 + 条件。
+//
+// profile 结构（前端从 questionnaireFlow.saved 里挑）：
+//   { summary: '情景：…；关注点：…', attributes: [{name,value}], customAngles: ['…'], facts: ['…'] }
+export function buildUserStancePrompt(question, profile = {}) {
+  const summary = String(profile.summary || "").trim().slice(0, 400);
+  const angles = (profile.customAngles || []).map((item) => String(item).trim()).filter(Boolean).slice(0, 6);
+  const facts = (profile.facts || []).map((item) => String(item).trim()).filter(Boolean).slice(0, 6);
+  const lines = [
+    `主问题：《${question}》`,
+    "",
+    "这位读者已经填过一份情景问卷，他提供的情况如下：",
+    summary ? `· 问卷摘要：${summary}` : "· 问卷摘要：（未填写）",
+    angles.length ? `· 他自己补充的角度：${angles.join("；")}` : "",
+    facts.length ? `· 问题里已明确的条件：${facts.join("；")}` : "",
+    "",
+    "请据此写出**这位读者自己的立场**（不是复述问题，也不是替他中立）：",
+    "· claim：他的主张，16–30 字，必须能独立看懂、直接回答主问题（该做 / 不该做 / 什么条件下才做）；",
+    "· why：结合他提供的情况，给出理由，≤20 字；",
+    "· cond：他的前提或保留，≤16 字；没有就留空字符串。",
+    "",
+    "硬性要求：",
+    "· 只依据上面这些情况推断，不许编造他没说过的数字、身份或事实；",
+    "· 不许出现「这个」「那件事」「它」这类没有上下文的指代；",
+    "· 不许写「看你自己的情况」这种两边都不站的中立话——他下场就是要表态。",
+    "",
+    "只输出这一行 JSON，不要解释：",
+    '{"claim":"…","why":"…","cond":""}',
+  ];
+  return lines.filter((line) => line !== "").join("\n");
+}
+
+export function parseUserStance(answer) {
+  if (typeof answer !== "string" || !answer.trim()) return null;
+  const text = answer.replace(/```json/giu, "").replace(/```/gu, "").trim();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    const braced = text.match(/\{[\s\S]*\}/u);
+    if (braced) { try { data = JSON.parse(braced[0]); } catch { data = null; } }
+  }
+  if (!data || typeof data !== "object") return null;
+  const claim = tidyClaim(data.claim);
+  const why = tidyClaim(data.why).slice(0, 24);
+  const cond = tidyClaim(data.cond).slice(0, 20);
+  if (!claim) return null;
+  return { claim, why, cond };
+}
+
+// 问卷为空时的确定性兜底：用他选的「最不希望妥协」+ 主问题拼一句，至少比空白强。
+export function fallbackUserStance(question, profile = {}) {
+  const body = String(question || "").replace(/[？?！!。]+$/u, "");
+  const angle = (profile.customAngles || [])[0] || "";
+  const summary = String(profile.summary || "");
+  const constraint = summary.split("；").map((item) => item.trim())
+    .find((item) => /不希望妥协|承受范围|时间精力|用途|调整余地|预算|约束/u.test(item));
+  const tail = String(constraint || angle || "").replace(/^[^：:]*[：:]/u, "").trim();
+  if (!tail) return null;
+  const claim = `${body}这件事，我先看能不能满足「${tail.slice(0, 16)}」`.slice(0, 40);
+  return { claim, why: tail.slice(0, 20), cond: "" };
+}
