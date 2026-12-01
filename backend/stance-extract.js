@@ -389,12 +389,48 @@ export function parseRebuttals(answer) {
     .slice(0, 2);
 }
 
+// 用户立场的「好不好读」体检：模型很容易写出「不认可以等AI取代程序员」这种谁也看不懂的句子。
+// 这里只做机械可判的事：长度、分句数、绕口的双重否定、把家庭/钱包细节塞进主张。
+const PERSONAL_DETAIL = /(家里|老婆|老公|孩子|小孩|娃|父母|房贷|车贷|存款|手头|月薪|工资条)/u;
+const GARBLED = /(不认可以|不认为可以|不能说|并不能说|不一定是|不一定该|在于能否|取决于能否|视情况而定|看情况而定)/u;
+const CONCRETE_VERB = /(应该|该|别|不要|不必|没必要|先|再|值得|支持|反对|可以|不能|必须|需要|建议|劝|保住|辞职|考|选|做|试|攒|留|换|等)/u;
+
+export function scoreClaimReadability(claim) {
+  const body = String(claim || "").replace(/\s+/gu, " ").replace(/[。！？]+$/u, "").trim();
+  let score = 0;
+  const problems = [];
+  if (body.length < 10) { problems.push("太短"); } else if (body.length > 32) { problems.push("太长"); } else score += 2;
+  const commas = (body.match(/[，,；;]/gu) || []).length;
+  if (commas > 1) { problems.push("分句太多"); } else score += 2;
+  if (PERSONAL_DETAIL.test(body)) { problems.push("把家庭/钱包细节写进了主张"); } else score += 2;
+  if (GARBLED.test(body)) { problems.push("绕口的双重否定"); } else score += 2;
+  if (CONCRETE_VERB.test(body)) score += 2; else problems.push("看不出主张");
+  if (/^(我|你|他|她)/u.test(body)) score += 0.5; // 口语一点更好读，不算扣分项
+  return { score, problems, readable: problems.length === 0 };
+}
+
+// 从几个候选里挑最好读的那句；都不可读就返回 null
+export function pickReadableClaim(claims) {
+  const list = (Array.isArray(claims) ? claims : [])
+    .map((item) => String(item || "").replace(/\s+/gu, " ").trim())
+    .filter(Boolean);
+  let best = null;
+  list.forEach((claim) => {
+    const result = scoreClaimReadability(claim);
+    if (!result.readable) return;
+    if (!best || result.score > best.score) best = { claim, ...result };
+  });
+  return best ? best.claim : null;
+}
+
 // ---------- 用户立场：从问卷答案推出「他自己的主张」 ----------
 // 队友的建议：用户下场时不该凭空当「反方」，而应该带着问卷里已经填过的情景/关注点/约束下场。
 // 这里给一次调用：主问题 + 用户问卷摘要 → 一句能独立看懂的主张 + 理由 + 条件。
 //
 // profile 结构（前端从 questionnaireFlow.saved 里挑）：
 //   { summary: '情景：…；关注点：…', attributes: [{name,value}], customAngles: ['…'], facts: ['…'] }
+// 用户立场的 prompt：要**人话**，而且一次给两个候选，代码挑更好读的那句。
+// 之前的问题是模型写出「不认可以等AI取代程序员」——句子本身就不通，用户看不懂。
 export function buildUserStancePrompt(question, profile = {}) {
   const summary = String(profile.summary || "").trim().slice(0, 400);
   const angles = (profile.customAngles || []).map((item) => String(item).trim()).filter(Boolean).slice(0, 6);
@@ -407,20 +443,24 @@ export function buildUserStancePrompt(question, profile = {}) {
     angles.length ? `· 他自己补充的角度：${angles.join("；")}` : "",
     facts.length ? `· 问题里已明确的条件：${facts.join("；")}` : "",
     "",
-    "请你**综合这些情况**，总结出这位读者在这个问题上的立场（不是复述问题，也不是替他中立）：",
-    "· claim：他的主张，16–30 字，必须能独立看懂、直接回答主问题（该做 / 不该做 / 什么条件下才做）；",
-    "· why：结合他提供的情况，给出理由，≤20 字；",
-    "· cond：他的前提或保留，≤16 字；没有就留空字符串。",
+    "请你**综合这些情况**，写出这位读者在**主问题**上的立场。",
     "",
-    "硬性要求：",
-    "· 必须**综合总结**：不要照抄问卷选项的原话，也不要只挑一个关键词当观点；",
-    "· 只依据上面这些情况推断，不许编造他没说过的数字、身份或事实；",
-    "· 如果这些情况太泛、推不出明确立场（例如只填了「不确定」「暂无」），就输出 {\"claim\":\"\"}，不要硬编；",
-    "· 不许出现「这个」「那件事」「它」这类没有上下文的指代；",
-    "· 不许写「看你自己的情况」这种两边都不站的中立话——他下场就是要表态。",
+    "要求（重点是让人一眼看懂）：",
+    "· 写 2 个候选，每句 12–28 字，必须像正常人说话，一个逗号以内；",
+    "· 必须**直接回答主问题**：该做 / 不该做 / 什么条件下才做；",
+    "· 读者没看过问卷也要看得懂——不许出现他的家庭情况、存款、月薪这些细节（那些放 why）；",
+    "· 不许绕口：禁止「不认可以…」「不认为可以…」「取决于能否…」「视情况而定」这类写法；",
+    "· why：≤20 字，说明为什么这么选（这里可以写他的处境）；cond：≤16 字，前提或保留，没有就空。",
+    "",
+    "正例（主问题：AI 会不会取代程序员）",
+    '{"claims":["先保住现在的工作，别急着赌AI换赛道","AI短期替代不了有经验的程序员，先别转行"],"why":"断了现金流家里扛不住","cond":"等收入稳定再考虑转型"}',
+    "",
+    "反例（**不要**这样写）",
+    "· 不认可以等AI取代程序员 ✅ 不通顺",
+    "· 有小孩且现金流不能断时，不该辞职进大厂，应考公务员 ✅ 细节塞太多、太长",
     "",
     "只输出这一行 JSON，不要解释：",
-    '{"claim":"…","why":"…","cond":""}',
+    '{"claims":["…","…"],"why":"…","cond":""}',
   ];
   return lines.filter((line) => line !== "").join("\n");
 }
@@ -436,11 +476,17 @@ export function parseUserStance(answer) {
     if (braced) { try { data = JSON.parse(braced[0]); } catch { data = null; } }
   }
   if (!data || typeof data !== "object") return null;
-  const claim = tidyClaim(data.claim);
+  // 两种回包都收：{claims:[…]} 或 {claim:"…"}
+  const claims = Array.isArray(data.claims)
+    ? data.claims.map((item) => tidyClaim(item)).filter(Boolean)
+    : [tidyClaim(data.claim)].filter(Boolean);
+  if (!claims.length) return null;
   const why = tidyClaim(data.why).slice(0, 24);
   const cond = tidyClaim(data.cond).slice(0, 20);
-  if (!claim) return null;
-  return { claim, why, cond };
+  // 挑最好读的那句；都不可读就返回 null（由上层判定「信息不足」，不硬上）
+  const readable = pickReadableClaim(claims);
+  if (!readable) return { claims, why, cond, readable: null };
+  return { claims, claim: readable, why, cond, readable };
 }
 
 // 问卷为空时的确定性兜底：用他选的「最不希望妥协」+ 主问题拼一句，至少比空白强。

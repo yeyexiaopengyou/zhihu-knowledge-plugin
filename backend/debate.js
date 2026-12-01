@@ -974,6 +974,10 @@ export function createDebateEngine({ llm = null } = {}) {
     if (!outcome.value) return { ok: false, reason: "empty" };
     const parsed = parseUserStance(outcome.value);
     if (!parsed) return { ok: false, reason: "parse", raw: String(outcome.value).slice(0, 200) };
+    // 模型给了句子但都不是人话（绕口 / 塞满细节）→ 不硬上，交给用户自己写
+    if (!parsed.claim) {
+      return { ok: false, reason: "not_readable", candidates: parsed.claims || [], raw: String(outcome.value).slice(0, 300) };
+    }
     // 结构体检（长度 / 悬空指代 / 有没有主张）；不做「跑题」判定——立场是从他自己的问卷里总结出来的。
     const check = checkClaim(parsed.claim, "", "");
     if (!check.ok) return { ok: false, reason: check.reason, raw: String(outcome.value).slice(0, 200) };

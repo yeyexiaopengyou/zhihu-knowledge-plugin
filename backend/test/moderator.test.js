@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createDebateEngine } from "../debate.js";
 import { buildDigest } from "../digest.js";
+import { scoreClaimReadability, pickReadableClaim, parseUserStance } from "../stance-extract.js";
 
 const QUESTION = "手里有 50 万，要不要辞职去开店？";
 function post(contentId, summary, votes = 0) {
@@ -298,4 +299,34 @@ test("startChallenge：用户始终独立成席（不给他划阵营），各派
   assert.equal(userCamp.headline, "该开店，位置空着就是在等人，越等越贵");
   // 每一轮都打在你这席上，没有任何「自己人打自己人」
   assert.ok(out.roundPlan.every((step) => step.target === "challenger"));
+});
+
+
+// ---------- 用户立场的可读性：绕口 / 塞满细节的句子一律不要 ----------
+test("可读性：绕口的双重否定、塞家底的句子判为不可读", () => {
+  const bad1 = scoreClaimReadability("不认可以等AI取代程序员，该先保住现金流并验证稳定顾客，家里有小孩。");
+  assert.equal(bad1.readable, false, "绕口 + 太长 + 塞细节，应该判不可读");
+  assert.ok(bad1.problems.length >= 2);
+  const bad2 = scoreClaimReadability("有小孩且现金流不能断时，不该辞职进大厂，应考公务员");
+  assert.equal(bad2.readable, false, "家庭细节塞进主张，应该判不可读");
+  const bad3 = scoreClaimReadability("取决于能否找到稳定顾客");
+  assert.equal(bad3.readable, false, "「取决于能否」这种绕口写法应该判不可读");
+  const good = scoreClaimReadability("先保住现在的工作，别急着赌AI换赛道");
+  assert.equal(good.readable, true, "人话应该通过：" + JSON.stringify(good.problems));
+});
+
+test("可读性：多个候选里挑最好读的那句；全不可读就返回 null", () => {
+  const picked = pickReadableClaim([
+    "不认可以等AI取代程序员，该先保住现金流并验证稳定顾客，家里有小孩。",
+    "AI近几年还取代不了程序员，先别急着转行",
+  ]);
+  assert.equal(picked, "AI近几年还取代不了程序员，先别急着转行");
+  assert.equal(pickReadableClaim(["取决于能否找到稳定顾客", "视情况而定"]), null);
+  // 模型给两个候选时，解析层自动挑可读的那句
+  const parsed = parseUserStance(JSON.stringify({
+    claims: ["不认可以等AI取代程序员，家里有小孩", "先保住现在的工作，别急着赌AI换赛道"],
+    why: "现金流断不得", cond: "收入稳定再谈",
+  }));
+  assert.equal(parsed.claim, "先保住现在的工作，别急着赌AI换赛道");
+  assert.equal(parsed.claims.length, 2);
 });
