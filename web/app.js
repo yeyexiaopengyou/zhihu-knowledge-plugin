@@ -879,14 +879,14 @@ const FALL_VY_MAX = 240;
 /* 跟随鼠标时每一步走的像素（每 64ms 的基准步长）。
    实际速率 = 这个基准 × 坐骑倍数，见 PET_RIDE_SPEED。 */
 const PET_FOLLOW_SPEED = 5.6;
-/* 坐骑的跟随速度倍数：不佩戴 1，滑板车 / 自行车 2，敞篷车 3，飞机 4，飞碟 5。
+/* 坐骑的跟随速度倍数：不佩戴 1、滑板车 / 自行车 1.5、敞篷车 / 飞机 2、飞碟 3。
    只按 id 查表 —— 不能用「有没有坐骑」一刀切，用户量的是每一档。 */
 const PET_RIDE_SPEED = {
-  "kick-scooter": 2,
-  "bicycle": 2,
-  "convertible": 3,
-  "airplane": 4,
-  "ufo": 5,
+  "kick-scooter": 1.5,
+  "bicycle": 1.5,
+  "convertible": 2,
+  "airplane": 2,
+  "ufo": 3,
 };
 /* 会飞的坐骑：拖拽松手后不摔，直接飞回右下角并生气。
    其余坐骑照旧掉落 → 落地摔疼 → 揉一揉 → 回家。 */
@@ -13550,15 +13550,18 @@ function beginDrop(cx, cy) {
     enterZhiTan();
     return;
   }
-  /* 飞机 / 飞碟：松手不会往下掉，而是直接飞回右下角的家，并且气鼓鼓。
-     掉落 → 落地 → 「好疼…」那一套只留给地面坐骑（滑板、自行车这些）。 */
+  /* 飞机 / 飞碟：松手不会往下掉，而是直接飞回右下角的家，停稳后再气鼓鼓。
+     掉落 → 落地 → 「好疼…」那一套只留给地面坐骑（滑板车、自行车这些）。 */
   if (isFlyingRide()) {
     pet.flyHome = true;
-    /* 「哼！我生气了」要留满 1.6s：飞回家的路很短，落地时 settleIdle 会立刻
-       把气泡换回视图文案，用户根本看不清那句话。angryUntil 就是给它留的时间。 */
-    pet.angryUntil = performance.now() + 1600;
+    /* 飞回家之后**不再跟随**：要重新右键点「跟着我」才会跟。
+       否则刚落到右下角就立刻又去追鼠标，看起来像没停稳。 */
+    pet.following = false;
+    syncFollowLabels();
+    /* 飞行途中先不说话，「哼！我生气了」等停稳了再弹（见 tickPet 的 goHome 分支）。 */
+    const bubble = $("pet-bubble");
+    if (bubble) bubble.classList.add("hidden");
     startGoHome(performance.now(), { sad: true });
-    flashBubble("哼！我生气了", 1600);
     return;
   }
   beginFall();
@@ -13676,7 +13679,12 @@ function tickPet(ts) {
       const arrived = stepToward(home.x, home.y, stepPx, ts);
       if (arrived) {
         setPetPos(home.x, home.y);
+        /* 飞机 / 飞碟是「飞回家」：停稳在右下角之后才弹「哼！我生气了」。
+           settleIdle 里会把气泡换回视图文案，所以先记下 angryUntil 再结算。 */
+        const flewHome = pet.flyHome;
+        if (flewHome) pet.angryUntil = performance.now() + 1600;
         settleIdle(ts);
+        if (flewHome) flashBubble("哼！我生气了", 1600);
       }
     }
     return;
@@ -13691,9 +13699,9 @@ function tickPet(ts) {
     facePetTowardPointer();
     const t = followTarget();
     if (t) {
-      /* 跟随速率按坐骑分档：不佩戴 1，滑板车 / 自行车 2，敞篷车 3，飞机 4，飞碟 5。
+      /* 跟随速率按坐骑分档：不佩戴 1、滑板车 / 自行车 1.5、敞篷车 / 飞机 2、飞碟 3。
          基准仍是 PET_FOLLOW_SPEED（每 64ms 的步长），这里按帧时间 dt 摊平，
-         所以 5 档只是「同样的步长更频繁」，不会变成一格一格地跳。
+         所以倍数只是「同样的步长更频繁」，不会变成一格一格地跳。
          以前这里是 `hutWorn.ride ? 11.2 : 5.6`，一戴就变 2 倍、车越大越离谱。 */
       const factor = petRideSpeedFactor();
       const perFrame = PET_FOLLOW_SPEED * factor * (dt / 64);
@@ -13766,6 +13774,18 @@ function bindPet() {
   syncFollowLabels();
   pet.nextThink = performance.now() + 5000;
   requestAnimationFrame(tickPet);
+  /* #pet 的高度是内容撑出来的：气泡换行、坐骑贴图异步加载都会让它变高，
+     而位置是靠 left/top 定的（贴边靠 bottom），一变高就有半个身子掉到屏幕外。
+     尺寸一变、只要它本来就待在家里（idle），就重新贴一次右下角。 */
+  if (typeof ResizeObserver === "function" && !root.dataset.homeWatch) {
+    root.dataset.homeWatch = "1";
+    new ResizeObserver(() => {
+      if (pet.mode !== "idle") return;
+      const home = homePos();
+      if (Math.abs(pet.x - home.x) < 0.5 && Math.abs(pet.y - home.y) < 0.5) return;
+      setPetPos(home.x, home.y);
+    }).observe(root);
+  }
 
   root.addEventListener("contextmenu", (event) => {
     event.preventDefault();
