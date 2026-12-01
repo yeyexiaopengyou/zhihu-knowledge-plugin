@@ -92,6 +92,7 @@ import {
   checkClaim,
   sanitizeReason,
 } from "./stance-extract.js";
+import { constraintLines, verifyConstraints, readFit, FIT_NO } from "./fit.js";
 
 // 立场判定与「动态 N 派」都在 ./stance-plan.js：纯规则、零模型调用。
 // 这里 import 它的判定函数，保证「营卡」和「分身卡」用的是同一套词表（曾出现两处各判一次、
@@ -701,6 +702,7 @@ export function createDebateEngine({ llm = null } = {}) {
               && prev.utterance && prev.utterance.text),
           })),
           judge, batchBudget,
+          Array.isArray(debate.constraints) ? debate.constraints : [],
         );
         const retro = [];
         history.forEach((item, i) => {
@@ -994,10 +996,14 @@ export function createDebateEngine({ llm = null } = {}) {
       }
       if (!shared) angle = "";
     }
+    // 约束必须能对上他勾的选项，否则这条不算（防止「关键词过多」把有意义的话判死）
+    const constraintPool = [answerText, String(profile.summary || ""), ...(profile.customAngles || []), ...(profile.facts || [])].join("；");
+    const constraints = verifyConstraints(parsed.constraints, constraintPool);
     return {
       ok: true,
       angle,
       options: parsed.options,
+      constraints,
       dropped: parsed.dropped || [],
       from: "model",
       raw: String(outcome.value).slice(0, 400),
@@ -1167,7 +1173,22 @@ export function createDebateEngine({ llm = null } = {}) {
     return parseRebuttals(outcome.value);
   }
 
-  return { createDebate, runRound, runUserTurn, startChallenge, refineCamps, suggestRebuttals, suggestUserStance, mode };
+  // 约束适配：交给独立接口调用（不占轮次预算，失败就只少一个标注）
+  async function checkFits(debate, items, { budgetMs = 12000 } = {}) {
+    const constraints = Array.isArray(debate && debate.constraints) ? debate.constraints : [];
+    if (!constraints.length || typeof llm !== "function") return [];
+    const list = (Array.isArray(items) ? items : [])
+      .filter((item) => item && Number.isInteger(Number(item.index)) && String(item.text || "").trim())
+      .map((item) => ({ index: Number(item.index), attacker: String(item.attacker || ""), text: String(item.text) }));
+    if (!list.length) return [];
+    const rows = await judgeFits(list, llm, budgetMs, constraints);
+    return rows.map((row) => {
+      const item = list[row.i - 1];
+      return item ? { index: item.index, attacker: item.attacker, fit: row.fit, fitWhy: row.why } : null;
+    }).filter(Boolean);
+  }
+
+  return { createDebate, runRound, runUserTurn, startChallenge, refineCamps, suggestRebuttals, suggestUserStance, checkFits, mode };
 }
 
 // 解析「主持人起的名字」：优先按「序号|口号|主张」的行格式；顺手兼容 JSON。
@@ -1726,7 +1747,53 @@ export function stampsModeFromEnv(env = process.env) {
   return ["rule", "fast", "off", "none"].includes(raw) ? "rule" : "batch";
 }
 
+// 从批量裁判的同一份回包里取「约束适配」——不额外调用模型
+
+// ===================== 约束适配（独立 1 次调用，与血条无关） =====================
+// 为什么不塞进批量裁判：实测过，加了约束段模型就开始写分析、不再吐 JSON，
+// 会把谬误判定一起废掉（= 可能错扣血）。所以单独调用、单独预算、失败就当作没判。
+async function judgeFits(items, llm, budgetMs, constraints) {
+  const block = constraintLines(constraints);
+  if (!block || !items.length) return [];
+  const lines = items.map((item, i) => `【${i + 1}】${String(item.text || "").slice(0, 60)}`).join("\n");
+  const system = [
+    "你是读者视角的检查员。下面是几条辩论发言，请判断每条放在这位读者的约束下还站不站得住。",
+    "读者约束：",
+    block,
+    "判定只有三种：符合 / 不符合 / 没谈到。",
+    "只有这条发言的论据和他的约束直接冲突（例如他要求 6 个月回本、发言只谈旺季日流水）才写「不符合」；",
+    "说不清、或者发言没涉及他的约束，一律写「没谈到」。判不准就写「没谈到」，宁可漏判。",
+    "不许评价发言好坏，不许写分析。",
+    '只输出一行 JSON：{"fits":[{"i":1,"fit":"没谈到","why":""}]}，i 从 1 开始对应上面每条。',
+  ].join("\n");
+  const outcome = await withDeadline(llm({ system, user: lines }), budgetMs);
+  judgeFits.last = { timedOut: Boolean(outcome.timedOut), len: String(outcome.value || "").length };
+  if (outcome.timedOut || !outcome.value) return [];
+  const text = String(outcome.value).replace(/```json/giu, "").replace(/```/gu, "").trim();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    const braced = text.match(/\{[\s\S]*\}/u);
+    if (braced) {
+      try { data = JSON.parse(braced[0]); } catch { data = null; }
+    }
+  }
+  const rows = Array.isArray(data && data.fits) ? data.fits : [];
+  judgeFits.last.parsed = rows.length;
+  judgeFits.last.sample = String(outcome.value).slice(0, 160);
+  return rows
+    .map((row) => {
+      const i = Number(row && row.i);
+      const fit = String((row && row.fit) || "").trim();
+      const why = String((row && (row.why || row.fitWhy)) || "").replace(/\s+/gu, " ").trim().slice(0, 40);
+      return { i, fit, why };
+    })
+    .filter((row) => Number.isInteger(row.i) && row.i >= 1 && row.fit === FIT_NO && row.why);
+}
+
 async function stampBatch(items, llm, budgetMs) {
+
   const texts = items.map((item) => String(item.text || ""));
   const lines = items.map((item, i) => {
     const signals = detectFallacies({ text: texts[i] }, { text: item.heard || "" }).map((c) => c.fallacy);
@@ -1889,6 +1956,13 @@ async function dispatch(route, payload) {
     if (typeof engine.suggestUserStance !== "function") return { ok: false, reason: "unsupported" };
     return engine.suggestUserStance(debate, profile && typeof profile === "object" ? profile : {});
   }
+  if (route === "/api/debate/fits") {
+    // 约束适配（不扣血、不占轮次预算）：前端在每次批量裁判之后单独问一次
+    const { debate, items } = payload || {};
+    const engine = getEngine();
+    if (typeof engine.checkFits !== "function") return { fits: [] };
+    return { fits: await engine.checkFits(debate, items) };
+  }
   if (route === "/api/debate/rebuttals") {
     // 用户点「我来当反方」才生成参考反驳：按需 1 次调用，不点不花钱
     const { debate } = payload || {};
@@ -1899,7 +1973,7 @@ async function dispatch(route, payload) {
   if (route === "/api/debate/challenge") {
     // 共识局的出口：用户当孤胆反方强行开战。
     // 这里一次把「建局面 + 第一轮」都做完，前端拿到就能直接上舞台，不用再点一下「下一轮」。
-    const { debate, claim, why, cond, stance: userStance } = payload || {};
+    const { debate, claim, why, cond, constraints, stance: userStance } = payload || {};
     if (!debate || !Array.isArray(debate.personas)) {
       throw new HttpError(400, "invalid_params", "缺少 debate，或 debate.personas 不是数组");
     }
@@ -1914,6 +1988,13 @@ async function dispatch(route, payload) {
         ? { claim: userStance.claim, why: userStance.why || why || "", cond: userStance.cond || cond || "" }
         : { claim, why: why || "", cond: cond || "" };
       started = engine.startChallenge(debate, mine);
+      // 约束挂在这一局上：批量裁判会顺手判「这条论据对你成立吗」，但**不影响血条**
+      if (Array.isArray(constraints)) {
+        started.constraints = constraints
+          .filter((item) => item && item.text)
+          .slice(0, 2)
+          .map((item) => ({ text: String(item.text).slice(0, 30), from: String(item.from || "").slice(0, 20) }));
+      }
     } catch (error) {
       if (error instanceof RangeError) throw new HttpError(400, "invalid_claim", error.message);
       throw error;

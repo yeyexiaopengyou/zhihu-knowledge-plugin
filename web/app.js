@@ -14456,7 +14456,11 @@ init();
     if (!debate) return { ok: false, message: "这场还没准备好。" };
     const body = String(claim || "").trim();
     if (body.length < 4) return { ok: false, message: "再写长一点，至少 4 个字。" };
-    const res = await gatewayPost("/api/debate/challenge", { debate, claim: body });
+    // 约束跟着这一局走：只用于「这条论据对你成不成立」的打标，不参与扣血
+    const constraints = (debateCtl.userAngle && Array.isArray(debateCtl.userAngle.constraints))
+      ? debateCtl.userAngle.constraints
+      : [];
+    const res = await gatewayPost("/api/debate/challenge", { debate, claim: body, constraints });
     if (!res.ok) {
       const message = res.code === "invalid_claim"
         ? (res.message || "这句接不上，换个说法再试。")

@@ -500,8 +500,14 @@ export function buildUserStancePrompt(question, profile = {}) {
     "· 不许绕口：禁止「不认可以…」「取决于能否…」「视情况而定」；",
     "· 选项太泛（全是不确定）→ 输出 {\"angle\":\"\",\"options\":[]}。",
     "",
+    "",
+    "③ constraints：他勾的选项里能落成**可判定条件**的，最多 2 条（这是给他自己的约束，不是立场）：",
+    "   · text：一句可判定的条件，≤18 字，例如「6 个月内要回本」「不能断收入」「每周只有几小时」；",
+    "   · from：这条来自他勾的哪个选项，**逐字抄那个选项的原文**；",
+    "   · 拼不出条件就不要写（宁可空），不要把「关注什么」抄成约束。",
+    "",
     "只输出这一行 JSON，不要解释：",
-    '{"angle":"…","options":[{"side":"一边","claim":"…"},{"side":"另一边","claim":"…"}]}',
+    '{"angle":"…","options":[{"side":"一边","claim":"…"},{"side":"另一边","claim":"…"}],"constraints":[{"text":"…","from":"…"}]}',
   );
   return lines.join("\n");
 }
@@ -533,8 +539,12 @@ export function parseUserStance(answer) {
     return { side: side.slice(0, 6), claim, readable: read.readable, problems: read.problems };
   }).filter((item) => item.claim);
   const usable = options.filter((item) => item.readable);
+  const constraints = (Array.isArray(data.constraints) ? data.constraints : []).map((item) => ({
+    text: tidyClaim(item && item.text).slice(0, 30),
+    from: tidyClaim(item && item.from).slice(0, 20),
+  })).filter((item) => item.text);
   if (!angle && !usable.length) return null;
-  return { angle, options: usable, dropped: options.filter((item) => !item.readable) };
+  return { angle, options: usable, dropped: options.filter((item) => !item.readable), constraints };
 }
 
 // 问卷为空时的确定性兜底：用他选的「最不希望妥协」+ 主问题拼一句，至少比空白强。
