@@ -581,6 +581,84 @@ body.ct-locked {
   color: var(--ct-ink);
 }
 
+/* 「用这张的关键词再探一次」：卡面最下面一条窄按钮。
+   加了它以后总结收到 2 行，把位置让出来，按钮永远可见。 */
+.ct-front.has-retry .ct-summary {
+  -webkit-line-clamp: 2;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.ct-front.has-retry .ct-clash {
+  padding: 7px 9px;
+  margin-bottom: 8px;
+}
+
+.ct-front.has-retry .ct-note {
+  padding-top: 7px;
+}
+
+.ct-retry {
+  flex: 0 0 auto;
+  position: relative;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--ct-edge);
+  border-radius: var(--ct-radius-sm);
+  background: transparent;
+  color: var(--ct-ink);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.ct-retry:hover:not(:disabled) {
+  background: var(--ct-accent-soft);
+  border-color: var(--ct-accent);
+  color: var(--ct-accent);
+}
+
+.ct-retry:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.ct-retry.is-off {
+  cursor: not-allowed;
+  border-style: dashed;
+  color: var(--ct-dim);
+}
+
+.ct-retry-hint {
+  font-size: 10px;
+  line-height: 1.25;
+  letter-spacing: 0;
+  color: var(--ct-dim);
+}
+
+[data-theme="arcade"] .ct-retry {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+}
+
+[data-theme="arcade"] .ct-retry-hint {
+  font-family: var(--font-ui);
+  font-size: 10px;
+}
+
+[data-theme="arcade"] .ct-retry:hover:not(:disabled) {
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.35);
+}
+
 /* 背面 */
 .ct-mark {
   margin: auto 0;

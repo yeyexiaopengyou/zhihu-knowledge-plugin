@@ -230,7 +230,52 @@
     note.append(el("span", "", card.note || "（空，双击可写）"));
     face.append(note);
 
+    /* 「用这张的关键词再探一次」：收藏不是终点，把卡里的精华带回下一次过滤。
+       抽词规则不在这里重写 —— 统一走 app.js 的 ZhitanCardBridge.extract，
+       和结果页关键词条用的是同一套字典和停用词。 */
+    const words = cardKeywords(card);
+    const retry = el("button", "ct-retry");
+    retry.type = "button";
+    retry.append(el("span", "ct-retry-label", "用这张的关键词再探一次"));
+    if (!words.length) {
+      retry.disabled = true;
+      retry.classList.add("is-off");
+      retry.title = "这张还没有可提取的关键词";
+      retry.append(el("span", "ct-retry-hint", "这张还没有可提取的关键词"));
+    } else {
+      retry.title = "把这张卡的关键词（" + words.join(" / ") + "）带回搜索";
+      /* 卡片本身有单击聚焦 / 双击编辑，舞台还有拖拽旋转，都要挡住 */
+      retry.addEventListener("pointerdown", event => event.stopPropagation());
+      retry.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        retryFromCard(card, words);
+      });
+    }
+    face.classList.add("has-retry");
+    face.append(retry);
+
     return face;
+  }
+
+  /* 从一张卡再探一次：先关掉卡带，再把 title + 关键词交给主程序。
+     主程序负责换搜索词、走问卷入口、把词置顶关键词条、在结果页挂来源芯片。 */
+  function cardKeywords(card) {
+    const bridge = window.ZhitanCardBridge;
+    if (!bridge || typeof bridge.extract !== "function") return [];
+    try {
+      return bridge.extract(card) || [];
+    } catch {
+      return [];
+    }
+  }
+
+  function retryFromCard(card, words) {
+    close();
+    const bridge = window.ZhitanCardBridge;
+    if (bridge && typeof bridge.replay === "function") {
+      bridge.replay({ title: card.title, keywords: words });
+    }
   }
 
   function buildBack(card) {

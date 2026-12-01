@@ -876,6 +876,14 @@ const PET_HOME_BOTTOM = 12;
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
+/* 跟随鼠标时每一步走的像素。与是否佩戴交通工具无关，只有这一个值。 */
+const PET_FOLLOW_SPEED = 5.6;
+/* 会飞的坐骑：拖拽松手后不摔，直接飞回右下角并生气。
+   其余坐骑照旧掉落 → 落地摔疼 → 揉一揉 → 回家。 */
+const PET_FLY_RIDES = ["airplane", "ufo"];
+/* 飞回家时每一步的间隔与步长（比走路快，看起来是「飞」回去的） */
+const PET_FLY_STEP_MS = 34;
+const PET_FLY_STEP_PX = 16;
 
 const state = {
   query: "手里有 50 万，要不要辞职去开店？",
@@ -883,6 +891,9 @@ const state = {
   posts: [],
   contrasts: [],
   contrastDim: "",
+  /* 结果页的卡带来源提示：{ title, keyword, dismissed }。
+     只是提示，不写进 custom_angles，也不触发重新筛选。 */
+  cardSource: null,
   topics: [],
   topicId: "",
   topicKind: "",
@@ -1035,6 +1046,7 @@ const KW_FUNCTION = new Set([
   "里面", "方面", "情况", "时候", "地方", "东西", "自己", "我们", "你们", "他们",
   "现在", "已经", "一种", "一些", "一起", "一直", "一手", "不要", "没有",
   "之后", "之前", "以后", "以前", "然后", "为了", "对于", "关于", "通过",
+  "之间", "其中",
   "一个", "这种", "那种", "这样", "那样", "这么", "那么", "这个", "那个",
 ]);
 
@@ -1290,6 +1302,88 @@ function extractRankKeywords(query) {
     return posA - posB;
   });
   return covered.slice(0, 8);
+}
+
+/* ---------------- 卡带 → 用这张的关键词再探一次 ---------------- */
+
+/* 从一张收藏卡里抽关键词。顺序固定（用户 2026-12-02 指定）：
+     冲突点（不是「待补充」时）→ 总结各行 → 用户备注 → 条目正文
+   每段都走 extractRankKeywords 那一套（关键词字典 + 名词过滤 + 停用词），
+   保序去重，最多 4 个。全程纯规则，不调模型。 */
+const CARD_KEYWORD_MAX = 4;
+function extractCardKeywords(card) {
+  if (!card || typeof card !== "object") return [];
+  const clash = String(card.clash || "").trim();
+  const sources = [];
+  if (clash && clash !== "待补充") sources.push(clash);
+  for (const line of Array.isArray(card.summary) ? card.summary : []) sources.push(String(line || ""));
+  sources.push(String(card.note || ""));
+  for (const entry of Array.isArray(card.entries) ? card.entries : []) {
+    sources.push(String(entry && entry.text ? entry.text : ""));
+  }
+  const out = [];
+  const seen = new Set();
+  for (const text of sources) {
+    if (!text || !text.trim()) continue;
+    for (const word of extractRankKeywords(text)) {
+      const id = word.toLocaleLowerCase();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push(word);
+      if (out.length >= CARD_KEYWORD_MAX) return out;
+    }
+  }
+  return out;
+}
+
+/* 把卡带抽出的词放到关键词条最左，其余位置用这个问题默认抽出的词补齐（去重）。
+   只动 rankKeywords / defaultRankKeywords：两者一旦不同，
+   关键词条上的「恢复默认顺序」就会自己出现，符合「算用户调整过」。 */
+function primeCardKeywords(query, words) {
+  const defaults = extractRankKeywords(query);
+  const merged = [];
+  const seen = new Set();
+  for (const word of [...(words || []), ...defaults]) {
+    const id = String(word || "").toLocaleLowerCase();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    merged.push(word);
+  }
+  state.defaultRankKeywords = defaults.slice();
+  state.rankKeywords = merged;
+  state.keywordSourceQuery = String(query || "").trim();
+}
+
+/* 卡带正面那个按钮点下去之后的全部动作：
+   关卡带（由卡带那边做）→ 搜索框和当前问题换成卡的 title
+   → 走现有 startQuestionnaire 入口 → 抽出的词置顶关键词条
+   → 结果页视角条挂一枚「来自卡带：X」的来源芯片。
+   如果这个问题的问卷已经完成，就直接回结果页，不逼用户再填一遍。 */
+function replayFromCard(payload) {
+  const title = String((payload && payload.title) || "").trim().slice(0, 300);
+  if (!title) return false;
+  const words = (Array.isArray(payload && payload.keywords) ? payload.keywords : [])
+    .map(word => String(word || "").trim())
+    .filter(Boolean)
+    .slice(0, CARD_KEYWORD_MAX);
+  primeCardKeywords(title, words);
+  const source = words.length ? { title, keyword: words[0], dismissed: false } : null;
+  const input = $("search-input");
+  if (input) input.value = title;
+  const flow = questionnaireFlow;
+  if (flow && flow.complete && flow.query === title) {
+    commitCurrentQuestion(title);
+    state.cardSource = source;
+    renderResults();
+    showView("results");
+    return true;
+  }
+  /* startQuestionnaire 会同步走一遍 commitCurrentQuestion（换问题时清掉来源提示），
+     所以来源提示要等它跑完同步段再写回去。 */
+  const task = startQuestionnaire(title, { view: "results" });
+  state.cardSource = source;
+  void task;
+  return true;
 }
 
 function syncRankKeywords(query, force) {
@@ -1967,7 +2061,17 @@ function availableContrastDims(posts) {
 function selectedContrastDim(dims) {
   const found = (dims || []).find((dim) => dim.id === state.contrastDim);
   if (found) return found;
-  const prefer = [questionnaireFlow?.defaultTab || "timeline", "timeline"];
+  const prefer = [];
+  /* 从卡带再探过来、且用户没手动切过档：优先用卡带第一关键词当对照轴。
+     只是「优先」，找不到同名轴就退回原来的默认档。 */
+  const axis = questionnaireFlow && !questionnaireFlow.manualTab ? String(state.cardSource?.keyword || "") : "";
+  if (axis) {
+    const byAxis = (dims || []).find((dim) =>
+      String(dim.label || "").includes(axis) ||
+      (dim.sides || []).some((side) => String(side.label || "").includes(axis)));
+    if (byAxis) prefer.push(byAxis.id);
+  }
+  prefer.push(questionnaireFlow?.defaultTab || "timeline", "timeline");
   const pick = prefer.map((id) => (dims || []).find((dim) => dim.id === id)).find(Boolean) || (dims || [])[0] || null;
   state.contrastDim = pick ? pick.id : "";
   return pick;
@@ -1984,6 +2088,8 @@ function commitCurrentQuestion(raw) {
     state.selectedTags.clear();
     state.preferLived = false;
     state.contrastDim = "";
+    /* 换了问题就把上一张卡的来源提示摘掉；同一个问题（比如从卡带再探一次）保留 */
+    if (!state.cardSource || state.cardSource.title !== next) state.cardSource = null;
   }
   const title = $("results-query");
   if (title) revealQueryTitle(next, queryChanged);
@@ -2850,7 +2956,9 @@ function setBubble(text) {
   const el = $("pet-bubble");
   if (!el) return;
   el.textContent = text;
-  if (pet.mode === "goHome" && pet.sad) {
+  /* 摔疼之后闷头走回家：不说话。
+     但飞机 / 飞碟被拖拽后是「飞回家 + 生气」，这时候要留着气泡。 */
+  if (pet.mode === "goHome" && pet.sad && !pet.flyHome) {
     el.classList.add("hidden");
     return;
   }
@@ -10021,7 +10129,62 @@ function renderResultAngles() {
   edit.textContent = angles.length ? "调整视角" : "补充筛选条件";
   edit.onclick = () => void startQuestionnaire(state.query, { view: "results" });
   box.append(edit);
+  /* 卡带来源提示：只提示，不写 custom_angles、不自动重筛。
+     用户点「当作补充视角」才并入并重新筛选；也可以直接叉掉。 */
+  const source = state.cardSource;
+  if (source && !source.dismissed && flow && flow.query === source.title) {
+    const used = (flow.custom_angles || []).includes(source.keyword);
+    const wrap = makeEl("span", "card-source" + (used ? " is-used" : ""));
+    const tag = makeEl("span", "card-source-tag");
+    tag.textContent = "来自卡带：" + source.keyword;
+    wrap.append(tag);
+    if (!used) {
+      const use = makeEl("button", "card-source-use");
+      use.type = "button";
+      use.textContent = "当作补充视角";
+      use.onclick = () => void applyCardSourceAngle(flow, source);
+      wrap.append(use);
+    }
+    const drop = makeEl("button", "card-source-drop");
+    drop.type = "button";
+    drop.textContent = "×";
+    drop.setAttribute("aria-label", "移除卡带来源提示");
+    drop.onclick = () => {
+      source.dismissed = true;
+      renderResultAngles();
+    };
+    wrap.append(drop);
+    box.append(wrap);
+  }
   box.inert = Boolean(flow?.updating);
+}
+
+/* 「当作补充视角」：把卡带第一关键词并进 custom_angles，然后走现有重新筛选。 */
+async function applyCardSourceAngle(previous, source) {
+  if (previous !== questionnaireFlow || previous.updating || !source) return;
+  const custom_angles = (previous.custom_angles || []).slice();
+  if (!custom_angles.includes(source.keyword)) custom_angles.push(source.keyword);
+  const flow = { ...previous, custom_angles, updating: true, complete: false, launch: { view: "results" } };
+  questionnaireFlow = flow;
+  renderResultAngles();
+  setResultsNote("正在按卡带关键词重新筛选…");
+  try {
+    const { topic, questionnaire } = flow.result;
+    flow.saved = await questionnaireRequest("answers", "PUT", {
+      topicKey: topic.key, questionnaireVersion: questionnaire.version, expectedRevision: previous.saved.revision,
+      selections: flow.selections, custom_angles, skipped: false,
+    }, flow);
+    if (questionnaireFlow !== flow) return;
+    await showQuestionnaireResults(flow);
+  } catch (error) {
+    if (questionnaireFlow !== flow) return;
+    flow.failed = true;
+    showView("questionnaire");
+    questionnaireError(flow, error.message, () => void startQuestionnaire(flow.query, flow.launch));
+  } finally {
+    flow.updating = false;
+    if (questionnaireFlow === flow) renderResultAngles();
+  }
 }
 
 async function removeResultAngle(previous, angle) {
@@ -10052,6 +10215,17 @@ async function removeResultAngle(previous, angle) {
     if (questionnaireFlow === flow) renderResultAngles();
   }
 }
+
+/* 卡带模块（cardtape.js）只负责渲染卡面，抽词和跳转都从这里拿，
+   免得两套关键词规则各写一遍。 */
+window.ZhitanCardBridge = {
+  extract(card) {
+    return extractCardKeywords(card);
+  },
+  replay(payload) {
+    return replayFromCard(payload);
+  },
+};
 
 function renderCards() {
   clearArcadeBayerHovers();
@@ -13194,6 +13368,7 @@ function dropNearEnter(cx, cy) {
 function settleIdle(ts, delay) {
   pet.mode = "idle";
   pet.sad = false;
+  pet.flyHome = false;
   syncPetClass();
   drawFox(restPose());
   if (!isPetMoodOpen()) setBubble(bubbleForView(state.view));
@@ -13333,6 +13508,7 @@ function beginFall() {
   pet.mode = "falling";
   pet.vy = FALL_VY0;
   pet.sad = true;
+  pet.flyHome = false;
   drawFox("held");
   syncPetClass();
 }
@@ -13353,6 +13529,10 @@ function beginRub(ts) {
   syncPetClass();
 }
 
+function isFlyingRide() {
+  return PET_FLY_RIDES.includes(String(hutWorn.ride || ""));
+}
+
 function beginDrop(cx, cy) {
   stopSway();
   pet.dragging = false;
@@ -13364,6 +13544,14 @@ function beginDrop(cx, cy) {
       if (pet.mode === "idle" && pet.pose === "land") drawFox(restPose());
     }, 280);
     enterZhiTan();
+    return;
+  }
+  /* 飞机 / 飞碟：松手不会往下掉，而是直接飞回右下角的家，并且气鼓鼓。
+     掉落 → 落地 → 「好疼…」那一套只留给地面坐骑（滑板、自行车这些）。 */
+  if (isFlyingRide()) {
+    pet.flyHome = true;
+    startGoHome(performance.now(), { sad: true });
+    flashBubble("哼！我生气了", 1600);
     return;
   }
   beginFall();
@@ -13461,16 +13649,25 @@ function tickPet(ts) {
   }
 
   pet.stepAcc += dt;
-  const stepMs = pet.sad ? 108 : 64;
-  const stepPx = pet.sad ? 5.2 : 8.4;
+  /* 飞回家（飞机 / 飞碟被拖拽后）用更快的一档：间隔更短、步长更大，
+     观感是「飞回去」而不是「一瘸一拐走回去」。 */
+  const flyHome = pet.mode === "goHome" && pet.flyHome;
+  const stepMs = flyHome ? PET_FLY_STEP_MS : pet.sad ? 108 : 64;
+  const stepPx = flyHome ? PET_FLY_STEP_PX : pet.sad ? 5.2 : 8.4;
   const takeStep = pet.stepAcc >= stepMs;
   if (takeStep) pet.stepAcc = 0;
 
   if (pet.mode === "goHome") {
+    /* 目标点每帧按当前尺寸重算。佩戴交通工具后骑乘贴图是异步加载的，
+       加载完 #pet 会变高，startGoHome 里快照下来的旧 home 坐标就落到
+       clampPet 的边界外 —— 于是每一步都被夹回去，永远「差一点到」，
+       看山会卡在回家路上不动。 */
+    const home = homePos();
+    pet.tx = home.x;
+    pet.ty = home.y;
     if (takeStep) {
-      const arrived = stepToward(pet.tx, pet.ty, stepPx, ts);
+      const arrived = stepToward(home.x, home.y, stepPx, ts);
       if (arrived) {
-        const home = homePos();
         setPetPos(home.x, home.y);
         settleIdle(ts);
       }
@@ -13487,8 +13684,10 @@ function tickPet(ts) {
     facePetTowardPointer();
     if (takeStep) {
       const t = followTarget();
-      /* 戴了交通工具，靠近鼠标的速率翻倍 */
-      const followSpeed = hutWorn.ride ? 11.2 : 5.6;
+      /* 跟随速率与戴不戴交通工具无关：一律 5.6，和光着身子时一模一样。
+         以前这里是 `hutWorn.ride ? 11.2 : 5.6`，滑板/敞篷车/飞机/飞碟一戴就变快，
+         而且车越大观感越快（用户实测 2 / 2.5 / 3 / 4 倍），追鼠标还会冲过头来回抖。 */
+      const followSpeed = PET_FOLLOW_SPEED;
       if (t) stepToward(t.x, t.y, followSpeed, ts);
     }
     return;
