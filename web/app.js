@@ -876,8 +876,18 @@ const PET_HOME_BOTTOM = 12;
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
-/* 跟随鼠标时每一步走的像素。与是否佩戴交通工具无关，只有这一个值。 */
+/* 跟随鼠标时每一步走的像素（每 64ms 的基准步长）。
+   实际速率 = 这个基准 × 坐骑倍数，见 PET_RIDE_SPEED。 */
 const PET_FOLLOW_SPEED = 5.6;
+/* 坐骑的跟随速度倍数：不佩戴 1，滑板车 / 自行车 2，敞篷车 3，飞机 4，飞碟 5。
+   只按 id 查表 —— 不能用「有没有坐骑」一刀切，用户量的是每一档。 */
+const PET_RIDE_SPEED = {
+  "kick-scooter": 2,
+  "bicycle": 2,
+  "convertible": 3,
+  "airplane": 4,
+  "ufo": 5,
+};
 /* 会飞的坐骑：拖拽松手后不摔，直接飞回右下角并生气。
    其余坐骑照旧掉落 → 落地摔疼 → 揉一揉 → 回家。 */
 const PET_FLY_RIDES = ["airplane", "ufo"];
@@ -3898,11 +3908,6 @@ const HUT_SHOP_FOODS = [
    价格按现实物价拉阶梯，全部不等价（美食 6..32 之上继续往上走）。
    素材是 64x64 像素图（web/hut/ui/），按原 16px 图的色素块重绘，边缘 1px 描边。 */
 const HUT_SHOP_SKINS = [
-  { id: "necktie", name: "领带", price: 26, intimacy: 2, src: "./hut/ui/necktie.png" },
-  { id: "hard-hat", name: "安全帽", price: 34, intimacy: 3, src: "./hut/ui/hard-hat.png" },
-  { id: "sun-hat", name: "遮阳帽", price: 42, intimacy: 4, src: "./hut/ui/sun-hat.png" },
-  { id: "cape-red", name: "红色短披风", price: 64, intimacy: 6, src: "./hut/ui/cape-red.png" },
-  { id: "cape-orange", name: "橙色短披风", price: 72, intimacy: 7, src: "./hut/ui/cape-orange.png" },
   { id: "hoodie-wine", name: "酒红连帽卫衣", price: 70, intimacy: 6, src: "./hut/ui/hoodie-wine.png" },
   { id: "hoodie-fog", name: "雾蓝连帽卫衣", price: 66, intimacy: 6, src: "./hut/ui/hoodie-fog.png" },
   { id: "sweater-apricot", name: "米杏圆领毛衣", price: 48, intimacy: 4, src: "./hut/ui/sweater-apricot.png" },
@@ -3916,62 +3921,39 @@ const HUT_SHOP_SKINS = [
   { id: "raincoat-yellow", name: "明黄色雨衣", price: 58, intimacy: 5, src: "./hut/ui/raincoat-yellow.png" }
 ];
 const HUT_SHOP_RIDES = [
-  { id: "skateboard", name: "滑板", price: 96, intimacy: 8, src: "./hut/ui/skateboard.png" },
   { id: "kick-scooter", name: "滑板车", price: 128, intimacy: 10, src: "./hut/ui/kick-scooter.png" },
   { id: "bicycle", name: "自行车", price: 186, intimacy: 14, src: "./hut/ui/bicycle.png" },
-  { id: "motorcycle", name: "摩托车", price: 328, intimacy: 22, src: "./hut/ui/motorcycle.png" },
-  { id: "car", name: "小汽车", price: 520, intimacy: 34, src: "./hut/ui/car.png" },
-  { id: "airplane", name: "灰银小飞机", price: 246, intimacy: 18, src: "./hut/ui/airplane.png" },
-  { id: "ufo", name: "灰银飞碟", price: 388, intimacy: 26, src: "./hut/ui/ufo.png" },
-  { id: "convertible", name: "雾蓝敞篷车", price: 496, intimacy: 32, src: "./hut/ui/convertible.png" }
+  { id: "convertible", name: "雾蓝敞篷车", price: 388, intimacy: 32, src: "./hut/ui/convertible.png" },
+  { id: "airplane", name: "灰银小飞机", price: 496, intimacy: 18, src: "./hut/ui/airplane.png" },
+  { id: "ufo", name: "灰银飞碟", price: 520, intimacy: 26, src: "./hut/ui/ufo.png" }
 ];
 
 /* 正面穿戴：坐标是 288x344 sprite 像素，left 以脚底中点为基准。
-   y 是贴图上边缘的 sprite y（脚底 y=335）。 */
-const HUT_WEAR_FRONT = {
-  "hard-hat": { w: 210, cx: 18, y: -70 },
-  "sun-hat": { w: 210, cx: 18, y: -77 },
-  "necktie": { w: 175, cx: 11, y: 105 },
-  "cape-red": { w: 240, cx: 11, y: 79 },
-  "cape-orange": { w: 240, cx: 11, y: 79 },
-  /* 滑板压在脚背上；汽车盖住下半身，只露头和上半身 */
-  "skateboard": { w: 250, cx: 11, y: 218 },
-  "car": { w: 337, cx: 22, y: 45 }
-};
+   y 是贴图上边缘的 sprite y（脚底 y=335）。
+   帽子 / 领带 / 披风 / 滑板 / 小汽车都已下架，现在没有「正面叠加」类道具，
+   表先留空；以后再加这类道具时往这里填，绘制侧不用改。 */
+const HUT_WEAR_FRONT = {};
 
 /* 侧视骑乘：ride 图是 400x400，地面线 y=400，画布中心 x=200。
    ax/ay 是侧视刘看山栅格左上角（1 格 = 8px）。 */
 const HUT_RIDE_SIDE = {
   "kick-scooter": { src: "./hut/ui/ride-kick-scooter.png", frames: 4, ax: 24, ay: 64, pedal: true, play: true, fps: 8, duration: 500, petSheet: true },
   "bicycle": { src: "./hut/ui/ride-bicycle.png", frames: 8, ax: 40, ay: 24, pedal: true, play: true, fps: 8, duration: 1000, petSheet: true },
-  "motorcycle": { src: "./hut/ui/ride-motorcycle.png", frames: 1, ax: 92, ay: 23, pedal: false },
   "airplane": { src: "./hut/ui/ride-airplane.png", frames: 7, ax: 32, ay: 64, pedal: true, play: true, fps: 9, duration: 778, petSheet: true },
   "ufo": { src: "./hut/ui/ride-ufo.png", frames: 5, ax: 24, ay: 56, pedal: true, play: true, fps: 9, duration: 556, petSheet: true },
   "convertible": { src: "./hut/ui/ride-convertible.png", frames: 1, ax: 32, ay: 144, pedal: false, petSheet: true }
 };
 
-/* 侧视时形象相对侧视锚点的偏移（单位 = 栅格格，1 格 8px） */
-const HUT_SKIN_SIDE = {
-  "hard-hat": { gx: 16, gy: -3, size: 112 },
-  "sun-hat": { gx: 15, gy: -4, size: 128 },
-  "necktie": { gx: 9, gy: 12, size: 64 },
-  "cape-red": { gx: 4, gy: 8, size: 144 },
-  "cape-orange": { gx: 4, gy: 8, size: 144 }
-};
+/* 侧视时形象相对侧视锚点的偏移（单位 = 栅格格，1 格 8px）。
+   同上：帽子 / 领带 / 披风已下架，表暂时为空。 */
+const HUT_SKIN_SIDE = {};
 
-/* 桌宠身上：96x117 的盒子，x 是左边距百分比，y 是上边距百分比，w 是宽度百分比 */
+/* 桌宠身上：96x117 的盒子，x 是左边距百分比，y 是上边距百分比，w 是宽度百分比。
+   帽子 / 领带 / 披风 / 滑板 / 汽车 / 摩托车已下架，只剩滑板车和自行车。 */
 const HUT_PET_WEAR = {
-  "hard-hat": { x: 50, y: -18, w: 57 },
-  "sun-hat": { x: 50, y: -25, w: 70 },
-  "necktie": { x: 50, y: 34, w: 67 },
-  "cape-red": { x: 50, y: 29, w: 65 },
-  "cape-orange": { x: 50, y: 29, w: 65 },
-  "skateboard": { x: 50, y: 76, w: 84 },
-  "car": { x: 50, y: 34, w: 110 },
   /* 桌宠没有侧视骑乘 sprite，用侧视车辆单体图盖住下半身 */
   "kick-scooter": { x: 50, y: 30, w: 78, src: "./hut/ui/side-kick-scooter.png" },
-  "bicycle": { x: 50, y: 26, w: 84, src: "./hut/ui/side-bicycle.png" },
-  "motorcycle": { x: 50, y: 22, w: 88, src: "./hut/ui/side-motorcycle.png" }
+  "bicycle": { x: 50, y: 26, w: 84, src: "./hut/ui/side-bicycle.png" }
 };
 
 const HUT_GEAR_KEY = "zhtan-hut-gear";
@@ -10225,36 +10207,7 @@ window.ZhitanCardBridge = {
   replay(payload) {
     return replayFromCard(payload);
   },
-  backToDebate(payload) {
-    return backToDebateSource(payload);
-  },
 };
-
-/* 「回到原对话」：辩驳数据只活在内存里（debateCtl.debate），所以只能回到
-   「当前这一场」。卡片上带了 sourceDebateId / sourceTopic，能对上才跳；
-   对不上就返回 false，让卡带自己提示，别把人丢进一个不相干的辩驳里。
-   旧卡没有来源字段，退一步用卡名跟辩驳话题比 —— 卡名默认就是话题。 */
-function backToDebateSource(payload) {
-  const debate = debateCtl.debate;
-  if (!debate) return false;
-  const norm = value => String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
-  const haveId = norm(debate.debateId);
-  const wantId = norm(payload && payload.debateId);
-  if (wantId && haveId) {
-    if (wantId !== haveId) return false;
-    openDebateModal();
-    return true;
-  }
-  const haveTopic = norm(debate.topicQuery);
-  if (haveTopic) {
-    const topic = norm(payload && payload.topic);
-    const title = norm(payload && payload.title);
-    if (topic !== haveTopic && title !== haveTopic) return false;
-    openDebateModal();
-    return true;
-  }
-  return false;
-}
 
 function renderCards() {
   clearArcadeBayerHovers();
@@ -13395,13 +13348,29 @@ function dropNearEnter(cx, cy) {
   return cx >= r.left - pad && cx <= r.right + pad && cy >= r.top - pad && cy <= r.bottom + pad;
 }
 
+/* 回到 idle 时把气泡换回当前视图的文案。
+   例外：飞机 / 飞碟飞回家那 1.6s 内要留着「哼！我生气了」。 */
+function restoreViewBubble() {
+  if (isPetMoodOpen()) return;
+  const left = pet.angryUntil ? pet.angryUntil - performance.now() : 0;
+  if (left > 0) {
+    clearTimeout(pet.bubbleTimer);
+    pet.bubbleTimer = window.setTimeout(() => {
+      if (pet.mode === "held" || pet.mode === "falling" || pet.mode === "tumble" || pet.mode === "goHome") return;
+      if (!isPetMoodOpen()) setBubble(bubbleForView(state.view));
+    }, left);
+    return;
+  }
+  setBubble(bubbleForView(state.view));
+}
+
 function settleIdle(ts, delay) {
   pet.mode = "idle";
   pet.sad = false;
   pet.flyHome = false;
   syncPetClass();
   drawFox(restPose());
-  if (!isPetMoodOpen()) setBubble(bubbleForView(state.view));
+  restoreViewBubble();
   const wait = delay != null ? delay : 1800 + Math.random() * 3200;
   pet.nextThink = (ts || performance.now()) + wait;
 }
@@ -13457,7 +13426,7 @@ function walkPose() {
   return pet.walkFrame ? "runB" : "runA";
 }
 
-function stepToward(tx, ty, speed, ts) {
+function stepToward(tx, ty, speed, ts, poseMs) {
   ensurePetXY();
   const dx = tx - pet.x;
   const dy = ty - pet.y;
@@ -13471,7 +13440,7 @@ function stepToward(tx, ty, speed, ts) {
     else if (dx > 1) pet.flip = false;
   }
   setPetPos(pet.x + (dx / dist) * speed, pet.y + (dy / dist) * speed);
-  if (ts - pet.walkAt > 110) {
+  if (ts - pet.walkAt > (poseMs || 110)) {
     pet.walkAt = ts;
     drawFox(walkPose());
     syncPetClass();
@@ -13563,6 +13532,11 @@ function isFlyingRide() {
   return PET_FLY_RIDES.includes(String(hutWorn.ride || ""));
 }
 
+/* 当前坐骑的跟随速度倍数（查 PET_RIDE_SPEED；没佩戴 / 查不到就是 1）。 */
+function petRideSpeedFactor() {
+  return PET_RIDE_SPEED[String(hutWorn.ride || "")] || 1;
+}
+
 function beginDrop(cx, cy) {
   stopSway();
   pet.dragging = false;
@@ -13580,6 +13554,9 @@ function beginDrop(cx, cy) {
      掉落 → 落地 → 「好疼…」那一套只留给地面坐骑（滑板、自行车这些）。 */
   if (isFlyingRide()) {
     pet.flyHome = true;
+    /* 「哼！我生气了」要留满 1.6s：飞回家的路很短，落地时 settleIdle 会立刻
+       把气泡换回视图文案，用户根本看不清那句话。angryUntil 就是给它留的时间。 */
+    pet.angryUntil = performance.now() + 1600;
     startGoHome(performance.now(), { sad: true });
     flashBubble("哼！我生气了", 1600);
     return;
@@ -13712,13 +13689,16 @@ function tickPet(ts) {
     }
     if (isPetPanelOpen() || state.view === "entry") return;
     facePetTowardPointer();
-    if (takeStep) {
-      const t = followTarget();
-      /* 跟随速率与戴不戴交通工具无关：一律 5.6，和光着身子时一模一样。
-         以前这里是 `hutWorn.ride ? 11.2 : 5.6`，滑板/敞篷车/飞机/飞碟一戴就变快，
-         而且车越大观感越快（用户实测 2 / 2.5 / 3 / 4 倍），追鼠标还会冲过头来回抖。 */
-      const followSpeed = PET_FOLLOW_SPEED;
-      if (t) stepToward(t.x, t.y, followSpeed, ts);
+    const t = followTarget();
+    if (t) {
+      /* 跟随速率按坐骑分档：不佩戴 1，滑板车 / 自行车 2，敞篷车 3，飞机 4，飞碟 5。
+         基准仍是 PET_FOLLOW_SPEED（每 64ms 的步长），这里按帧时间 dt 摊平，
+         所以 5 档只是「同样的步长更频繁」，不会变成一格一格地跳。
+         以前这里是 `hutWorn.ride ? 11.2 : 5.6`，一戴就变 2 倍、车越大越离谱。 */
+      const factor = petRideSpeedFactor();
+      const perFrame = PET_FOLLOW_SPEED * factor * (dt / 64);
+      // 腿脚动作跟着变速，否则高速时会像在冰上滑
+      stepToward(t.x, t.y, perFrame, ts, Math.max(60, 110 / factor));
     }
     return;
   }

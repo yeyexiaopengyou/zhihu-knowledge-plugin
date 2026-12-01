@@ -650,7 +650,7 @@ body.ct-locked {
   background: transparent;
 }
 
-/* 卡面底部按钮区：再探一次 + 回到原对话，竖排两条 */
+/* 卡面底部按钮区（只放「用这张的关键词再探一次」一条） */
 .ct-actions {
   flex: 0 0 auto;
   display: flex;

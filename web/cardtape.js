@@ -67,10 +67,6 @@
       note: str(raw.note),
       summary: summary.length ? summary.slice(0, SUMMARY_LINES) : entries.slice(0, 3).map(entry => entry.text),
       entries,
-      /* 「回到原对话」用的来源信息。旧卡没有这两个字段，按空串处理，
-         点击时会提示「这场辩驳已不在当前页面」而不是乱跳。 */
-      sourceTopic: str(raw.sourceTopic),
-      sourceDebateId: str(raw.sourceDebateId),
       savedAt: Number(raw.savedAt) || 0,
     };
   }
@@ -96,8 +92,6 @@
       note: card.note,
       summary: card.summary,
       entries: card.entries,
-      sourceTopic: card.sourceTopic || "",
-      sourceDebateId: card.sourceDebateId || "",
       savedAt: card.savedAt,
     }));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -132,8 +126,6 @@
         ? card.summary.filter(Boolean).slice(0, SUMMARY_LINES).map(line => clipSummaryLine(line))
         : [],
       entries: Array.isArray(card.entries) ? card.entries : [],
-      sourceTopic: str(card.sourceTopic),
-      sourceDebateId: str(card.sourceDebateId),
       savedAt: Date.now(),
     };
     writeAll([next, ...cards.filter(item => item.id !== id)]);
@@ -259,11 +251,9 @@
     face.append(note);
 
     /* 卡面底部按钮区。
-       · 「用这张的关键词再探一次」——收藏不是终点，把卡里的精华带回下一次过滤。
-         抽词规则不在这里重写，统一走 app.js 的 ZhitanCardBridge.extract。
-       · 「回到原对话」——只有辩论产出的卡才有（card.tape === "debate"），
-         跳回用户当时挑聊天记录的那个页面。
-       按钮统一带 data-ct-action，点击由舞台的坐标判定统一分发（见 actionAt）。 */
+       「用这张的关键词再探一次」——收藏不是终点，把卡里的精华带回下一次过滤。
+       抽词规则不在这里重写，统一走 app.js 的 ZhitanCardBridge.extract。
+       按钮带 data-ct-action，点击由舞台的坐标判定统一分发（见 actionAt）。 */
     const words = cardKeywords(card);
     const actions = el("div", "ct-actions");
     const retry = el("button", "ct-retry");
@@ -286,21 +276,6 @@
       });
     }
     actions.append(retry);
-
-    if (card.tape === "debate") {
-      const back = el("button", "ct-retry ct-back-chat");
-      back.type = "button";
-      back.dataset.ctAction = "back";
-      back.title = "回到你挑这些聊天记录的那个辩驳页面";
-      back.append(el("span", "ct-retry-label", "回到原对话"));
-      back.addEventListener("pointerdown", event => event.stopPropagation());
-      back.addEventListener("click", event => {
-        event.preventDefault();
-        event.stopPropagation();
-        backToDebate(card);
-      });
-      actions.append(back);
-    }
 
     face.classList.add("has-retry");
     face.append(actions);
@@ -326,34 +301,6 @@
     if (bridge && typeof bridge.replay === "function") {
       bridge.replay({ title: card.title, keywords: words });
     }
-  }
-
-  /* 「回到原对话」：关掉卡带，回到用户当时挑聊天记录的那个辩驳页面。
-     辩驳数据只在内存里，所以只能回到「当前这一场」；已经不在了就直说，
-     别把他丢到一个不相干的辩驳里。 */
-  function backToDebate(card, btn) {
-    const bridge = window.ZhitanCardBridge;
-    const ok = bridge && typeof bridge.backToDebate === "function"
-      ? bridge.backToDebate({
-          topic: card.sourceTopic || "",
-          title: card.title || "",
-          debateId: card.sourceDebateId || "",
-        })
-      : false;
-    if (ok) {
-      close();
-      return;
-    }
-    if (!btn) return;
-    const label = btn.querySelector(".ct-retry-label");
-    if (!label) return;
-    const origin = label.textContent;
-    label.textContent = "这场辩驳已不在当前页面";
-    btn.classList.add("is-off");
-    window.setTimeout(() => {
-      label.textContent = origin;
-      btn.classList.remove("is-off");
-    }, 1800);
   }
 
   /* 找出「最接近正前方」的那个座位。
@@ -389,9 +336,7 @@
       if (btn.disabled) continue;
       const r = btn.getBoundingClientRect();
       if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
-      const action = btn.dataset.ctAction;
-      if (action === "retry") return () => retryFromCard(card, cardKeywords(card));
-      if (action === "back") return () => backToDebate(card, btn);
+      if (btn.dataset.ctAction === "retry") return () => retryFromCard(card, cardKeywords(card));
     }
     return null;
   }

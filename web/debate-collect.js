@@ -329,7 +329,6 @@
         });
       });
     });
-    var sourceTopic = String((state.debate && state.debate.topicQuery) || "").trim();
     api.save({
       id: cardId(title),
       title: clip(title, 40),
@@ -339,9 +338,6 @@
       note: clip("你从 " + picked.length + " 项里挑的", 70),
       summary: summary,
       entries: picked,
-      // 「回到原对话」靠这两个字段认回是哪一场辩驳
-      sourceTopic: clip(sourceTopic, 80),
-      sourceDebateId: clip(String((state.debate && state.debate.debateId) || ""), 60),
     });
     close();
     if (typeof api.open === "function") {
@@ -474,8 +470,6 @@
         // 上限和 commit() 保持一致：单条 200 字、最多 12 条
         summary: (opts.summary || []).slice(0, 12).map(function (line) { return clip(line, 200); }),
         entries: (opts.entries || []).slice(0, 24),
-        sourceTopic: clip(opts.sourceTopic, 80),
-        sourceDebateId: clip(opts.sourceDebateId, 60),
       });
     },
   };
