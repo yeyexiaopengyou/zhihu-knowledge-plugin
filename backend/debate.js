@@ -90,6 +90,7 @@ import {
   parseUserStance,
   fallbackUserStance,
   checkClaim,
+  sanitizeReason,
 } from "./stance-extract.js";
 
 // 立场判定与「动态 N 派」都在 ./stance-plan.js：纯规则、零模型调用。
@@ -987,7 +988,31 @@ export function createDebateEngine({ llm = null } = {}) {
     // 结构体检（长度 / 悬空指代 / 有没有主张）；不做「跑题」判定——立场是从他自己的问卷里总结出来的。
     const check = checkClaim(parsed.claim, "", "");
     if (!check.ok) return { ok: false, reason: check.reason, raw: String(outcome.value).slice(0, 200) };
-    return { ok: true, stance: parsed, from: "model", raw: String(outcome.value).slice(0, 400) };
+    // 理由只能用问卷里真有的信息：模型自己编的处境（家里开销/房贷）清掉
+    const profileText = [
+      ...(Array.isArray(profile.answers) ? profile.answers.map((item) => [item.question, ...(item.options || [])].join("：")) : []),
+      String(profile.summary || ""),
+      ...(Array.isArray(profile.customAngles) ? profile.customAngles : []),
+      ...(Array.isArray(profile.facts) ? profile.facts : []),
+    ].join("；");
+    // why 必须自证来源：「你选了「X」，所以…」里的 X 必须真出现在问卷里，否则整句清空
+    const verifyWhy = (text) => {
+      const clean = sanitizeReason(text, profileText);
+      if (!clean) return "";
+      const quoted = clean.match(/[「『“"]([^」』”"]{2,20})[」』”"]/u);
+      if (!quoted) return clean;
+      const key = quoted[1].replace(/[\s：:，,、；;。]/gu, "");
+      const pool = profileText.replace(/[\s：:，,、；;。]/gu, "");
+      return pool.includes(key) ? clean : "";
+    };
+    const why = verifyWhy(parsed.why);
+    const cond = sanitizeReason(parsed.cond, profileText);
+    return {
+      ok: true,
+      stance: { ...parsed, why, cond },
+      from: "model",
+      raw: String(outcome.value).slice(0, 400),
+    };
   }
 
   function startChallenge(debate, input) {

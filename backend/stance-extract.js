@@ -405,8 +405,26 @@ export function scoreClaimReadability(claim) {
   if (PERSONAL_DETAIL.test(body)) { problems.push("把家庭/钱包细节写进了主张"); } else score += 2;
   if (GARBLED.test(body)) { problems.push("绕口的双重否定"); } else score += 2;
   if (CONCRETE_VERB.test(body)) score += 2; else problems.push("看不出主张");
+  // 同一个词在很近的位置重复（「整体不会整体消失」）读起来就是病句
+  if (/([\u4e00-\u9fa5]{2,4})[^，。；]{0,6}\1/u.test(body)) problems.push("重复啰嗦");
   if (/^(我|你|他|她)/u.test(body)) score += 0.5; // 口语一点更好读，不算扣分项
   return { score, problems, readable: problems.length === 0 };
+}
+
+// 模型会在 why 里编造处境（「家里开销得靠工资」），但他问卷里根本没勾过这类信息。
+// 只要「问卷原文里没有」这些词，就把编出来的 wh y 清掉，宁可只显示角度。
+export function sanitizeReason(reason, profileText) {
+  const body = String(reason || "").trim();
+  if (!body) return "";
+  // 「你选了「X」，所以…」这种没说完的残句不要（实测出过）
+  if (/…/u.test(body)) return "";
+  if (/\.\.{2,}/u.test(body)) return "";
+  if (/(所以|因为|因此|也就是说|所以说是)$/u.test(body)) return "";
+  const source = String(profileText || "");
+  const hits = body.match(PERSONAL_DETAIL);
+  if (!hits) return body;
+  const invented = [...new Set(hits.filter((word) => !source.includes(word)))];
+  return invented.length ? "" : body;
 }
 
 // 从几个候选里挑最好读的那句；都不可读就返回 null
@@ -466,13 +484,15 @@ export function buildUserStancePrompt(question, profile = {}) {
     "输出三个字段：",
     "· angle：他的角度/关注点，8–14 字，从他的选项里提炼（例如「先保现金流」「先把门槛搞清楚」「先小步验证」）；",
     "· claims：2 个候选立场，每句 12–28 字，必须**直接回答主问题**、一个逗号以内、像人话；",
-    "· why：≤20 字，说明为什么这么选（这里可以写他的处境，例如家里开销大）；",
-    "· cond：≤16 字，他的前提或保留，没有就空字符串。",
+    "· why：≤26 字，固定写成「你选了「<他勾的那个选项原词>」，所以…」——",
+    "  引号里的词**必须逐字出现在他勾的选项里**，写不出就留空字符串；不许编造家庭收入、房贷、存款金额；",
+    "· cond：≤16 字，他的前提或保留（同样只能来自选项），没有就空字符串。",
     "",
     "硬性要求：",
     "· 立场必须能看出**是那他勾的这些维度推出来的**（关注点、约束、准备程度、想先解决什么），",
     "  不许写成放之四海皆准的建议，也不许跟他勾的选项相反；",
-    "· 不许照抄选项原文当主张；不许把家庭/存款/月薪细节塞进 claims（放 why）；",
+    "· 不许照抄选项原文当主张；不许把家庭/存款/月薪细节塞进 claims；",
+    "· **不许编造他没勾过的处境**：他没说家里有房贷，就不能替他写「有房贷」；",
     "· 不许绕口：禁止「不认可以…」「不认为可以…」「取决于能否…」「视情况而定」这类写法；",
     "· 如果这些选项太泛、推不出明确立场（例如全选「不确定 / 暂不提供」），输出 {\"claims\":[]}。",
     "",
@@ -496,9 +516,17 @@ export function parseUserStance(answer) {
   const claims = Array.isArray(data.claims)
     ? data.claims.map((item) => tidyClaim(item)).filter(Boolean)
     : [tidyClaim(data.claim)].filter(Boolean);
-  const angle = tidyClaim(data.angle).slice(0, 16);
-  const why = tidyClaim(data.why).slice(0, 24);
-  const cond = tidyClaim(data.cond).slice(0, 20);
+  // 截断不能切在半个词上（实测出现过「所以判断要看岗位统」这种断尾）
+  const cutAtPunct = (text, max) => {
+    const body = tidyClaim(text);
+    if (body.length <= max) return body;
+    const head = body.slice(0, max);
+    const lastPunct = Math.max(head.lastIndexOf("，"), head.lastIndexOf("；"), head.lastIndexOf("、"), head.lastIndexOf("："));
+    return lastPunct >= Math.floor(max * 0.5) ? head.slice(0, lastPunct) : head;
+  };
+  const angle = cutAtPunct(data.angle, 16);
+  const why = cutAtPunct(data.why, 34);
+  const cond = cutAtPunct(data.cond, 20);
   if (!claims.length) return { angle, claims: [], why, cond, claim: null };
   // 挑最好读的那句；都不可读就返回 null（由上层判定「不硬上」）
   const readable = pickReadableClaim(claims);
