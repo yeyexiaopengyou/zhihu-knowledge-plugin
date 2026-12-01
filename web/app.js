@@ -10225,7 +10225,36 @@ window.ZhitanCardBridge = {
   replay(payload) {
     return replayFromCard(payload);
   },
+  backToDebate(payload) {
+    return backToDebateSource(payload);
+  },
 };
+
+/* 「回到原对话」：辩驳数据只活在内存里（debateCtl.debate），所以只能回到
+   「当前这一场」。卡片上带了 sourceDebateId / sourceTopic，能对上才跳；
+   对不上就返回 false，让卡带自己提示，别把人丢进一个不相干的辩驳里。
+   旧卡没有来源字段，退一步用卡名跟辩驳话题比 —— 卡名默认就是话题。 */
+function backToDebateSource(payload) {
+  const debate = debateCtl.debate;
+  if (!debate) return false;
+  const norm = value => String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
+  const haveId = norm(debate.debateId);
+  const wantId = norm(payload && payload.debateId);
+  if (wantId && haveId) {
+    if (wantId !== haveId) return false;
+    openDebateModal();
+    return true;
+  }
+  const haveTopic = norm(debate.topicQuery);
+  if (haveTopic) {
+    const topic = norm(payload && payload.topic);
+    const title = norm(payload && payload.title);
+    if (topic !== haveTopic && title !== haveTopic) return false;
+    openDebateModal();
+    return true;
+  }
+  return false;
+}
 
 function renderCards() {
   clearArcadeBayerHovers();
@@ -10492,7 +10521,8 @@ function fillWorkbench(post) {
     setText(title, titleText);
   // 工作台左栏说明白这段是什么：官方摘要，不是原帖正文
   const summaryLabel = makeEl("p", "post-summary-label");
-  setText(summaryLabel, "观点概括");
+  // 拿不到这一篇的摘要时用的是同问题其他回答的摘要，标题要说清楚
+  setText(summaryLabel, post.summaryFrom === "siblings" ? "观点概括 · 同一问题下的其他回答" : "观点概括");
   const summary = makeEl("div", "post-summary");
   const hasSummary = Boolean(String(post.summary || "").trim());
   fillPreservedSummary(summary, post.summary || "");
@@ -14325,45 +14355,89 @@ function rememberEntryPost(post) {
 }
 
 // 入口帖常常不在检索结果里：搜索只会回问题下的其他回答，
-// 点进来的那条对不上，摘要就是空的。这里按问题拉官方回答列表再按来源匹配。
-// 注意同一篇回答在列表里可能有「完整版」和「只有摘要的瘦版」两份，全部收下来再合并。
+// 点进来的那条对不上，摘要就是空的。
+// 先让后端按地址精确找（回答 → 问题下的回答列表里对，文章 → 标题搜一次），
+// 再退回老的两条路：按问题拉回答列表 / 按标题搜。
+// 同一批请求里顺带把「同问题的其他回答」留下来，本篇实在找不回来时用它兜底观点概括。
 async function fetchEntryPosts(launch) {
   const key = sourceKeyFromUrl(launch?.url);
-  if (!key) return [];
+  if (!key) return { posts: [], siblings: [] };
+  const out = { posts: [], siblings: [] };
+  const seen = new Set();
+  const addPost = (post) => {
+    if (!post || !post.contentId || post.isSample) return;
+    const id = `${post.contentId}|${sourceKeyFromUrl(post.url)}`;
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.posts.push(decoratePostTags(post));
+  };
+  const addSibling = (post) => {
+    if (!post || !post.contentId || post.isSample) return;
+    if (sourceKeyFromUrl(post.url) === key) return;
+    if (!String(post.summary || "").trim()) return;
+    if (out.siblings.some((item) => item.contentId === post.contentId)) return;
+    out.siblings.push(post);
+  };
+  const title = String(launch.title || launch.query || "").trim();
+  try {
+    const res = await fetch(`${GATEWAY_ORIGIN}/api/posts/entry?url=${encodeURIComponent(launch.url)}&title=${encodeURIComponent(title)}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.post && sourceKeyFromUrl(data.post.url) === key) addPost(data.post);
+      (Array.isArray(data.siblings) ? data.siblings : []).forEach(addSibling);
+    }
+  } catch (err) {
+    console.warn("[知探] 入口帖精确查找失败", err);
+  }
   const attempts = [];
   const questionUrl = questionUrlFromSource(launch.url);
   if (questionUrl) {
     attempts.push(`${GATEWAY_ORIGIN}/api/posts/related?q=${encodeURIComponent(questionUrl)}&limit=10`);
   }
-  const title = String(launch.title || launch.query || "").trim();
   const alreadySearched = title && title === String(launch.query || launch.title || "").trim();
   // 入口标题和检索词是同一个的话，loadDirectPosts 已经搜过一遍了，别再花一次配额
   if (title && !alreadySearched) {
     attempts.push(`${GATEWAY_ORIGIN}/api/posts/search?q=${encodeURIComponent(title)}&limit=10`);
   }
-  const matches = [];
-  const seen = new Set();
   for (const endpoint of attempts) {
     try {
       const res = await fetch(endpoint);
       if (!res.ok) continue;
       const data = await res.json();
       const posts = (Array.isArray(data.posts) ? data.posts : [])
-        .filter(post => post && post.contentId && !post.isSample)
-        .map(post => decoratePostTags(post));
-      posts
-        .filter(post => sourceKeyFromUrl(post.url) === key)
-        .forEach(post => {
-          const id = `${post.contentId}|${sourceKeyFromUrl(post.url)}`;
-          if (seen.has(id)) return;
-          seen.add(id);
-          matches.push(post);
-        });
+        .filter(post => post && post.contentId && !post.isSample);
+      posts.forEach((post) => {
+        if (sourceKeyFromUrl(post.url) === key) addPost(post);
+        else addSibling(post);
+      });
     } catch (err) {
       console.warn("[知探] 入口帖补摘要失败", err);
     }
   }
-  return matches;
+  return out;
+}
+
+/* 这一篇的官方摘要实在拿不到时，别让「观点概括」空着：
+   用同一问题下其他回答的摘要拼一段，并打上 summaryFrom 标记。
+   工作台会据此把标题改成「同一问题下的其他回答」，不冒充这一篇的原文。 */
+function withSiblingSummary(post, pool) {
+  if (!post) return post;
+  if (String(post.summary || "").trim()) return post;
+  const key = sourceKeyFromUrl(post.url);
+  const lines = [];
+  const seen = new Set();
+  for (const item of pool || []) {
+    if (!item || item.isSample) continue;
+    if (key && sourceKeyFromUrl(item.url) === key) continue;
+    const body = String(item.summary || "").replace(/\s+/g, " ").trim();
+    if (!body || seen.has(body)) continue;
+    seen.add(body);
+    const who = String(item.authorName || "").trim() || "其他答主";
+    lines.push(`${who}：${body.length > 90 ? body.slice(0, 90) + "…" : body}`);
+    if (lines.length >= 4) break;
+  }
+  if (!lines.length) return post;
+  return { ...post, summary: lines.join("\n"), summaryFrom: "siblings" };
 }
 
 function entryScore(post) {
@@ -14398,18 +14472,27 @@ function mergeEntryPost(list, launch) {
   return base;
 }
 
-// 入口帖：先看检索结果里有没有，没有就按问题补一次，最后才退回只有标题的空壳
+// 入口帖：先看检索结果里有没有，没有就按地址精确找一次，最后才退回只有标题的空壳
 async function resolveEntryPost(launch) {
   const cached = findPostBySource(launch?.url);
   const matches = [];
   if (cached) matches.push(cached);
+  let siblings = [];
   if (!cached || !String(cached.summary || "").trim()) {
-    matches.push(...await fetchEntryPosts(launch));
+    const fetched = await fetchEntryPosts(launch);
+    matches.push(...fetched.posts);
+    siblings = fetched.siblings;
   }
-  if (!matches.length) return makeEntryPost(launch);
-  const merged = mergeEntryPost(matches, launch);
-  rememberEntryPost(merged);
-  return merged;
+  // 本篇没找回来时，用同问题下其他回答的摘要兜底（state.posts 里就是这批）
+  const pool = siblings.length ? siblings : (state.posts || []);
+  if (!matches.length) {
+    const stub = makeEntryPost(launch);
+    return stub ? withSiblingSummary(stub, pool) : null;
+  }
+  // 先拼好兜底摘要再记住：从结果页再点回这篇时，工作台拿到的还是这份非空概括
+  const post = withSiblingSummary(mergeEntryPost(matches, launch), pool);
+  rememberEntryPost(post);
+  return post;
 }
 
 // 问卷走完或跳过后该落在哪个视图：帖子入口回工作台，其余回结果页

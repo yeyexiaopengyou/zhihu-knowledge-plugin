@@ -26,6 +26,17 @@
 
   const str = value => (typeof value === "string" ? value : "");
 
+  /* 内容总结的上限。辩论卡会把用户勾选的聊天记录尽量都收进来，
+     单条 200 字、最多 12 条，卡面文本框内滚动查看。
+     存储层也要按这个上限留，不然写一次就被截断回 4 条。 */
+  const SUMMARY_LINES = 12;
+  const SUMMARY_CHARS = 200;
+
+  function clipSummaryLine(value) {
+    const line = String(value == null ? "" : value);
+    return line.length > SUMMARY_CHARS ? line.slice(0, SUMMARY_CHARS) + "…" : line;
+  }
+
   /* ---------------- 存储层 ---------------- */
   function inferTape(raw) {
     if (raw.tape === "owner" || raw.tape === "debate") return raw.tape;
@@ -54,8 +65,12 @@
       date: str(raw.date),
       clash: str(raw.clash),
       note: str(raw.note),
-      summary: summary.length ? summary.slice(0, 4) : entries.slice(0, 3).map(entry => entry.text),
+      summary: summary.length ? summary.slice(0, SUMMARY_LINES) : entries.slice(0, 3).map(entry => entry.text),
       entries,
+      /* 「回到原对话」用的来源信息。旧卡没有这两个字段，按空串处理，
+         点击时会提示「这场辩驳已不在当前页面」而不是乱跳。 */
+      sourceTopic: str(raw.sourceTopic),
+      sourceDebateId: str(raw.sourceDebateId),
       savedAt: Number(raw.savedAt) || 0,
     };
   }
@@ -81,6 +96,8 @@
       note: card.note,
       summary: card.summary,
       entries: card.entries,
+      sourceTopic: card.sourceTopic || "",
+      sourceDebateId: card.sourceDebateId || "",
       savedAt: card.savedAt,
     }));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -111,8 +128,12 @@
       date: str(card.date) || today(),
       clash: str(card.clash),
       note: str(card.note),
-      summary: Array.isArray(card.summary) ? card.summary.filter(Boolean).slice(0, 4) : [],
+      summary: Array.isArray(card.summary)
+        ? card.summary.filter(Boolean).slice(0, SUMMARY_LINES).map(line => clipSummaryLine(line))
+        : [],
       entries: Array.isArray(card.entries) ? card.entries : [],
+      sourceTopic: str(card.sourceTopic),
+      sourceDebateId: str(card.sourceDebateId),
       savedAt: Date.now(),
     };
     writeAll([next, ...cards.filter(item => item.id !== id)]);
@@ -214,10 +235,17 @@
     face.append(el("h3", "ct-title", card.title));
 
     const summary = el("div", "ct-summary");
-    const lines = card.summary.length ? card.summary.slice(0, 3) : ["这张卡还没有内容总结，双击卡片可以补充。"];
+    /* 内容总结整段都渲染出来，靠 CSS 的 max-height + overflow-y 在框内滚。
+       以前这里只放前 3 行，后面的行数永远看不到。 */
+    const lines = card.summary.length ? card.summary : ["这张卡还没有内容总结，双击卡片可以补充。"];
     for (const line of lines) {
       summary.append(el("div", "ct-summary-line", line));
     }
+    /* 框内滚轮上下翻，不要把事件冒泡给舞台（舞台的 wheel 是转盘旋转） */
+    summary.addEventListener("wheel", event => {
+      if (summary.scrollHeight <= summary.clientHeight + 1) return;
+      event.stopPropagation();
+    }, { passive: true });
     face.append(summary);
 
     const clash = el("p", "ct-clash" + (card.clash ? "" : " is-empty"));
@@ -230,12 +258,17 @@
     note.append(el("span", "", card.note || "（空，双击可写）"));
     face.append(note);
 
-    /* 「用这张的关键词再探一次」：收藏不是终点，把卡里的精华带回下一次过滤。
-       抽词规则不在这里重写 —— 统一走 app.js 的 ZhitanCardBridge.extract，
-       和结果页关键词条用的是同一套字典和停用词。 */
+    /* 卡面底部按钮区。
+       · 「用这张的关键词再探一次」——收藏不是终点，把卡里的精华带回下一次过滤。
+         抽词规则不在这里重写，统一走 app.js 的 ZhitanCardBridge.extract。
+       · 「回到原对话」——只有辩论产出的卡才有（card.tape === "debate"），
+         跳回用户当时挑聊天记录的那个页面。
+       按钮统一带 data-ct-action，点击由舞台的坐标判定统一分发（见 actionAt）。 */
     const words = cardKeywords(card);
+    const actions = el("div", "ct-actions");
     const retry = el("button", "ct-retry");
     retry.type = "button";
+    retry.dataset.ctAction = "retry";
     retry.append(el("span", "ct-retry-label", "用这张的关键词再探一次"));
     if (!words.length) {
       retry.disabled = true;
@@ -252,8 +285,25 @@
         retryFromCard(card, words);
       });
     }
+    actions.append(retry);
+
+    if (card.tape === "debate") {
+      const back = el("button", "ct-retry ct-back-chat");
+      back.type = "button";
+      back.dataset.ctAction = "back";
+      back.title = "回到你挑这些聊天记录的那个辩驳页面";
+      back.append(el("span", "ct-retry-label", "回到原对话"));
+      back.addEventListener("pointerdown", event => event.stopPropagation());
+      back.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        backToDebate(card);
+      });
+      actions.append(back);
+    }
+
     face.classList.add("has-retry");
-    face.append(retry);
+    face.append(actions);
 
     return face;
   }
@@ -276,6 +326,86 @@
     if (bridge && typeof bridge.replay === "function") {
       bridge.replay({ title: card.title, keywords: words });
     }
+  }
+
+  /* 「回到原对话」：关掉卡带，回到用户当时挑聊天记录的那个辩驳页面。
+     辩驳数据只在内存里，所以只能回到「当前这一场」；已经不在了就直说，
+     别把他丢到一个不相干的辩驳里。 */
+  function backToDebate(card, btn) {
+    const bridge = window.ZhitanCardBridge;
+    const ok = bridge && typeof bridge.backToDebate === "function"
+      ? bridge.backToDebate({
+          topic: card.sourceTopic || "",
+          title: card.title || "",
+          debateId: card.sourceDebateId || "",
+        })
+      : false;
+    if (ok) {
+      close();
+      return;
+    }
+    if (!btn) return;
+    const label = btn.querySelector(".ct-retry-label");
+    if (!label) return;
+    const origin = label.textContent;
+    label.textContent = "这场辩驳已不在当前页面";
+    btn.classList.add("is-off");
+    window.setTimeout(() => {
+      label.textContent = origin;
+      btn.classList.remove("is-off");
+    }, 1800);
+  }
+
+  /* 找出「最接近正前方」的那个座位。
+     ★ 为什么要自己算：转盘是 preserve-3d，Chrome 做命中测试时会把正面的 .ct-face
+     判在它自己的按钮/文本上面（elementsFromPoint 能看到按钮，elementFromPoint 和
+     真实点击、真实滚轮都只落到 face），于是卡面按钮看得见点不到、总结框滚不动。
+     正前方那个座位没有旋转，包围盒就等于实际绘制区域，按坐标判最可靠。 */
+  function frontSeat() {
+    if (!ring) return null;
+    let front = null;
+    let best = 999;
+    ring.querySelectorAll(".ct-seat").forEach(seat => {
+      const index = Number(seat.dataset.index);
+      if (!state.cards[index]) return;
+      if (seat.classList.contains("is-behind") || seat.classList.contains("is-gone")) return;
+      if (seat.classList.contains("is-flipped")) return;
+      const world = (index * STEP + state.angle) % 360;
+      const norm = Math.abs(((world + 540) % 360) - 180);
+      if (norm < best) {
+        best = norm;
+        front = seat;
+      }
+    });
+    return front && best <= 8 ? front : null;
+  }
+
+  function actionAt(x, y) {
+    const front = frontSeat();
+    if (!front) return null;
+    const card = state.cards[Number(front.dataset.index)];
+    if (!card) return null;
+    for (const btn of front.querySelectorAll("[data-ct-action]")) {
+      if (btn.disabled) continue;
+      const r = btn.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      const action = btn.dataset.ctAction;
+      if (action === "retry") return () => retryFromCard(card, cardKeywords(card));
+      if (action === "back") return () => backToDebate(card, btn);
+    }
+    return null;
+  }
+
+  /* 滚轮落在正前方卡片的总结框里，就把滚动交给框，别让它去转转盘。
+     同上：真实滚轮的事件目标是 .ct-face，不是 .ct-summary，所以按坐标判。 */
+  function summaryAt(x, y) {
+    const front = frontSeat();
+    if (!front) return null;
+    const box = front.querySelector(".ct-summary");
+    if (!box) return null;
+    const r = box.getBoundingClientRect();
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+    return box.scrollHeight > box.clientHeight + 1 ? box : null;
   }
 
   function buildBack(card) {
@@ -487,7 +617,7 @@
       const field = document.getElementById(id);
       return field ? field.value.trim() : "";
     };
-    const summary = read("ct-edit-summary").split(/\n+/).map(line => line.trim()).filter(Boolean).slice(0, 4);
+    const summary = read("ct-edit-summary").split(/\n+/).map(line => line.trim()).filter(Boolean).slice(0, SUMMARY_LINES);
     update(card.id, {
       title: read("ct-edit-title") || card.title,
       date: read("ct-edit-date"),
@@ -860,9 +990,15 @@
       }
     });
 
-    // 滚轮旋转
+    // 滚轮旋转（落在总结框里时改成框内滚动）
     stage.addEventListener("wheel", event => {
       if (Math.abs(event.deltaY) < 4) return;
+      const box = summaryAt(event.clientX, event.clientY);
+      if (box) {
+        event.preventDefault();
+        box.scrollTop += event.deltaY;
+        return;
+      }
       event.preventDefault();
       step(event.deltaY > 0 ? 1 : -1);
     }, { passive: false });
@@ -895,7 +1031,23 @@
       applyAngle();
       window.setTimeout(() => { state.moved = 0; }, 40);
     };
-    stage.addEventListener("pointerup", endDrag);
+    /* ★ 卡面按钮的点，必须在这里自己按坐标判，不能指望 DOM 冒泡。
+       转盘是 preserve-3d，Chrome 命中测试会把正面的 .ct-face 判在它自己的
+       按钮上面：按钮看得见、真实鼠标点不到（elementFromPoint 只返回 face）。
+       所以「没拖动过」就在坐标上判一次，命中就吃掉这次点击，顺手把
+       state.moved 顶高，压掉随后卡片自身的 click（否则会把卡片翻面）。 */
+    stage.addEventListener("pointerup", event => {
+      if (state.dragging && state.moved <= DRAG_THRESHOLD) {
+        const run = actionAt(event.clientX, event.clientY);
+        if (run) {
+          endDrag();
+          state.moved = 999;
+          run();
+          return;
+        }
+      }
+      endDrag();
+    });
     stage.addEventListener("pointercancel", endDrag);
     stage.addEventListener("pointerleave", endDrag);
 

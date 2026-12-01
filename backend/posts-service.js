@@ -55,6 +55,14 @@ export function createPostsService({
     }
   }
 
+  // Stop repeated upstream calls after a quota/rate error.
+  function noteLimit(reason) {
+    if (["quota_exhausted", "rate_or_quota_limited"].includes(reason) && now() >= limitedUntil) {
+      limitedUntil = now() + 30000;
+      limitedReason = reason;
+    }
+  }
+
   async function execute(query, limit, excludeContentId, producer) {
     pruneCache();
     const excluded = cache.get(excludeContentId)?.post;
@@ -73,10 +81,7 @@ export function createPostsService({
         posts = filterSamplePosts(samples, query);
         requestMode = "sample";
         requestReason = error instanceof OfficialSearchError ? error.reason : "official_unavailable";
-        if (["quota_exhausted", "rate_or_quota_limited"].includes(requestReason) && now() >= limitedUntil) {
-          limitedUntil = now() + 30000; // Stop repeated upstream calls after a quota/rate error.
-          limitedReason = requestReason;
-        }
+        noteLimit(requestReason);
       }
     } else {
       posts = filterSamplePosts(samples, query);
@@ -131,6 +136,68 @@ export function createPostsService({
     });
   }
 
+  /* 入口帖兜底：从知乎某一篇（回答 / 文章）直接点进来时，检索结果里常常没有它，
+     观点概括就是空的。这里按地址把它找回来：
+       1) 缓存里已有的直接给；
+       2) 回答地址 → 用 question_answers 把这个问题的回答多拉一批（最多 50 条），按地址精确对上；
+       3) 还对不上（多半是专栏文章）→ 用标题再搜一次；
+       4) 仍然没有 → 把同问题下的其他回答作为 siblings 一起返回，
+          前端据此合成一段「同一问题下的其他观点」，保证工作台的观点概括不空。
+     返回 { post, siblings, meta:{ found, from, reason } }。 */
+  async function entry(url, title = "") {
+    const wanted = sourceKey(url);
+    if (!wanted) return { post: null, siblings: [], meta: { found: false, from: "", reason: "invalid_url" } };
+    pruneCache();
+    const known = [...cache.values()].map((item) => item.post);
+    const cached = known.find((post) => !post.isSample && sourceKey(post.url) === wanted);
+    if (cached) {
+      return { post: structuredClone(cached), siblings: [], meta: { found: true, from: "cache", reason: null } };
+    }
+    if (!hasCredentials) {
+      return { post: null, siblings: [], meta: { found: false, from: "", reason: "missing_credentials" } };
+    }
+    const questionUrl = questionUrlFromSource(url);
+    const query = String(title || "").trim().slice(0, 300);
+    let reason = null;
+    let answers = [];
+    if (questionUrl) {
+      try {
+        if (now() < limitedUntil) throw new OfficialSearchError(limitedReason);
+        answers = await officialClient.answers(questionUrl, 50, { questionTitle: query, knownPosts: known });
+      } catch (error) {
+        reason = error instanceof OfficialSearchError ? error.reason : "official_unavailable";
+        noteLimit(reason);
+      }
+    }
+    const exact = answers.find((post) => sourceKey(post.url) === wanted);
+    if (exact) {
+      remember([exact, ...answers]);
+      return { post: structuredClone(exact), siblings: [], meta: { found: true, from: "answers", reason: null } };
+    }
+    if (query && !reason) {
+      try {
+        const searched = await officialClient.search(query, 10);
+        remember([...searched, ...answers]);
+        const hit = searched.find((post) => sourceKey(post.url) === wanted);
+        if (hit) return { post: structuredClone(hit), siblings: [], meta: { found: true, from: "search", reason: null } };
+        answers = answers.concat(searched);
+      } catch (error) {
+        reason = reason || (error instanceof OfficialSearchError ? error.reason : "official_unavailable");
+        noteLimit(reason);
+      }
+    } else if (answers.length) {
+      remember(answers);
+    }
+    const siblings = [...new Map(answers.map((post) => [sourceKey(post.url) || post.contentId, post])).values()]
+      .filter((post) => sourceKey(post.url) !== wanted && String(post.summary || "").trim())
+      .slice(0, 6);
+    return {
+      post: null,
+      siblings: siblings.map((post) => structuredClone(post)),
+      meta: { found: false, from: "", reason },
+    };
+  }
+
   function getPost(contentId) {
     pruneCache();
     const post = cache.get(contentId)?.post || samples.find((item) => item.contentId === contentId);
@@ -143,5 +210,5 @@ export function createPostsService({
     return { status: "ok", mode, fallbackReason };
   }
 
-  return { search, related, getPost, health };
+  return { search, related, entry, getPost, health };
 }
