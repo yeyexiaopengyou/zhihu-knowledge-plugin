@@ -10,12 +10,17 @@ export const FALLACY_NAMES = Object.freeze([
 ]);
 
 // ---------- 规则判定：人身攻击的骂人词库 ----------
+// 分两档：硬（直接骂人）与软（批评语气，日常吵架也常见）。
+// strict 盖章档只用硬的那一档——「这想法有点可笑」不该扣血（用户：宁可少不能错）。
 export const INSULT_WORDS = Object.freeze([
   "蠢", "傻", "笨", "废物", "垃圾", "脑残", "无知", "低能", "白痴",
   "可笑", "幼稚", "弱智", "井底之蛙", "不配", "没资格", "水平差",
 ]);
+export const HARD_INSULT_WORDS = Object.freeze([
+  "蠢", "傻", "笨", "废物", "垃圾", "脑残", "低能", "白痴", "弱智", "井底之蛙", "没资格",
+]);
 
-// ---------- 规则判定：其余谬误的前置触发正则 ----------
+// ---------- 规则判定：其余谬误的前置触发正则（线索档，喂给模型当参考） ----------
 export const FALLACY_PATTERNS = Object.freeze({
   // 注意：A、B 之间不许跨句读。真实事故：兜底句「裸辞不是这么用的，一拖就是大半年」
   // 被 /不是.{1,10}就是/ 跨过逗号判成了虚假两难（用户对误判零容忍）。
@@ -23,6 +28,36 @@ export const FALLACY_PATTERNS = Object.freeze({
   滑坡: [/迟早/, /最终/, /接下来就会/, /一发不可收拾/],
   以偏概全: [/所有人/, /都这样/, /无一例外/, /凡是.{1,12}都/, /没有一个不/u],
   稻草人: [/他认为/, /你无非是想说/, /他的意思是/],
+});
+
+// ---------- 盖章档（strict）：只认结构完整的硬证据，宁可漏不可错 ----------
+// 与上面「线索档」的区别：
+//   · 滑坡要求「后果推演」而不是光出现「最终 / 迟早」；
+//   · 以偏概全要求「全称词 + 断言」而不是「所有人都知道」这种口语；
+//   · 虚假两难要求两个选项都在同一句内，不许跨句读；
+//   · **不含稻草人**：稻草人必须指出对方原话里被歪曲的词（distortFrom），规则路径给不出，
+//     所以规则永远不盖稻草人章，只有过得了双源闸门的模型章才算。
+export const STRICT_PATTERNS = Object.freeze({
+  虚假两难: [
+    /要么[^，,。；;]{1,20}要么/u,
+    /不是[^，,。；;]{1,10}就是/u,
+    /没有中间(?:路线|地带|选项)/,
+    /不[^，,。；;]{1,8}就是[^，,。；;]{1,8}/u,
+  ],
+  滑坡: [
+    /(迟早|早晚)[^。！？，,]{0,12}(完蛋|崩|塌|毁|没救|失业|倒闭|散伙|全完|后悔)/u,
+    /最终[^。！？，,]{0,12}(必然|势必|沦|完蛋|崩|塌|毁|全完)/u,
+    /接下来就会[^。！？，,]{0,12}/u,
+    /一发不可收拾/u,
+    /(一步步|一步一步)[^。！？，,]{0,10}(毁|沦|完蛋|没救)/u,
+  ],
+  以偏概全: [
+    /所有人[^。！？，,]{0,4}(都|也)?(会|要|得|必须|应该|一定|只能)/u,
+    /无一例外/u,
+    /凡是[^。！？，,]{1,12}都/u,
+    /没有一个不/u,
+    /(男人|女人|老板|年轻人|程序员|老师|医生)(都|全)这样/u,
+  ],
 });
 
 // ---------- 八轮战术曲线：越吵越低级 ----------
@@ -280,16 +315,24 @@ export const FALLACY_JUDGE_SYSTEM = [
 ].join("\n");
 
 // ---------- 规则判定：不调用模型就能拿到候选 ----------
-export function detectFallacies(utterance, previousUtterance, { confirm = null } = {}) {
+// 规则判定。两个档：
+//   strict=false（默认）：线索档，宽松，只当「提示」喂给模型（stampBatch 的 规则初筛线索）。
+//   strict=true：盖章档，只认结构完整的硬证据；而且
+//       ① 不盖稻草人（没有 distortFrom，双源核对不了）；
+//       ② 不盖兜底句（utterance.synthetic === true，那是壳拼出来的机器句）。
+export function detectFallacies(utterance, previousUtterance, { confirm = null, strict = false } = {}) {
   const text = utterance && typeof utterance.text === "string" ? utterance.text : "";
   if (!text) return [];
+  if (strict && utterance && utterance.synthetic) return []; // 机器拼的句子不盖章
   const previousText = previousUtterance && typeof previousUtterance.text === "string" ? previousUtterance.text : "";
   const candidates = [];
 
-  const insult = INSULT_WORDS.find((word) => text.includes(word)); // 人身攻击：骂人词库
+  const insultWords = strict ? HARD_INSULT_WORDS : INSULT_WORDS;
+  const insult = insultWords.find((word) => text.includes(word)); // 人身攻击：骂人词库
   if (insult) candidates.push({ fallacy: "人身攻击", evidenceText: evidenceAround(text, insult) });
 
-  for (const [fallacy, patterns] of Object.entries(FALLACY_PATTERNS)) { // 正则/关键词类
+  const table = strict ? STRICT_PATTERNS : FALLACY_PATTERNS;
+  for (const [fallacy, patterns] of Object.entries(table)) { // 正则/关键词类
     const evidence = firstPatternEvidence(text, patterns);
     if (evidence) candidates.push({ fallacy, evidenceText: evidence });
   }
@@ -299,7 +342,8 @@ export function detectFallacies(utterance, previousUtterance, { confirm = null }
   const guarded = previousText
     ? candidates
     : candidates.filter((candidate) => candidate.fallacy !== "稻草人");
-  return finalizeFallacies(guarded, text, confirm);
+  const final = strict ? guarded.filter((candidate) => candidate.fallacy !== "稻草人") : guarded;
+  return finalizeFallacies(final, text, confirm);
 }
 
 // 取命中词周边一小段作证据（确保是子串），上下文各留 6 字

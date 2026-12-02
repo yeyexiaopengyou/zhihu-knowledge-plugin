@@ -736,14 +736,15 @@ export function createDebateEngine({ llm = null } = {}) {
     //   第 4/8/12/16 轮 → 打包审最近这一批（含本轮），顺便把前 3 句的章补回去（retroStamps）
     //   其余轮次      → 先不盖，等下一批一起审（stampsBy="queued"，前端不要显示成「没谬误」）
     if (ruleOnly) {
-      round.stamps = detectFallacies(utterance, { text: received.fragments.join("") });
+      // strict：只认硬证据、不盖兜底句、不盖稻草人（没有 distortFrom 就双源核对不了）
+      round.stamps = detectFallacies(utterance, { text: received.fragments.join("") }, { strict: true });
       round.stampsBy = "rule";
     } else if (typeof judge === "function") {
       const batchBudget = Math.max(0, Math.min(6000, total - (Date.now() - startedAt) - 200));
       if (index % STAMP_BATCH_EVERY !== 0) {
         round.stampsBy = "queued";
       } else if (batchBudget < 800) {
-        round.stamps = detectFallacies(utterance, { text: received.fragments.join("") });
+        round.stamps = detectFallacies(utterance, { text: received.fragments.join("") }, { strict: true });
         round.stampsBy = "rule";
         round.degraded = ["stamps_budget"];
       } else {
@@ -756,6 +757,7 @@ export function createDebateEngine({ llm = null } = {}) {
             text: String(item.utterance?.text || ""),
             heard: (item.received?.fragments || []).join(""),
             oppText: String(item.received?.source || ""),
+            synthetic: Boolean(item.utterance?.synthetic),
             // 本轮之前有没有人说过话：没有就不许判「稻草人/红鲱鱼」
             hasPrevious: (debate.rounds || []).some((prev) => prev && prev.index < item.index
               && prev.utterance && prev.utterance.text),
@@ -2304,8 +2306,13 @@ async function stampBatch(items, llm, budgetMs) {
   const parsed = outcome.timedOut ? null : parseFallacyBatchAnswer(outcome.value, texts);
   // 裁判没答上来：退回确定性规则盖章（这些章没有 why，是「保底召回」，不进闸门）
   if (!parsed) {
+    // 裁判没答上来：只盖「硬证据」章（strict）——兜底句、稻草人一律不盖
     return items.map((item) => {
-      const stamps = detectFallacies({ text: item.text }, { text: item.heard || "" });
+      const stamps = detectFallacies(
+        { text: item.text, synthetic: Boolean(item.synthetic) },
+        { text: item.heard || "" },
+        { strict: true },
+      );
       return item && item.hasPrevious ? stamps : stamps.filter((stamp) => stamp.fallacy !== "稻草人");
     });
   }
@@ -2402,7 +2409,7 @@ async function stampFallacies(utterance, debate, targetId, llm, received = null,
   // 红鲱鱼的对照基准必须是「它实际收到的碎片」——攻击方只看到碎片，
   // 用对方完整发言当基准会导致「回应了碎片也算偏题」的系统性误判。
   if (typeof llm !== "function") {
-    return detectFallacies(utterance, { text: heard || lastUtteranceText(debate, targetId) });
+    return detectFallacies(utterance, { text: heard || lastUtteranceText(debate, targetId) }, { strict: true });
   }
   const text = String(utterance?.text || "");
   if (!text) return [];

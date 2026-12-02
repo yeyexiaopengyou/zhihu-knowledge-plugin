@@ -389,3 +389,39 @@ test("第 4 轮埋雷、尾盘 16 轮判负：hpDelta 的 index 记的是被判�
   assert.ok(last.hpLoser, "没人被打空时按血量判负");
   assert.equal(last.hpWinner, undefined, "判负不复用胜方字段");
 });
+
+// ---------- 判定精度：规则盖章只认硬证据（用户拍板「宁可少不能错」） ----------
+test("规则盖章（strict）不误伤口语：只出现「最终/迟早/所有人/可笑」不盖章", async () => {
+  const { detectFallacies } = await import("../fallacies.js");
+  const prev = { text: "先减工作量再谈别的" };
+  const kick = (sentence, extra = {}) => detectFallacies({ text: sentence, ...extra }, prev, { strict: true }).map((s) => s.fallacy);
+
+  // 口语：这些都不该扣血
+  assert.deepEqual(kick("最终我还是辞职了，现在挺好"), [], "「最终」单独出现不算滑坡");
+  assert.deepEqual(kick("迟早要还房贷，先攒钱吧"), [], "「迟早」后面没有灾难推演，不算滑坡");
+  assert.deepEqual(kick("所有人都知道这事不靠谱"), [], "全称词 + 没有断言，不算以偏概全");
+  assert.deepEqual(kick("这想法有点可笑"), [], "「可笑」是批评语气，不算人身攻击");
+  assert.deepEqual(kick("你无非是想说稳赚", { synthetic: true }), [], "兜底句一律不盖章");
+
+  // 硬证据：这些仍然要盖章
+  assert.ok(kick("开了这个口子迟早整个行业都得崩").includes("滑坡"), "后果推演要判滑坡");
+  assert.ok(kick("所有人都会失败").includes("以偏概全"), "全称 + 断言要判以偏概全");
+  assert.ok(kick("你这个废物").includes("人身攻击"), "直接骂人要判人身攻击");
+  assert.ok(kick("不是赢就是输，你自己选").includes("虚假两难"));
+  // 稻草人例外：规则路径永远不盖（拿不出 distortFrom，双源核对不了）
+  assert.deepEqual(kick("你无非是想说开店稳赚"), [], "规则路径不盖稻草人");
+  const loose = detectFallacies({ text: "你无非是想说开店稳赚" }, prev).map((s) => s.fallacy);
+  assert.ok(loose.includes("稻草人"), "线索档仍然会把它当线索喂给模型");
+});
+
+test("裁判空回 + 发言全降级 → 一个章都不盖（strict 不碰机器拼的句子）", async () => {
+  const llm = async ({ system }) => (String(system).includes("逻辑裁判") ? "抱歉，我不确定。" : null);
+  const engine = createDebateEngine({ llm });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  const state = await playRounds(engine, debate, 4);
+  const last = state.rounds[3];
+  assert.equal(last.stampsBy, "model_batch");
+  assert.deepEqual(last.stamps, [], "兜底句不许被规则盖章");
+  assert.deepEqual(last.retroStamps, undefined, "前几轮也不该补出章");
+  assert.deepEqual(last.hp, { c1: 100, c2: 100 }, "没有章就不该扣血");
+});
