@@ -157,11 +157,15 @@ test("出口过滤：模型写出「我不认」「这话我认」「我接住�
   assert.match(parsed[3].say, /认真/u, "「我认真想过」不能被误伤");
 });
 
-test("辩手 prompt 里写明了「接话腔」禁令", async () => {
-  const { buildDebaterSystem, tacticForRound } = await import("../fallacies.js");
+// 第一批（用户拍板）：20 多条禁令从 prompt 里撤掉，交给出口过滤执行。
+// 所以这里不再断言「prompt 写了禁令」，而是断言禁令真的在出口被执行。
+test("接话腔不在 prompt 里堆，但一定会被出口过滤剥掉", async () => {
+  const { buildDebaterSystem, tacticForRound, parseDebaterAnswer } = await import("../fallacies.js");
   const prompt = buildDebaterSystem(tacticForRound(3));
-  assert.match(prompt, /接话腔/u);
-  assert.match(prompt, /我接住了/u);
+  assert.ok(!prompt.includes("我接住了"), "prompt 里不该再逐条列禁令");
+  assert.ok(prompt.includes("四条铁律"), "保留 4 条铁律");
+  const parsed = parseDebaterAnswer(JSON.stringify({ say: "这话我认，我接住了，可钱从哪来？" }));
+  assert.ok(!/我认|我接住/u.test(parsed.say), `接话腔没被剥掉：${parsed.say}`);
 });
 
 test("兜底模板里不出现「我认/我不认/我接住了」", async () => {
@@ -321,12 +325,12 @@ test("「XX谁认」也是禁句；「认真 / 认识 / 同意 / 认可」不能
   }
 });
 
-test("模型啰嗦时会被截到 45 字以内（分析腔不许整段贴上来）", async () => {
+test("模型啰嗦时会被截到 50 字以内（分析腔不许整段贴上来）", async () => {
   const long = "脆皮车不背锅：犯罪侧写再隐蔽，也改不了前作只有飙车这一核心；说它影响结局却不影响爽，恰恰证明该系统的难度设计只服务结局";
   const llm = async () => JSON.stringify({ say: long });
   const engine = createDebateEngine({ llm });
   const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
   const round = await engine.runRound(debate, 1, { fastStamps: true });
-  assert.ok(round.utterance.text.length <= 45, `发言超过 45 字：${round.utterance.text.length} 字`);
+  assert.ok(round.utterance.text.length <= 50, `发言超过 50 字：${round.utterance.text.length} 字`);
   assert.ok(round.utterance.text.length >= 8, "也不能截成残句");
 });

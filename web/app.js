@@ -11108,22 +11108,15 @@ function renderDebateRoundContent(article, round, debate) {
   const stamps = Array.isArray(round.stamps) ? round.stamps : [];
   article.append(highlightDebateUtterance(round.utterance && round.utterance.text, stamps));
 
-  const guessed = round.utterance && round.utterance.guessedClaim;
-  if (guessed) {
-    const guess = makeEl("p", "debate-guess");
-    guess.append(document.createTextNode("他听成 · "));
-    const quote = makeEl("span", "debate-guess-quote");
-    const text = String(guessed).replace(/^他听成[·:：]\s*/, "");
-    setText(quote, text);
-    guess.append(quote);
-    article.append(guess);
-  }
+  // 「他听成 · …」这一行删掉了（D11）：数据里 guessedClaim 还在，但不上屏——
+  // 用户实测那句话读起来像替对方做阅读理解，和「接住他的话」正好相反。
 
   const received = round.received || {};
   const fragments = Array.isArray(received.fragments) ? received.fragments.map((item) => String(item || "")).filter(Boolean) : [];
   if (fragments.length) {
     const row = makeEl("p", "debate-fragments");
-    setText(row, `裂口 · ${fragments.join(" ")}`);
+    // 文案改成人话：这几片是被删出来的残句，不是对方的完整意思（碎片 3 片、占比 0.6）
+    setText(row, `对方这句话，你只听到这几片 · ${fragments.join(" ")}`);
     article.append(row);
   }
 

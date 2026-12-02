@@ -18,7 +18,7 @@ const posts = sample.posts;
 
 // ---------- cutFragments：核心机制 ----------
 // 规则已更新（契约 3.3 + 返工单）：碎片由「删字符」得到，因此是**子序列**而非连续子串；
-// completeness 上限由 0.2 调整为 0.4（短句要能保留可独立成句的片段）。
+// completeness 上限由 0.4 调整为 0.6（第一批 D10：碎片放宽到 3 片，占比上限 0.6）。
 test("cutFragments 的每条碎片都是原文子序列", () => {
   for (const post of posts) {
     const { fragments } = cutFragments(post.summary);
@@ -28,13 +28,13 @@ test("cutFragments 的每条碎片都是原文子序列", () => {
   }
 });
 
-test("cutFragments 的 completeness 恒 ≤ 0.4", () => {
+test("cutFragments 的 completeness 恒 ≤ 0.6", () => {
   for (const post of posts) {
     const { fragments, completeness } = cutFragments(post.summary);
-    assert.ok(completeness <= 0.4, `completeness 越界：${completeness}`);
-    // 二次核验：碎片字数和 ÷ 原文长度确实 ≤ 0.4
+    assert.ok(completeness <= 0.6, `completeness 越界：${completeness}`);
+    // 二次核验：碎片字数和 ÷ 原文长度确实 ≤ 0.6
     const ratio = fragments.reduce((sum, f) => sum + f.length, 0) / post.summary.length;
-    assert.ok(ratio <= 0.4 + 1e-9, `实际占比越界：${ratio}`);
+    assert.ok(ratio <= 0.6 + 1e-9, `实际占比越界：${ratio}`);
   }
 });
 
@@ -141,7 +141,7 @@ test("llm = null 时 createDebate + runRound 能跑出完整 Debate", async () =
   for (let index = 1; index <= 4; index += 1) {
     const round = await engine.runRound(state, index);
     assert.equal(round.index, index);
-    assert.ok(round.received.completeness > 0 && round.received.completeness <= 0.4);
+    assert.ok(round.received.completeness > 0 && round.received.completeness <= 0.6);
     const target = state.personas.find((p) => p.personaId === round.target);
     const previousText = lastRealAttack(state, round.target) || target.quotes[0]?.text || target.belief;
     for (const fragment of round.received.fragments) {
@@ -374,11 +374,13 @@ test("模型没按 JSON 走时，整段当发言，不丢内容", () => {
 });
 
 test("模型给了 heard 就用它做「他听成」，不再走规则拼句", async () => {
-  const llm = async () => '{"say":"你无非就是想说别辞职","heard":"所有情况都别辞职"}';
+  // 注意：句子必须过 15 字下限（第一批的出口质检对模型句也生效），否则会降级成兜底句
+  const say = "你无非就是想说别辞职，可辞职之后饭钱从哪来";
+  const llm = async () => JSON.stringify({ say, heard: "所有情况都别辞职" });
   const engine = createDebateEngine({ llm });
   const debate = engine.createDebate({ posts, sourceContentId: "sample-answer-001" });
   const round = await engine.runRound(debate, 1);
-  assert.equal(round.utterance.text, "你无非就是想说别辞职");
+  assert.equal(round.utterance.text, say);
   assert.equal(round.utterance.guessedClaim, "他听成：所有情况都别辞职");
   assert.equal(round.utterance.synthetic, false, "模型发言必须标记为可被下轮切碎");
 });
@@ -541,18 +543,20 @@ test("用户参战：空发言要报错；用户发言不做判罚（不给自�
   assert.deepEqual(turn.userRound.stamps, [], "用户不是被审判对象");
 });
 
-// ---------- 高频套话：从战术矩阵里拿掉 + 后处理兜底 ----------
-test("辩手 prompt 用正反例示范，并显式禁用套话开场", () => {
+// ---------- 辩手 prompt：4 条铁律 + 一句动作方向（第一批压缩，用户拍板） ----------
+test("辩手 prompt 只有 4 条铁律 + 一句动作方向，不给示范句", () => {
   const system = buildDebaterSystem(TACTIC_MODULES[0]);
   const lines = system.split("\n");
-  // 改造后不再给「可用句式」清单（那是套话的来源），改成正反例
+  // 禁令不再堆在 prompt 里（20 多条禁令会让弱模型更不会说话），改由出口过滤兜住；
+  // 也不能给正反例——弱模型会照着抄，八轮里全会变成同一句。
   assert.ok(!lines.some((line) => line.startsWith("【可用句式】")), "不该再有建议句式清单");
-  assert.ok(system.includes("【反面例子"), "要有机械腔反例");
-  assert.ok(system.includes("【正面例子"), "要有口语正面例");
-  // 套话开场：只在禁令里点名一次，不能出现在例子里
-  assert.equal(system.split("照你这么说").length - 1, 1, "整段 prompt 只该在禁令里出现一次");
-  assert.ok(system.includes("不许用「照你这么说」"), "要有显式禁令");
-  assert.ok(system.includes("不许出现：本质"), "要列书面套话黑名单");
+  assert.ok(!system.includes("【反面例子"), "不该再给反例（会被照抄）");
+  assert.ok(!system.includes("【正面例子"), "不该再给正例（会被照抄）");
+  assert.ok(system.includes("四条铁律"), "要有 4 条铁律");
+  assert.equal((system.match(/^[1-4]\. /gmu) || []).length, 4, "铁律必须正好 4 条");
+  assert.ok(system.includes(`这一轮的动作方向：${TACTIC_MODULES[0].direction}`), "招式只下发一句动作方向");
+  assert.ok(system.includes("20–50 字"), "字数口径要跟 clampUtterance 对齐");
+  assert.ok(!system.includes("heard"), "输出契约不再索要「他听成」（那会教模型说接话腔）");
 });
 
 test("polishUtterance 会把「照你这么说」这类开场白削掉，且仍是原文子序列", () => {
