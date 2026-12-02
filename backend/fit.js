@@ -1,23 +1,12 @@
-// ===================== 约束适配（不扣血，只打标） =====================
-// 用户拍板：约束**不进裁判**。血条只认「逻辑谬误」（违反论辩规则 = 说话人的失误），
-// 而「一条论据在读者的约束下成不成立」不是失误——辩手不知道你的预算/时间，怪他是冤枉的。
+// ===================== 约束：只看「用户自己给的条件」够不够真 =====================
+// 用户拍板的两条口径，别再改回去：
+// 1) 约束**不进裁判**。血条只认「逻辑谬误」（违反论辩规则 = 说话人的失误）；
+//    「一条论据在读者的约束下成不成立」不是失误——辩手不知道你的预算/时间，怪他是冤枉的。
+// 2) 也**不逐句打标**。严格口径下（只有论据与该约束直接冲突才算不符合）几乎不会命中，
+//    与其在每句话下面挂一句「不足以支撑」，不如一局只在结算时汇总一次（constraint-report.js）。
 //
-// 所以这里挂在**已有的批量裁判**上（每 4 轮一次），同一次调用里多要两个字段：
-//   fit：符合 / 不符合 / 没谈到   fitWhy：一句话说明（必须引用那条约束）
-// 只有「不符合」才会在界面上打标；「没谈到」一律不显示，避免误伤有意义的话。
-export const FIT_YES = "符合";
-export const FIT_NO = "不符合";
-export const FIT_NONE = "没谈到";
-const FIT_VALUES = [FIT_YES, FIT_NO, FIT_NONE, "无"];
-
-// 把约束拼成给裁判看的一行（最多 2 条，每条都带来源选项，便于核对）
-export function constraintLines(constraints) {
-  const list = Array.isArray(constraints) ? constraints.filter((item) => item && item.text).slice(0, 2) : [];
-  if (!list.length) return "";
-  return list
-    .map((item, index) => `${index + 1}. ${String(item.text).slice(0, 30)}${item.from ? `（来自他勾的「${String(item.from).slice(0, 20)}」）` : ""}`)
-    .join("\n");
-}
+// 这个文件只剩一件事：校验抽出来的约束能不能对上用户问卷里的原词，最多留 2 条。
+// 理由：关键词一多，任何有意义的话都会被判死；两条以内才看得懂、才核对得动。
 
 // 校验：约束必须能对上他勾的选项（引用原词），否则这条不算
 export function verifyConstraints(list, profileText) {
@@ -41,15 +30,4 @@ export function verifyConstraints(list, profileText) {
     out.push({ text, from });
   });
   return out.slice(0, 2);
-}
-
-// 从批量裁判的原始结果里取「约束适配」，解析不合格就当作没谈到
-export function readFit(row) {
-  const value = String((row && (row.fit || row.适用 || row.fits)) || "").trim();
-  if (!FIT_VALUES.includes(value)) return { fit: FIT_NONE, fitWhy: "" };
-  if (value === FIT_NO) {
-    const why = String((row && (row.fitWhy || row.fitwhy || row.原因)) || "").replace(/\s+/gu, " ").trim().slice(0, 40);
-    return { fit: FIT_NO, fitWhy: why };
-  }
-  return { fit: value === "无" ? FIT_NONE : value, fitWhy: "" };
 }

@@ -202,6 +202,68 @@
     return row;
   }
 
+  // ===== 你的约束视角：一局只汇总一次，对话中一律不打标（用户拍板）=====
+  // 严格口径下「直接冲突」几乎不触发，所以不逐句盖「不足以支撑」，
+  // 只在结算时给一份：哪些论据落在他的约束上、哪些没覆盖、一句话总括。
+  function constraintWords(constraints) {
+    return constraints.slice(0, 2).map(function (row) {
+      return "「" + String((row && row.text) || "").replace(/\s+/g, " ").trim() + "」";
+    }).join("、");
+  }
+
+  function constraintRow(name, why, tone) {
+    var line = el("p", tone === "miss" ? "owner-item owner-constraint-miss" : "owner-item");
+    line.appendChild(text(el("b", "owner-item-name"), (name || "辩手") + " "));
+    line.appendChild(text(el("span"), why));
+    return line;
+  }
+
+  function appendConstraintReport(root) {
+    var debate = null;
+    try { debate = debateCtl && debateCtl.debate; } catch (e) { debate = null; }
+    var constraints = (debate && Array.isArray(debate.constraints)) ? debate.constraints : [];
+    if (!constraints.length || typeof gatewayPost !== "function") return;
+
+    var box = el("div", "owner-block owner-constraint");
+    box.appendChild(text(el("h3", "owner-block-title"), "你的约束视角"));
+    box.appendChild(text(el("p", "owner-meta"),
+      "问卷里你给的条件：" + constraintWords(constraints) + "。下面只看这些论据有没有落在你的条件上，不判谁赢。"));
+    var status = text(el("p", "owner-meta"), "对照中…");
+    box.appendChild(status);
+    root.appendChild(box);
+
+    Promise.resolve(gatewayPost("/api/debate/constraint-report", { debate: debate })).then(function (res) {
+      if (status.parentNode) status.parentNode.removeChild(status);
+      var data = (res && res.ok && res.data) ? res.data : null;
+      if (!data || !data.ok) {
+        box.appendChild(text(el("p", "owner-meta"), "这一局没能给出对照，不影响上面的结论。"));
+        return;
+      }
+      var covered = data.covered || [];
+      var missed = data.missed || [];
+      if (covered.length) {
+        var okBox = el("div", "owner-constraint-group");
+        okBox.appendChild(text(el("p", "owner-meta"), "回应到了你的条件"));
+        covered.forEach(function (row) { okBox.appendChild(constraintRow(row.who, "「" + row.why + "」")); });
+        box.appendChild(okBox);
+      }
+      if (missed.length) {
+        var missBox = el("div", "owner-constraint-group");
+        missBox.appendChild(text(el("p", "owner-meta"), "没覆盖你的条件"));
+        missed.forEach(function (row) { missBox.appendChild(constraintRow(row.who, "「" + row.why + "」", "miss")); });
+        box.appendChild(missBox);
+      }
+      if (!covered.length && !missed.length && !data.note) {
+        box.appendChild(text(el("p", "owner-meta"), "这场发言里没有哪条落在你的条件上。"));
+        return;
+      }
+      if (data.note) box.appendChild(text(el("p", "owner-lead"), data.note));
+    }).catch(function () {
+      if (status.parentNode) status.parentNode.removeChild(status);
+      box.appendChild(text(el("p", "owner-meta"), "这一局没能给出对照，不影响上面的结论。"));
+    });
+  }
+
   function renderAnswer(answer) {
     var box = slot();
     if (!box || !answer) return;
@@ -277,6 +339,7 @@
     root.appendChild(text(el("p", "owner-meta"),
       "共留下 " + (stats.kept || 0) + " 条可核对主张，剔除 " + (stats.dropped || 0) + " 条；以上都来自原帖原话，谁对谁错仍需你自己判断。"));
 
+    appendConstraintReport(root);
     box.appendChild(root);
     box.scrollIntoView({ behavior: "smooth", block: "center" });
   }

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="warm">
+<head>
+<meta charset="utf-8">
+<title>帖主总结 · 你的约束视角 · 截图页</title>
+<!-- 这张页只为一件事：把「结算时的约束视角」块单独放大看。
+     数据来自 web/real-constraint.json（backend/tools/probe-constraint-report.mjs 用真实辩驳 + 真实模型跑出来的），
+     接口还是真的：点开页面会往 3000 再要一次，所以截图里看到的就是线上会长成的样子。 -->
+<link rel="stylesheet" href="./styles.css?v=20261203f">
+<link rel="stylesheet" href="./owner-card.css?v=3">
+<style>
+  html, body { margin: 0; padding: 0; background: var(--bg, #f6f4ef); }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; min-height: 100vh; padding: 24px 0; box-sizing: border-box; }
+  #author-slot { width: 460px; }
+  #err { color: #b00; font: 12px/1.6 monospace; padding: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="author-slot"></div>
+<script>
+  // 截图页出错会白屏，而 headless 看不到 console：把第一个错误画到页面上。
+  window.addEventListener("error", function (event) {
+    var box = document.createElement("pre");
+    box.id = "err";
+    box.textContent = "PAGE ERROR: " + (event.message || "") + "\n" + (event.filename || "") + ":" + (event.lineno || "");
+    document.body.appendChild(box);
+  });
+</script>
+<script src="./owner-card.js?v=20261203a"></script>
+<script>
+(async function () {
+  var params = new URLSearchParams(location.search);
+  var theme = params.get("theme") || "warm";
+  if (["warm", "dark", "arcade"].indexOf(theme) < 0) theme = "warm";
+  document.documentElement.setAttribute("data-theme", theme);
+
+  var data;
+  try {
+    var res = await fetch("./real-constraint.json?t=" + Date.now());
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    data = await res.json();
+  } catch (error) {
+    document.getElementById("author-slot").innerHTML = '<pre id="err">读不到 real-constraint.json：' + error.message
+      + "\n先跑：node backend/tools/probe-constraint-report.mjs</pre>";
+    return;
+  }
+  // 发言人名字要从局面里取（后端按 personaId → name 还原）
+  var personas = [];
+  try {
+    var raw = await fetch("./real-debate.json?t=" + Date.now()).then(function (r) { return r.json(); });
+    personas = ((raw.debate || raw).personas || []).map(function (p) {
+      return { personaId: p.personaId, name: p.name, campId: p.campId };
+    });
+  } catch (error) { personas = []; }
+
+  // 真实页面里这两样由 app.js 提供：当前这一局 + 网关 POST
+  window.debateCtl = {
+    debate: {
+      constraints: data.constraints || [],
+      personas: personas,
+      stance: { proposition: { question: data.question || "" } },
+      rounds: (data.rounds || []).map(function (row) {
+        return { index: row.index, attacker: row.attacker, utterance: { text: row.text } };
+      }),
+    },
+  };
+  // ?variant=covered：只为看一眼「回应到了」那一段长什么样。
+  // 这两句 why 是一次真实模型回包里的原文（当时被写进 covered），这里只验渲染，不当成本局结论。
+  var variant = params.get("variant") || "";
+  if (variant === "covered") {
+    data.report = {
+      ok: true,
+      constraints: data.constraints,
+      covered: [
+        { seq: 1, why: "给出无时间表的判断依据，涉及三年期限", who: "赵泠" },
+        { seq: 2, why: "提醒别慌，并区分有经验与初级岗", who: "亚东" },
+      ],
+      missed: [{ seq: 2, why: "只谈经验者别慌，未算房贷或学费账", who: "亚东" }],
+      note: "一条谈历史先例判断时间窗，一条只讲心态，均未算钱账",
+      from: "model",
+    };
+    var flag = document.createElement("p");
+    flag.style.cssText = "margin:0 0 10px;font:11px/1.6 monospace;color:#b26a00";
+    flag.textContent = "样例 · 仅验「回应到了」分支的渲染（why 文案取自一次真实模型回包）";
+    document.body.insertBefore(flag, document.body.firstChild);
+  }
+  window.gatewayPost = function (route, body) {
+    // 默认直接回 real-constraint.json 里那份真实回包（同样的 payload，截图才稳定）；
+    // ?live=1 才会真的再问一次后端（上游 429 频繁时截图会抽到「没给出对照」）。
+    if (params.get("live") !== "1") {
+      return Promise.resolve({ ok: true, status: 200, data: data.report });
+    }
+    return fetch("http://127.0.0.1:3000" + route, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(function (r) {
+      return r.json();
+    }).then(function (payload) {
+      return { ok: true, status: 200, data: payload };
+    }).catch(function () {
+      return { ok: false, status: 0, data: null };
+    });
+  };
+
+  // 上半截给一份最小的帖主总结（只为占位，证明约束块挂在它下面、没抢主线）
+  window.OwnerCard.renderAnswer({
+    stats: { personas: 2, rounds: (data.rounds || []).length, kept: 2, dropped: 0 },
+    lead: "两位答主的说法不一样，但都在讲「时间表」：一方认为历史预言全落空，一方认为先别急着慌。",
+    kept: [
+      { name: "赵泠", claim: "半个世纪里 COBOL、CASE 到 No-Code 全落空，预言者自己先出局" },
+      { name: "亚东", claim: "AI 暂不取代有经验的程序员，麻烦在初级岗位" },
+    ],
+    dropped: [],
+    consensus: [],
+    differences: [],
+    conditions: [],
+  });
+})();
+</script>
+</body>
+</html>

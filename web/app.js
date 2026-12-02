@@ -14772,7 +14772,16 @@ init();
       debateCtl.userAngle = null;
       return null;
     }
-    debateCtl.userAngle = { angle: res.data.angle || "", options: res.data.options || [] };
+    debateCtl.userAngle = {
+      angle: res.data.angle || "",
+      options: res.data.options || [],
+      // 约束（他在问卷里给的条件）：只在结算时汇总一次，不逐句打标、不进血条
+      constraints: Array.isArray(res.data.constraints) ? res.data.constraints : [],
+    };
+    // 顺手挂到这一局上：不管他走「强行开战」还是「插话」，这一局结束时都能对上他的条件
+    if (debate && debateCtl.userAngle.constraints.length) {
+      debateCtl.debate.constraints = debateCtl.userAngle.constraints;
+    }
     return debateCtl.userAngle;
   }
 
