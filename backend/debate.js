@@ -72,6 +72,7 @@ import {
   detectFallacies,
   parseFallacyAnswer,
   parseDebaterAnswer,
+  stripVerdictTalk,
   stripListMarkers,
 } from "./fallacies.js";
 
@@ -426,6 +427,9 @@ function cutByShortest(text) {
 // ===================== 4.4 polishUtterance =====================
 // 它解决的问题：吵到后面语气会变硬——删掉软化词让发言更冲，但只删不加，用子序列校验
 // 确保没有偷偷改写，防止「润色」滑向「编造」。
+// 一句话里有没有「立场」的字眼：判词被剥掉之后，残句必须至少沾一个，否则等于没观点。
+const STANCE_MARKER = /(应该|不该|别|不必|没必要|得先|必须|不能|没法|同意|不同意|反对|支持|坚持|不如|才是|根本不|就是)/u;
+
 export function polishUtterance(text) {
   const source = typeof text === "string" ? text : "";
   if (!source) return { text: "", removed: [], ok: false };
@@ -452,6 +456,18 @@ export function polishUtterance(text) {
       result = result.split(from).join(to);
       removed.push(from);
     }
+  }
+  // 下判词（「…这条撑不起来」）：剥掉之后如果只剩半截、也没有任何立场，就别拿它糊弄用户，
+  // 交给上层改用「主张 + 理由」的句子（用户实测点名过这句读不通、也没有观点）。
+  const verdict = stripVerdictTalk(result);
+  if (verdict.hit) {
+    removed.push("(verdict)");
+    const rest = verdict.text.trim();
+    // 残句要能独立成立：沾立场词，或者至少是「主张 + 理由」两个分句。
+    // 只有「面对现实生活的重重压力」这种半句必须作废——它读得通，但没观点。
+    const restOk = STANCE_MARKER.test(rest) || (/[，,]/u.test(rest) && rest.length >= 12);
+    if (!restOk) return { text: "", removed, ok: false, reason: "meta_talk" };
+    result = rest;
   }
   result = result.trim();
   // 删完为空 → 回退原文
@@ -1577,6 +1593,9 @@ async function makeUtterance({ attacker, target, received, index, llm, scenario 
     // 模型空返回/限流/格式崩了 → 回退模板，但必须标记原因：这句是模板腔，不是模型写的
     if (!parsed.ok) return { ...withTactic, degraded: "llm_unavailable" };
     const polished = polishUtterance(parsed.say);
+    // 模型这句是在给对面打判词（「这条撑不起来」）或者只剩半截话 → 这句不能上墙，
+    // 用模板那句「主张 + 理由」顶上：宁可平实，也不要让人读不懂。
+    if (polished.reason === "meta_talk") return { ...withTactic, degraded: "meta_talk" };
     // 统一长度闸：不管有没有走成功润色，最后都按 45 字截（用户要的是「一句话顶回去」，不是分析报告）
     const text = clampUtterance(polished.ok ? polished.text : parsed.say, 45);
     // synthetic=false 很关键：模型这句是真的说出口的攻击，下一轮对手切碎片时就该切它。
@@ -1645,42 +1664,34 @@ async function makeAllyReply({ debate, attacker, target, utterance, index, llm, 
 
 // 辩手 system prompt：把"目标谬误"的制造公式热插进来，而不是只给一个抽象标签
 function templateUtterance({ attacker, target, received, index }) {
-  // 兜底模板：限流/超时时一整轮可能落到这里，所以它不能是作文腔。
-  // 老版本产出「你口口声声…，这套说辞站不住，因为…」——那是最典型的 AI 腔，用户点名要改掉。
-  // 新规则：只用「这个人自己的原话」+「他实际听到的那半句」，不加事实、不总结、不升华、不列点。
-  const mine = (attacker.quotes || []).map((quote) => quote.text).filter(Boolean);
-  const theirs = (target.quotes || []).map((quote) => quote.text).filter(Boolean);
-  // 真实正文里很多句子以「：」「，」结尾或者是列表项，直接嵌进模板会出现「：。」这种残句
-  const stripTail = (value) => String(value || "").replace(/[：:，,、；;。！？\s]+$/u, "");
-  // 取「一个完整的短句」而不是按字数硬切：硬切会得到「现在很多岗位看作」这种断词残片。
-  // 顺序：先找长度 4–max 的完整分句；都太长就取最短那句，仍然超长才截。
-  const takeClause = (value, max = 14) => {
-    const body = stripTail(value);
-    if (!body) return "";
-    const clauses = body.split(/[，,、；;]/u).map((part) => stripTail(part)).filter(Boolean);
-    // 优先 6–max 字的整句（太短像吆喝、太长塞不下），退而求其次 4 字以上
-    const fit = clauses.find((part) => part.length >= 6 && part.length <= max)
-      || clauses.find((part) => part.length >= 4 && part.length <= max);
-    if (fit) return fit;
-    const shortest = [...clauses].sort((a, b) => a.length - b.length)[0] || body;
-    return shortest.length <= max ? shortest : stripTail(shortest.slice(0, max));
-  };
-  const stand = stripListMarkers(takeClause(mine.length ? mine[(index - 1) % mine.length] : attacker.neverYield, 16))
-    || takeClause(toAffirmative(attacker.neverYield), 16);
-  // 「他听到的半句」优先用碎片（这正是产品在讲的「抢话」），没有碎片才退回对方最短那句
+  // 兜底模板：限流/超时时一整轮会落到这里，所以它不能是作文腔，**也不能是病句**。
+  // 用户实测点名的两类毛病必须在这里绝迹：
+  //   ① 解说腔判词（「…这条撑不起来」）——那是裁判的话；
+  //   ② 把对方半截碎片当主语（「从时间的角度听着顺，真正的坑是…」）——碎片本身就是残句。
+  // 所以模板只做一件事：说自己的主张 + 给一条自己的理由；碎片只进「他听成」，不进正文。
+  const clean = (value) => stripListMarkers(String(value || "").replace(/[：:，,、；;。！？\s]+$/u, "").trim());
+  const mine = (attacker.quotes || []).map((quote) => clean(quote.text)).filter(Boolean);
+  const theirs = (target.quotes || []).map((quote) => clean(quote.text)).filter(Boolean);
+  const stand = clampUtterance(
+    clean(attacker.headline || attacker.claim || toAffirmative(attacker.neverYield)),
+    26,
+  ) || "这点我不改";
+  // 理由：优先这一局抽出来的 why；没有就用这个人的另一句原话（原话本身是可读的整句）
+  const why = clampUtterance(
+    clean(attacker.why) || mine.find((text2) => text2.length >= 8 && text2 !== stand) || "",
+    26,
+  );
+  // 碎片只用来写「他听成」，绝不当主语
   const heardSource = (received.fragments || []).filter(Boolean).join("，")
     || (theirs.length ? theirs[index % theirs.length] : pickSharpQuote(target));
-  const heard = stripListMarkers(takeClause(heardSource, 12));
-  // 句式黑名单（用户点名的「接话腔」一律不用）：XX我认 / 我不认 / 我接住了 / 我认领。
-  // 这六个句式只做「短评反驳」，不给自己判分、不接梗。
-  const patterns = [
-    `${stand}。你说的${heard}，这事我不同意。`,
-    `${heard}？我不这么看：${stand}。`,
-    `别的不说，${stand}——${heard}这条撑不起来。`,
-    `你只提${heard}，可${stand}，麻烦就在这儿。`,
-    `${heard}听着顺，真正的坑是${stand}。`,
-    `${stand}。跟${heard}正好相反。`,
-  ];
+  const heard = clampUtterance(clean(heardSource), 14);
+  const patterns = why
+    ? [
+      `${stand}，因为${why}。`,
+      `${why}。所以我不改：${stand}。`,
+      `${stand}。${why}。`,
+    ]
+    : [`${stand}。`, `${stand}，这点我不改。`, `${stand}。`];
   const text = patterns[(index - 1) % patterns.length];
   return {
     text,
@@ -1819,11 +1830,18 @@ const MODERATOR_EVERY = 4;
 
 function buildModeratorDrop(debate, index) {
   if (!Number.isFinite(index) || index < 5 || index % MODERATOR_EVERY !== 1) return null;
-  const seats = ((debate.stance && debate.stance.sidelines) || []).filter((seat) => seat && seat.text);
+  const prop = (debate.stance && debate.stance.proposition) || {};
+  // 用「主问题」当锚：对象词是抽象类别（创业/考研），标题里往往根本不出现
+  const anchor = String(prop.question || debate.topicQuery || prop.object || "");
+  const seats = ((debate.stance && debate.stance.sidelines) || [])
+    .filter((seat) => seat && seat.text)
+    // 观众席里混着「别的题」的原话（真实事故：聊躺平，抛出来一句瑞士建筑师工时最长）。
+    // 先做对齐：标题或正文至少要能和主问题对上，别题的原话一律不抛。
+    .filter((seat) => onTopicSeat(seat, anchor));
   if (seats.length === 0) return null;
   const used = (debate.rounds || []).filter((round) => round && round.moderator).length;
   const pick = seats[used % seats.length];
-  const quote = String(pick.text).replace(/[，,。！？\s]+$/u, "").slice(0, 30);
+  const quote = takeReadableQuote(String(pick.text), 30);
   if (!quote) return null;
   // 注意：不许写成「这话谁认」——用户明确禁止「XX谁认 / XX我认」这类接话腔。
   // 要表态就说「同意 / 认可」，主持人只负责把没人接的料摆出来，不替别人表态。
@@ -1836,8 +1854,45 @@ function buildModeratorDrop(debate, index) {
   };
 }
 
+// 这句话和主问题是不是在说同一件事：对象词命中，或者至少有两个连续汉字重合。
+// 宁可少抛一条弹药，也不要让「这哪来的」出现在用户脸上。
+// 这条原话是不是这一场这道题里的。
+// 老数据没有 title（截取时还没这个字段），所以两道关：标题对得上 或 正文对得上，任一成立就算。
+// 真实事故被这两道关拦下的：聊「躺平」，抛出来一句「瑞士的建筑师工时最长」。
+function onTopicSeat(seat, question) {
+  if (!question) return true;
+  const title = String((seat && seat.title) || "").trim();
+  if (title && sharesTopic(title, question)) return true;
+  return sharesTopic(String((seat && seat.text) || ""), question);
+}
+
+function sharesTopic(text, anchor) {
+  const clean = (value) => String(value || "").replace(/[^\u4e00-\u9fa5]/gu, "");
+  const body = clean(text);
+  const key = clean(anchor);
+  if (!body || !key) return true; // 没锚就不筛，别把功能关死
+  if (key.length >= 2 && body.includes(key.slice(0, 2))) return true;
+  for (let i = 0; i + 2 <= key.length; i += 1) {
+    if (body.includes(key.slice(i, i + 2))) return true;
+  }
+  return false;
+}
+
+// 抛出去的必须是「读得完的一句」，不能是切到一半的残句。
+function takeReadableQuote(text, max = 30) {
+  const body = String(text || "").replace(/\s+/gu, " ").trim();
+  if (!body) return "";
+  const first = body.match(/^[^。！？!?]{6,}/u);
+  const clause = first ? first[0] : body;
+  if (clause.length <= max) return clause.replace(/[，,、；;：:\s]+$/u, "").trim();
+  // 超长就退到最后一个标点，实在没有才硬切
+  const cut = body.slice(0, max + 1).replace(/[，,、；;：:.][^，,、；;：:.]*$/u, "").replace(/[，,、；;：:\s]+$/u, "");
+  if (cut.length >= 8) return cut;
+  return body.slice(0, max).replace(/[，,、；;：:\s]+$/u, "");
+}
+
 // 盖章。
-// 模板模式（无模型）：仍用「规则确定性判定」，命中即盖。
+// 模板模式（无模型）：仍用「确定性规则判定」，命中即盖。
 // 模型模式：改为「每轮一次调用，让裁判从 8 个名字里选一个或选无」。
 //   原因见 docs/真实数据验证报告.md：真模型的表达太自由，几乎不用「要么…要么」这类固定句式，
 //   规则前置筛的召回率实测为 0/8 轮。印章是本产品核心卖点，召回优先于省调用。

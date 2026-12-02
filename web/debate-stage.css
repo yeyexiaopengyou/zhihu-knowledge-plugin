@@ -2301,6 +2301,9 @@ body:has(#debate-modal:not([hidden]) .dm-panel) { overflow: hidden; }
   color: var(--text);
   font-size: 12.5px;
 }
+/* 主持人那段的来源：谁是原话作者（以前并排挂在「主持人」右边，被读成主播的名字） */
+.ds-moderator-src { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
+.ds-msg.is-moderator .ds-moderator-src { align-self: center; }
 .ds-moderator-link { margin-top: 2px; font-size: 11px; color: var(--accent); text-decoration: none; border-bottom: 1px solid currentColor; }
 .ds-msg.is-moderator .ds-moderator-link { align-self: center; }
 

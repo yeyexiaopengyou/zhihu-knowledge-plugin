@@ -1117,10 +1117,11 @@
       var targetPersona = (this.debate.personas || []).filter(function (p) { return p.personaId === round.target; })[0];
       if (targetPersona) targetName = targetPersona.name || "";
     }
+    // 引用条只说「回复谁」，不把对方的关键词贴出来：
+    // 用户实测看着像两个观点叠在一起，反而读不清谁在说什么。
     if (quoted && targetName && this.firstRoundIndex !== round.index) {
       var quote = el("div", "ds-chat-quote");
       quote.appendChild(text(el("b"), "回复 " + targetName));
-      quote.appendChild(text(el("span"), quoted));
       main.appendChild(quote);
     }
 
@@ -1149,18 +1150,26 @@
     var card = el("article", "ds-msg is-moderator");
     var main = el("div", "ds-chat-main");
     var who = el("div", "ds-chat-name");
+    // 只有「主持人」三个字：以前把原话作者名并排放在这里，看起来像主播本人叫那个名字
+    // （用户实测：「这个主持人南宫是何一位？」）。作者名挪到气泡下面当来源。
     who.appendChild(text(el("b"), "主持人"));
-    if (drop.authorName) who.appendChild(text(el("span", "ds-chat-camp"), drop.authorName));
     main.appendChild(who);
     var bubble = el("div", "ds-chat-bubble");
     bubble.textContent = drop.text || "";
     main.appendChild(bubble);
+    if (drop.authorName) {
+      var src = el("p", "ds-moderator-src");
+      src.appendChild(text(el("span"), "观众席 · " + drop.authorName + " 的原话"));
+      main.appendChild(src);
+    } else {
+      main.appendChild(text(el("p", "ds-moderator-src"), "观众席里还没人接的原话"));
+    }
     if (drop.url) {
       var link = el("a", "ds-moderator-link");
       link.href = drop.url;
       link.target = "_blank";
       link.rel = "noreferrer";
-      text(link, "看那条原话");
+      text(link, "看原文");
       main.appendChild(link);
     }
     card.appendChild(main);
