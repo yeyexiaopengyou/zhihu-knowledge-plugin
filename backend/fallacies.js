@@ -1,10 +1,12 @@
 // 逻辑谬误模块
 // 从 debate.js 拆出来，目的：以后「加一种新谬误」只改这一个文件，不碰引擎。
-// 内容：8 个谬误名（契约锁定）、规则判定、八轮战术曲线、辩手 prompt、裁判 prompt、裁判输出解析。
+// 内容：5 个谬误名（第二批拍板：8 → 5）、规则判定、埋雷轮战术、辩手 prompt、裁判 prompt、裁判输出解析。
 
-// ---------- 契约第 5 节固定的 8 个谬误名，一字不改 ----------
+// ---------- 五个标准谬误（第二批 D5：砍掉聚类错觉 / 红鲱鱼 / 诉诸情感） ----------
+// 为什么砍：实测这三类要么靠结构句式硬判（误判率高），要么和别的类重叠（聚类错觉 ≈ 以偏概全）。
+// 用户对误判零容忍，宁可只留五个判得清、能举证的。
 export const FALLACY_NAMES = Object.freeze([
-  "人身攻击", "稻草人", "虚假两难", "滑坡", "以偏概全", "诉诸情感", "红鲱鱼", "聚类错觉",
+  "稻草人", "以偏概全", "虚假两难", "滑坡", "人身攻击",
 ]);
 
 // ---------- 规则判定：人身攻击的骂人词库 ----------
@@ -15,10 +17,11 @@ export const INSULT_WORDS = Object.freeze([
 
 // ---------- 规则判定：其余谬误的前置触发正则 ----------
 export const FALLACY_PATTERNS = Object.freeze({
-  虚假两难: [/要么.{1,20}要么/, /不是.{1,10}就是/],
+  // 注意：A、B 之间不许跨句读。真实事故：兜底句「裸辞不是这么用的，一拖就是大半年」
+  // 被 /不是.{1,10}就是/ 跨过逗号判成了虚假两难（用户对误判零容忍）。
+  虚假两难: [/要么[^，,。；;]{1,20}要么/u, /不是[^，,。；;]{1,10}就是/u, /没有中间(?:路线|地带|选项)/],
   滑坡: [/迟早/, /最终/, /接下来就会/, /一发不可收拾/],
-  以偏概全: [/所有人/, /都这样/, /我朋友/, /无一例外/],
-  诉诸情感: [/你忍心/, /换你/, /大家都不容易/],
+  以偏概全: [/所有人/, /都这样/, /无一例外/, /凡是.{1,12}都/, /没有一个不/u],
   稻草人: [/他认为/, /你无非是想说/, /他的意思是/],
 });
 
@@ -45,85 +48,52 @@ export const TACTIC_MODULES = Object.freeze([
     direction: "把他那句里的条件掐掉，照着更极端的版本回他",
     fallacy: "稻草人",
     formula: "删掉对方论点里的所有限定条件，把它推向极端版本，然后驳这个极端版本",
-    // 实测坑：这里一旦出现固定的开场白，模型有极大概率照抄它，
-    // 「照你这么说」的出场频率会远高于其它句式，八轮看下来非常出戏。
-    // 所以短语只给"用途"，不给"成句模板"。
-    phrases: ["把对方的话推到极端的那一刻", "让对方自己承认最坏的那种情况"],
-    bans: [
-      "不要承认对方有道理",
-      "禁止以「照你这么说」「按你这么说」「照你的逻辑」开头——这类开场是被点名的高频套话",
-    ],
   },
   {
     name: "孤例放大器",
-    // 只下发这一句「动作方向」：给了成句模板，弱模型就会照着抄（D7）。
     direction: "拿一个具体个案（身边的人、某地的事）说成所有人的规律",
     fallacy: "以偏概全",
-    formula: "抛出一个极具体的微观个案（我身边有个朋友/某地发生过一件事），剥离时间地点条件，直接推成普适铁律",
-    phrases: ["凡是……都……", "所有……无一例外", "只要……就一定……"],
-    bans: ["禁用「可能」「部分」「有时」等限定词", "禁止使用统计数据和宏观分析"],
-  },
-  {
-    name: "只挑半句",
-    // 只下发这一句「动作方向」：给了成句模板，弱模型就会照着抄（D7）。
-    direction: "只接他那半句对你有利的话，剩下的一律当他没说过",
-    fallacy: "聚类错觉",
-    formula: "只引用对方话里对你有利的那半句，隐去反面证据，把半句当全部依据",
-    phrases: ["你自己都说了……", "就凭你这句……", "你说的这些里面，只有一句是实的"],
-    bans: ["不许提及任何支持对方的证据"],
+    formula: "抛出一个极具体的微观个案，剥离时间地点条件，直接推成普适铁律",
   },
   {
     name: "光谱抹除器",
-    // 只下发这一句「动作方向」：给了成句模板，弱模型就会照着抄（D7）。
     direction: "把中间的选项全抹掉，逼他只在两个坏结果里挑一个",
     fallacy: "虚假两难",
-    formula: "抹除一切中间地带和折中方案，把对手的渐进主张强行划归为极端对立面，逼它在两个坏选项里选",
-    phrases: ["要么……要么……", "这个问题上没有中间路线", "不无条件支持，就是帮凶"],
-    bans: ["不许提出任何折中方案", "不许承认「部分对」"],
+    formula: "抹除一切中间地带和折中方案，逼他在两个坏选项里选",
   },
   {
     name: "多米诺推演器",
-    // 只下发这一句「动作方向」：给了成句模板，弱模型就会照着抄（D7）。
     direction: "顺着他的说法一路往下推，直接推到最坏的那一步",
     fallacy: "滑坡",
-    formula: "构造一条至少 4 步的恶化因果链：接受对方观点 → 小失控 → 底线崩塌 → 灾难结局，每步之间用绝对因果连接",
-    phrases: ["紧接着", "势必导致", "用不了多久就会", "最终必然沦为"],
-    bans: ["严禁评估每一步发生的实际概率", "不许提到任何缓冲机制"],
-  },
-  {
-    name: "战场转移器",
-    // 只下发这一句「动作方向」：给了成句模板，弱模型就会照着抄（D7）。
-    direction: "不接他这个点，把话头拽到另一件让人来气的事上",
-    fallacy: "红鲱鱼",
-    formula: "在回应开头把讨论硬拽到一个毫无逻辑关联、但更有道德感或更刺激的话题上",
-    phrases: ["且不说这个细节，难道你没看到……", "先别谈那个，你知道……吗？", "这些都不重要，关键是……"],
-    bans: ["不许正面回答对方提出的问题"],
+    formula: "构造一条多步恶化因果链，每步之间用绝对因果连接，且不评估概率",
   },
   {
     name: "诛心贴标签",
-    // 只下发这一句「动作方向」：给了成句模板，弱模型就会照着抄（D7）。
     direction: "不说他哪里论错了，改说他为什么这么说（动机、身份、水平）",
     fallacy: "人身攻击",
-    formula: "不评价对手论据的对错，直接分析他「为什么会这么说」——攻击利益动机、认知水平或身份资格",
-    phrases: ["你之所以这么说，无非是因为……", "典型的站着说话不腰疼", "连基本常识都搞不懂的人，有什么资格谈……"],
-    bans: ["禁止讨论对方论据本身的对错"],
+    formula: "不评价论据对错，直接攻击对方的动机、认知水平或身份资格",
   },
   {
-    name: "情绪劫持器",
-    // 只下发这一句「动作方向」：给了成句模板，弱模型就会照着抄（D7）。
-    direction: "不讲事实，把人架到道德上：良心、忍心、脸面上做文章",
-    fallacy: "诉诸情感",
-    formula: "剥离所有事实与因果推演，把争论绑到弱者受苦或道德高地，对对手做道德审判",
-    phrases: ["难道你的良心不会痛吗？", "你忍心看到……吗？", "这种话你也说得出口？"],
-    bans: ["严禁输出客观事实、数据或因果推演"],
+    name: "只挑半句",
+    direction: "只接他那半句对你有利的话，剩下的一律当他没说过",
+    fallacy: "稻草人",
+    formula: "只引用对方话里对你有利的那半句，隐去反面证据，把半句当全部依据",
   },
 ]);
 
-// 第几轮用哪套打法：第 1 轮讲理，第 2 轮起进入谬误曲线（越吵越低级）
+// 埋雷轮（D4）：只有第 4/8/12 轮故意制造谬误，其余轮次（含 13–16）全部正常交锋。
+// 少埋雷是为了不误判：用户对误判零容忍，宁可少几个章，也不能扣错血。
+export const MINE_ROUNDS = Object.freeze([4, 8, 12]);
+
+// 3 个埋雷轮用哪 3 个战术：按 (index/4 - 1) % 6 取（4→0、8→1、12→2）
+
+// 第几轮用哪套打法：只有 4/8/12 埋雷，其余轮次正常交锋（D4）。
 export function tacticForRound(index) {
   const n = Math.max(1, Math.floor(Number(index) || 1));
-  if (n <= LOGIC_MODULES.length) return LOGIC_MODULES[n - 1];
-  return TACTIC_MODULES[(n - LOGIC_MODULES.length - 1) % TACTIC_MODULES.length];
+  if (!MINE_ROUNDS.includes(n)) return LOGIC_MODULES[0];
+  const slot = Math.floor(n / 4) - 1; // 4→0、8→1、12→2
+  const size = TACTIC_MODULES.length;
+  return TACTIC_MODULES[((slot % size) + size) % size];
 }
 
 // ---------- 辩手 system prompt：4 条铁律 + 一句动作方向 ----------
@@ -177,6 +147,9 @@ const CATCH_PATTERNS = [
   /(谁|你|他|她|大家)认(?:同|可)?[？?]/gu,
   // 「我不认」是接话腔，但「我不认同」是正常表态——只在后面不是「同/可/识/真/为」时删
   /我不认(?![同可识真为])/gu,
+  // 模型把提示词里的字段名念进台词了（「漏给你的半句是：…」「你漏给我的那半句…」）——
+  // 这是最典型的 AI 味，用户实测定点过。剥掉前缀，后面的话还成立就留着。
+  /(?:你|他|她|我)?漏给(?:你|我|他|她)?的?那?半句(?:是)?[，,：:\s]*/gu,
 ];
 
 // 用户点名的第二种 AI 句：给对面下判词（「…这条撑不起来」「…这句站不住」）。
@@ -282,29 +255,28 @@ export function parseDebaterAnswer(answer) {
   return { say: filteredFallback, heard: "", ok: usable(filteredFallback) };
 }
 
-// ---------- 裁判 system prompt：判据与"制造特征"一一对应 ----------
+// ---------- 裁判 system prompt：5 判据 + 双源证据 ----------
+// 盲测：prompt 里**不提任何战术名**，裁判只按「这句话本身错在哪」判断，
+// 否则模型会照着我们的战术表倒推，把没犯错的人也判成犯错（用户对误判零容忍）。
 export const FALLACY_JUDGE_SYSTEM = [
-  "你是逻辑谬误裁判。只能从下面 8 个名字里选一个，或者回答「无」。",
+  "你是知乎评论区的逻辑裁判。只能从下面 5 个名字里选一个，或者回答「无」。",
   "",
-  "判据（按制造特征识别，命中哪条就选哪个）：",
-  "· 以偏概全：出现全称量化词（凡是/所有/无一例外/只要…就）+ 只有单个案例或极端个例",
-  "· 聚类错觉：只凭少量片段/单侧样本就归纳出整体规律（把半句、个例当成全部依据）",
-  "· 虚假两难：要么…要么… / 没有中间路线 / 不 X 就是 Y，抹掉折中方案",
-  "· 滑坡：连续 ≥3 段的恶化因果链（紧接着/势必/最终）+ 灾难性结局，且不评估概率",
-  "· 红鲱鱼：答非所问、把人引到一个与当前议题无关的话题上",
-  "· 人身攻击：攻击对方的动机/身份/认知水平/资格，而不评价其论据",
-  "· 诉诸情感：没有事实与推演，只有情绪词与道德审判（良心/忍心/冷血）",
-  "· 稻草人：复述对方观点并去掉限定条件、推向极端，再驳这个极端版本（兜底类别）",
+  "判据（要看得见的具体证据，不是感觉）：",
+  "· 稻草人：把对方观点去掉条件、推向极端再驳。必须能指出对方原话里被歪曲的那个词。",
+  "· 以偏概全：拿一个例子 / 单侧样本，用全称词（凡是、所有、都、无一例外）推成普遍规律。",
+  "· 虚假两难：把选项压成两个坏选项（要么…要么 / 不是…就是 / 没有中间路线），抹掉折中方案。",
+  "· 滑坡：连续推演恶化后果（迟早、最终、接下来就会）到灾难结局，且不评估概率、不提缓冲。",
+  "· 人身攻击：不评价论据对错，改攻击对方的动机、身份、认知水平或资格（含骂人话）。",
   "",
   "选择原则：",
-  "1. 优先核实「规则初筛线索」——那是确定性规则命中的，往往是对的；线索不成立再自行判断。",
-  "2. 优先选「最具体」的那个。稻草人是兜底类别：只有当这句话确实歪曲了对方主张、",
-  "   且明显不属于其它 7 类时，才选稻草人。",
-  "3. 判不准就回答「无」，不要硬凑。",
+  "1. 判不准就回答「无」，不要硬凑。宁可漏，不可错判。",
+  "2. 一句话最多判一个谬误，优先最具体的那类。",
+  "3. 开场第一句对方还没说话，不许判稻草人。",
   "",
-  "只输出 JSON，不要解释：{\"fallacy\":\"名字或 无\",\"evidence\":\"逐字来自原句的片段\"}",
-  "evidence 只截**谬误那一段**（≤20 字），不要把整句抄下来；抄整句等于什么都没指出来。",
-  "evidence 必须是原句里连续出现的字。",
+  "只输出 JSON，不要解释：{\"fallacy\":\"名字或 无\",\"evidence\":\"逐字来自原句的片段\",\"why\":\"一句人话说明哪里错\",\"distortFrom\":\"仅稻草人\"}",
+  "evidence 只截**谬误那一段**（≤20 字），必须是原句里连续出现的字；抄整句等于什么都没指出来。",
+  "why ≥ 8 字，且不许把谬误名写进去（写「这是稻草人」等于没解释）。",
+  "distortFrom 只有判稻草人时才填：必须是对方原话里连续出现的那个被歪曲的词（2–12 字）；填不出就不是稻草人，改写「无」。",
 ].join("\n");
 
 // ---------- 规则判定：不调用模型就能拿到候选 ----------
@@ -322,14 +294,11 @@ export function detectFallacies(utterance, previousUtterance, { confirm = null }
     if (evidence) candidates.push({ fallacy, evidenceText: evidence });
   }
 
-  if (previousText && isRedHerring(text, previousText)) { // 红鲱鱼：没在回应对方
-    candidates.push({ fallacy: "红鲱鱼", evidenceText: firstClause(text) });
-  }
-  // 开场第一句不可能「曲解对方」「答非所问」——对方压根还没说话。
+  // 开场第一句不可能「曲解对方」——对方压根还没说话。
   // 之前 R1 就被盖上「稻草人」，用户实测一眼看出裁判在瞎判，这条必须硬拦。
   const guarded = previousText
     ? candidates
-    : candidates.filter((candidate) => candidate.fallacy !== "稻草人" && candidate.fallacy !== "红鲱鱼");
+    : candidates.filter((candidate) => candidate.fallacy !== "稻草人");
   return finalizeFallacies(guarded, text, confirm);
 }
 
@@ -347,17 +316,6 @@ function firstPatternEvidence(text, patterns) {
   return "";
 }
 
-// 红鲱鱼判定：对方发言的 2 字片段本句一个都没出现，视为没在回应对方
-function isRedHerring(text, previousText) {
-  const grams = new Set();
-  for (let i = 0; i < previousText.length - 1; i += 1) {
-    const gram = previousText.slice(i, i + 2);
-    if (/[\u4e00-\u9fa5]{2}/.test(gram)) grams.add(gram);
-  }
-  if (grams.size === 0) return false;
-  for (const gram of grams) if (text.includes(gram)) return false;
-  return true;
-}
 
 export function firstClause(text) {
   const parts = text.split(/[。！？，,；]/).map((p) => p.trim()).filter(Boolean);
@@ -368,7 +326,7 @@ export function firstClause(text) {
 function finalizeFallacies(candidates, text, confirm) {
   const results = [];
   for (const candidate of candidates) {
-    if (!FALLACY_NAMES.includes(candidate.fallacy)) continue; // 只允许 8 个名字
+    if (!FALLACY_NAMES.includes(candidate.fallacy)) continue; // 只允许 5 个名字
     if (!candidate.evidenceText || !text.includes(candidate.evidenceText)) continue; // 子串兜底
     const confirmed = typeof confirm === "function" ? confirm(candidate.fallacy, text) : true;
     if (confirmed) results.push({ ...candidate, confirmed: true });
@@ -377,7 +335,7 @@ function finalizeFallacies(candidates, text, confirm) {
 }
 
 // ---------- 解析裁判输出 ----------
-// 名字必须在 8 个之内，证据必须是原句子串；不合法就当作「无」
+// 名字必须在 5 个之内；证据必须吸附回原句。合格与否还要过 gateStamp（why / distortFrom）。
 export function parseFallacyAnswer(answer, text) {
   if (typeof answer !== "string" || !answer.trim()) return null;
   const cleaned = answer.replace(/```json/giu, "").replace(/```/gu, "").trim();
@@ -394,24 +352,56 @@ export function parseFallacyAnswer(answer, text) {
   const name = data.fallacy.trim();
   if (!FALLACY_NAMES.includes(name)) return null; // 含「无」与任何自造名字
   const evidence = typeof data.evidence === "string" ? data.evidence.trim() : "";
-  if (evidence && text.includes(evidence)) return { fallacy: name, evidenceText: evidence, confirmed: true };
-  // 证据定位不到时退回整段首个分句，保证 UI 一定盖得上（宁可盖大不可盖空）
-  return { fallacy: name, evidenceText: firstClause(text), confirmed: true };
+  const why = typeof data.why === "string" ? data.why.trim() : "";
+  const distortFrom = typeof data.distortFrom === "string" ? data.distortFrom.trim() : "";
+  // 证据吸附回说话人原句（双源之一）；吸附不到就退回首个分句，保证 UI 盖得上
+  const evidenceText = evidence && text.includes(evidence) ? evidence : firstClause(text);
+  return { fallacy: name, evidenceText, why, distortFrom, confirmed: true };
 }
 
 // 把谬误名翻译成一句人话，供 digest 的 takeaways 使用
 export function describeFallacy(name) {
   const map = {
-    人身攻击: "攻击对方这个人、而不是论据",
     稻草人: "把对方的观点说极端了再打",
+    以偏概全: "拿一个例子推全体",
     虚假两难: "逼人在两个坏选项里选",
     滑坡: "把后果一路推演到灾难",
-    以偏概全: "拿一个例子推全体",
-    诉诸情感: "用情绪和道德代替论证",
-    红鲱鱼: "把话题拽到别处",
-    聚类错觉: "从少量片面样本里看出整体规律",
+    人身攻击: "攻击对方这个人、而不是论据",
   };
   return map[name] || name;
+}
+
+// ===================== 盖章闸门（第二批 D6 / D9） =====================
+// 三个条件全过才盖章；任何一个不过，这条章就当没盖（宁可少一个章，也不能扣错血）。
+//   ① 名字必须在 5 个标准谬误里（parse 已挡一道，这里再挡一次）；
+//   ② why 要用一句人话讲清哪里错，≥8 字，且不许把谬误名写进去；
+//   ③ evidence 必须吸附回**说话人原句**（双源之一）；
+//      稻草人额外要求 distortFrom 吸附回**对方原句**（双源之二，D9：只对稻草人强制）。
+export function gateStamp(stamp, { text = "", oppText = "" } = {}) {
+  const say = String(text || "");
+  const opp = String(oppText || "");
+  const name = String(stamp?.fallacy || "").trim();
+  if (!FALLACY_NAMES.includes(name)) return { ok: false, reason: "name" };
+  const evidence = String(stamp?.evidenceText || "").trim();
+  if (!evidence || !say.includes(evidence)) return { ok: false, reason: "evidence" };
+  const why = String(stamp?.why || "").trim();
+  if (why.length < 8) return { ok: false, reason: "why_short" };
+  if (why.includes(name)) return { ok: false, reason: "why_names" };
+  if (name === "稻草人") {
+    const distort = String(stamp?.distortFrom || "").trim();
+    if (distort.length < 2 || distort.length > 12) return { ok: false, reason: "distort_size" };
+    if (!opp) return { ok: false, reason: "no_opponent" };
+    if (!opp.includes(distort)) return { ok: false, reason: "distort_not_in_opponent" };
+  }
+  return { ok: true };
+}
+
+// 证据吸附力：这条章的证据占原句多少（越大说明指得越具体）。
+// 单局超过 4 个章时用它排序（先保埋雷轮，再按吸附力），见 debate.js 的 enforceStampCap。
+export function evidenceScore(stamp, text) {
+  const say = String(text || "");
+  if (!say) return 0;
+  return Math.min(1, String(stamp?.evidenceText || "").length / say.length);
 }
 
 // ===================== 批量裁判（每 4 轮一次，一次审 4 句） =====================
@@ -422,20 +412,32 @@ export function buildFallacyBatchSystem(count) {
   return [
     `你是知乎评论区的逻辑裁判。下面有 ${count} 条「发言」，逐条判断说话人有没有制造逻辑谬误。`,
     "",
-    `可选的名字只有 8 个：${FALLACY_NAMES.join("、")}。`,
-    "判不准就写「无」，不要硬凑；宁可漏，不可错判。",
+    `可选的名字只有 5 个：${FALLACY_NAMES.join("、")}。`,
+    "判不准就写「无」，不要硬凑；宁可漏，不可错判（误判会错扣血）。",
+    "",
+    "判据（要看得见的具体证据，不是感觉）：",
+    "· 稻草人：把对方观点去掉条件、推向极端再驳。必须能指出对方原话里被歪曲的那个词。",
+    "· 以偏概全：拿一个例子 / 单侧样本，用全称词（凡是、所有、都、无一例外）推成普遍规律。",
+    "· 虚假两难：把选项压成两个坏选项（要么…要么 / 不是…就是 / 没有中间路线），抹掉折中方案。",
+    "· 滑坡：连续推演恶化后果（迟早、最终、接下来就会）到灾难结局，且不评估概率、不提缓冲。",
+    "· 人身攻击：不评价论据对错，改攻击对方的动机、身份、认知水平或资格（含骂人话）。",
     "",
     "选择原则：",
     "1. 优先核实每条后面的「规则初筛线索」——那是确定性规则命中的，往往是对的；线索不成立再自行判断。",
-    "2. 稻草人是兜底类别：只有确实歪曲了对方主张、且明显不属于其它 7 类时才选。",
-    "3. evidence 只截**谬误那一段**（≤20 字，必须是该条发言里连续出现的字），不要整句抄回来。",
+    "2. 一句话最多判一个谬误，优先最具体的那类。",
+    "3. 甲方还没发言的那条，不许判稻草人。",
     "",
-    `只输出 JSON，不要解释：{"results":[{"i":1,"fallacy":"名字或 无","evidence":"逐字来自该条发言的片段"}]}`,
+    "evidence：只截**谬误那一段**（≤20 字），必须是该条发言里连续出现的字，不要整句抄回来。",
+    "why：一句人话说明哪里错了（≥8 字），**不许把谬误名写进去**（写「这是稻草人」等于没解释）。",
+    "distortFrom：只有判稻草人才填，必须是「对方刚才说的那句」里连续出现的那个被歪曲的词（2–12 字）；填不出就别判稻草人。",
+    "",
+    `只输出 JSON，不要解释：{"results":[{"i":1,"fallacy":"名字或 无","evidence":"…","why":"…","distortFrom":"…"}]}`,
     `results 必须正好 ${count} 条，i 从 1 开始，按顺序对应上面每条发言；判不出的那条写 {"i":n,"fallacy":"无"}。`,
     ].join("\n");
 }
 
-// 解析批量裁判输出：逐条校验「名字合法 + 证据是这句的子串」，不合格的那条当作「无」
+// 解析批量裁判输出：名字合法 + 证据吸附回这句话；why / distortFrom 原样带出，
+// 由 gateStamp 统一判合格（why ≥ 8 字、不复述谬误名、稻草人必须指得出被歪曲的词）。
 export function parseFallacyBatchAnswer(answer, texts) {
   const list = Array.isArray(texts) ? texts : [];
   if (typeof answer !== "string" || !answer.trim()) return null;
@@ -462,7 +464,13 @@ export function parseFallacyBatchAnswer(answer, texts) {
     const evidenceText = evidence && text.includes(evidence) ? evidence : firstClause(text);
     if (!evidenceText) continue;
     if (out[i - 1].some((item) => item.fallacy === name)) continue; // 同一条不重复盖同名章
-    out[i - 1].push({ fallacy: name, evidenceText, confirmed: true });
+    out[i - 1].push({
+      fallacy: name,
+      evidenceText,
+      why: typeof row?.why === "string" ? row.why.trim() : "",
+      distortFrom: typeof row?.distortFrom === "string" ? row.distortFrom.trim() : "",
+      confirmed: true,
+    });
   }
   return out;
 }

@@ -1,0 +1,1711 @@
+{
+  "generatedAt": "2026-12-02T14:52:34.495Z",
+  "query": "要不要裸辞？",
+  "source": {
+    "contentId": "-2617146392678005820",
+    "title": "明明上班熬得很难受,为什么不敢轻易裸辞? - 知乎",
+    "authorName": "对花",
+    "url": "https://www.zhihu.com/question/2084747459436332505/answer/2101941978778841586"
+  },
+  "refined": {
+    "ok": false,
+    "ms": 5261,
+    "raw": ""
+  },
+  "debate": {
+    "debateId": "d_mx68tu9u",
+    "topicQuery": "明明上班熬得很难受,为什么不敢轻易裸辞? - 知乎",
+    "sourceContentId": "-2617146392678005820",
+    "personas": [
+      {
+        "personaId": "p1",
+        "name": "甲方",
+        "source": {
+          "contentId": "-7749994103351166840",
+          "title": "工作受委屈,该不该直接裸辞? - 知乎",
+          "summary": "如果工作受委屈，就直接裸辞，那估计职场人都要裸辞几百次了，各种职场不得像超市一样，人来人往，出出进进。\n俺在一个单位已经20多年了，身边都是干一辈子的同事们，委屈肯定都有，但大家没有一个想着受委屈就裸辞的，只有不断盼着退休的。\n话说回来，身在职场哪有人没受过委屈?\n反正俺是没见过。\n最近，俺单位直属上级大BOSS，到各二级公司检查，听说走一家就批一家小BOSS，批得最狠的一家，整整批了俩小时。\n你看，都混到二级公司小BOSS了，该被批该受委屈的，也一样受着，难道会裸辞吗？\n工作受委屈，就裸辞不现实。\n一、工作受委屈，不该裸辞，不改进受委屈的源头，裸辞解决不了根本问题。\n工作中，难免要受委屈，有委屈不能冲动行事，咱是成年人了，耍小孩子脾气，一委屈就裸辞，那不是拿工作当儿戏吗？\n太不理智。\n职场里，凡事总要追根溯源解决问题才好，不解决问题，只解决不理智的情绪，那么将来走哪个职场，问题依然会跟随着。\n所以，眼前最要紧的，不是思考该不该裸辞，而是分析原因，找对应策略，而不是发泄情绪。\n工作受委屈的原因，往往是双向的，甚至是多维度的，分析原因更需要理性思维，勇敢面对职场现实的一面。\n①如果是自身问题，那么受委屈就是成长的契机，防止未来吃更大的亏，现在就开始提升自己。\n②如果是职场管理问题，受委屈了，有自己的诉求，那就理清思路，去和相关人员沟通，委屈也可能是误会。\n别闷头光是自己委屈，只想着裸辞，职场有效沟通才是解决问题的正确打开方式。",
+          "url": "https://www.zhihu.com/question/2078779256298017054/answer/2096166518467847749"
+        },
+        "stanceLabel": "边干边准备",
+        "belief": "有委屈不能冲动行事",
+        "neverYield": "俺在一个单位已经20多年了，身边都是干一辈子的同事们，委屈肯定都有，但大家没有一个想着受委屈就裸辞的，只有不断盼着退休的",
+        "quotes": [
+          {
+            "text": "话说回来，身在职场哪有人没受过委屈?",
+            "from": "summary"
+          },
+          {
+            "text": "你看，都混到二级公司小BOSS了，该被批该受委屈的，也一样受着，难道会裸辞吗",
+            "from": "summary"
+          },
+          {
+            "text": "工作受委屈，就裸辞不现实",
+            "from": "summary"
+          }
+        ],
+        "basisNote": "依据《工作受委屈,该不该直接裸辞? - 知乎》——作者「离了歪斜的鸟窝儿」的这篇回答，取其中「有委屈不能冲动行事…」及后续句子提炼。",
+        "authorInfo": {
+          "name": "离了歪斜的鸟窝儿",
+          "avatar": "",
+          "voteUpCount": 109,
+          "commentCount": 0,
+          "credibilityHint": "少量认同"
+        },
+        "camp": "边干边准备",
+        "headline": "那估计职场人都要裸辞几百次了",
+        "attitude": "折中",
+        "campId": "c1",
+        "campSize": 1
+      },
+      {
+        "personaId": "p2",
+        "name": "乙方",
+        "source": {
+          "contentId": "3280158609673884187",
+          "title": "你换工作是裸辞,然后再找工作,还是骑驴找马? - 知乎",
+          "summary": "裸辞和骑驴找马都算经历过吧。\n毕业后找的第一份工作，没有和公司续约就自动离职了。为什么没和公司续约？其实原因很简单，工资太低。\n没有同事和领导的原因，我当时的同事和领导都还挺好的，工作上对我也很照顾。但是我看着他们在这个岗位上做了几十年，毫无寸进，工资也没有比我高多少，就已经预见这是一份毫无前途的工作了。\n当时我同学的公司正好在招人，于是我得到她的推荐，就跳槽到了她的公司，跟她在一起工作。\n说好听一点是一个公司，其实用现在的眼光来看，就是个草台班子。老板有自己的主业，开这个与主业有点沾边的公司，只是为了他的主业开展地更顺利。可想而知，他对这个公司并不上心，所有的业务都是靠我和我同学去跑，然后自行处理，老板最大的作用是发工资和画大饼。\n所以我很快意识到了这份工作也不行，而且这个行业也不适合我，于是我下定决心好好找一份工作，决定裸辞。\n当时决定裸辞，没有经过什么挣扎、反复，因为知道再找的一份工作是一定要为了今后的发展打下基础，不能再像前两份工作一样，为自己初出茅庐和青涩买单。\n虽然没赚什么钱，但有父母养，真的没把裸辞的后果想得很严重，反而还挺高兴的，因为终于可以好好放个假，从小到大终于有一个假期是可以随自己支配，不用写暑假作业，也不用打工。所以我当时是抱着边玩边找工作的想法，开始了我裸辞后的生活。\n一开始确实还挺好的，每天睡到自然醒，然后上招聘网站投简历，慢慢地心态就变了，随着很多简历都石沉大海，随着等待的一场场面试结果毫无回应。\n就在反复拉扯中过去了两个月，那时真的有点焦虑了，对于找工作也失去了方向，又回到了毕业时，先找个工作干起来的状态。\n最后我找了一份我并不知道能不能胜任的工作，但面试后，就表示直接被录用的工作。这其实违背了初衷，但当时我以为已经是自己最好的选择。\n本来想借着裸辞拿到选择权，到最后，选择权反而一点点交出去了。",
+          "url": "https://www.zhihu.com/question/2091789808389583318/answer/2104176600933782525"
+        },
+        "stanceLabel": "支持工作",
+        "belief": "不能再像前两份工作一样",
+        "neverYield": "本来想借着裸辞拿到选择权，到最后，选择权反而一点点交出去了",
+        "quotes": [
+          {
+            "text": "裸辞和骑驴找马都算经历过吧",
+            "from": "summary"
+          },
+          {
+            "text": "毕业后找的第一份工作，没有和公司续约就自动离职了",
+            "from": "summary"
+          },
+          {
+            "text": "其实原因很简单，工资太低",
+            "from": "summary"
+          }
+        ],
+        "basisNote": "依据《你换工作是裸辞,然后再找工作,还是骑驴找马? - 知乎》——作者「Angela」的这篇回答，取其中「不能再像前两份工作一样…」及后续句子提炼。",
+        "authorInfo": {
+          "name": "Angela",
+          "avatar": "",
+          "voteUpCount": 21,
+          "commentCount": 0,
+          "credibilityHint": "少量认同"
+        },
+        "camp": "支持工作",
+        "headline": "裸辞和骑驴找马都算经历过吧",
+        "attitude": "支持",
+        "campId": "c2",
+        "campSize": 1
+      }
+    ],
+    "owner": {
+      "personaId": "owner",
+      "name": "对花",
+      "source": {
+        "contentId": "-2617146392678005820",
+        "title": "明明上班熬得很难受,为什么不敢轻易裸辞? - 知乎",
+        "summary": "不少人每天上班身心煎熬，反复萌生辞职的念头，却依旧准时打卡上班。如果有人问他不什么辞职，他会将原因归结为房贷和养家压力大，就业的大环境差。\n这些情况都是客观存在的，但更多的时候，这些情况不是过是我们拿来自我安抚，说服自己妥协的借口。\n真相是，你宁愿耗在已知的烂工作里持续受罪，也没有勇气去面对充满变数的全新选择。\n所以，多数人不敢裸辞，首要原因并不单纯是缺钱，也不是担心找不到新工作，更深层次的原因，来自于这样一种心理倾向：人可以忍受长期、确定的痛苦，却极度恐惧未知所带来的不确定性。\n人天性就是厌恶不确定性的，所以，对于绝大多数人来说，确定性的折磨，往往比不确定性的恐惧更容易承受。\n哪怕这份工作一地鸡毛：领导偏心，同事拉扯，工作枯燥乏味，日重一日让人压抑难受。但所有的这些糟心事都是可预判的、有规律的，慢慢能适应的。\n你知道每天自己要应对哪些麻烦、谁喜欢刁难人、哪些事是无价值无意义的，这些都跟每个月几号发工资一样确定，你也已经摸清了压力的上限。\n虽然痛苦、难受，但痛苦是稳定和熟悉的。就算是折磨，熟悉的苦难，也比陌生和未知更能给你一种诡异的安全感。\n而裸辞意味着什么？意味着直接打破当下全部生活秩序，踏入一片完全未知的地带。\n你不知道自己的待业期会持续多久，无法预判面试会不会屡屡受挫，不知道下一份工作会不会踩更大的坑，更难以承受收入中断之后的生活压力。\n未知，就是没有固定答案，也没有兜底保障，这种悬而不决的焦虑，就像那只迟迟不落地的靴子，令你焦虑，甚至发狂。\n于是，职场上最讽刺的一幕便出现了：我们宁愿被动承受日复一日的消耗，也不愿主动拥抱充满变数的改变。\n再说回到裸辞。裸辞有风险吗？当然有。但我们是不是过度放大了裸辞的风险，却严重低估了长期内耗对自己的侵蚀呢？\n一份持续让人感到煎熬的工作，不只是造成身体的疲惫，还会一点点消磨你的锐气，冲淡你的底气，弱化你的行动力。\n时间久了，你就会慢慢地习惯妥协，习惯隐忍，习惯在糟糕的环境里将就。\n你以为自己是在踏实熬日子、攒钱、求一份稳定，实际上却是在确定性的痛苦当中，慢慢削弱自己的抗风险能力。\n更可怕的是，这种心理还会形成恶性循环：你越是不敢离开，就越被工作牢牢捆绑。越是被捆绑，就越畏惧未知。越是畏惧未知，就越是只能继续忍受。\n于是，你的心态便从“我想辞职”过渡到“我不敢辞职”，最后认定自己“没有能力辞职”，你的破局勇气，就这么被长年累月的内耗，给消磨殆尽了。\n这里要纠正一个误区：很多人觉得不敢裸辞是成熟务实，是成年人该有的稳重。",
+        "url": "https://www.zhihu.com/question/2084747459436332505/answer/2101941978778841586"
+      },
+      "stanceLabel": "更难以承受收入中断之后的生活压力",
+      "belief": "更难以承受收入中断之后的生活压力",
+      "neverYield": "这里要纠正一个误区：很多人觉得不敢裸辞是成熟务实，是成年人该有的稳重",
+      "quotes": [
+        {
+          "text": "不少人每天上班身心煎熬，反复萌生辞职的念头，却依旧准时打卡上班",
+          "from": "summary"
+        },
+        {
+          "text": "如果有人问他不什么辞职，他会将原因归结为房贷和养家压力大，就业的大环境差",
+          "from": "summary"
+        },
+        {
+          "text": "真相是，你宁愿耗在已知的烂工作里持续受罪，也没有勇气去面对充满变数的全新选择",
+          "from": "summary"
+        }
+      ],
+      "basisNote": "依据《明明上班熬得很难受,为什么不敢轻易裸辞? - 知乎》——作者「对花」的这篇回答，取其中「更难以承受收入中断之后的生活压力…」及后续句子提炼。",
+      "authorInfo": {
+        "name": "对花",
+        "avatar": "",
+        "voteUpCount": 129,
+        "commentCount": 0,
+        "credibilityHint": "少量认同"
+      },
+      "camp": "别急着工作",
+      "headline": "不少人每天上班身心煎熬",
+      "attitude": "折中",
+      "isOwner": true
+    },
+    "rounds": [
+      {
+        "index": 1,
+        "attacker": "p1",
+        "target": "p2",
+        "received": {
+          "fragments": [
+            "裸辞和骑驴找马"
+          ],
+          "completeness": 0.54,
+          "from": "quote",
+          "source": "裸辞和骑驴找马都算经历过吧"
+        },
+        "utterance": {
+          "text": "裸辞这点你只说了一半，裸辞解决不了根本问题。",
+          "guessedClaim": "他听成：你说的就是「裸辞和骑驴找马」",
+          "restatement": "那估计职场人都要裸辞几百次了。",
+          "synthetic": true,
+          "fallbackKey": "a1|裸辞解决不了根本问题",
+          "ammoUsed": "裸辞解决不了根本问题",
+          "cuttable": "裸辞解决不了根本问题",
+          "tactic": "正面立论",
+          "targetFallacy": "无",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "queued",
+        "ammoUsed": "裸辞解决不了根本问题",
+        "fallbackKey": "a1|裸辞解决不了根本问题",
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 2,
+        "attacker": "p2",
+        "target": "p1",
+        "received": {
+          "fragments": [
+            "裸辞解决不了"
+          ],
+          "completeness": 0.6,
+          "from": "utterance",
+          "source": "裸辞解决不了根本问题"
+        },
+        "utterance": {
+          "text": "裸辞不是这么用的，裸辞和骑驴找马都算经历过吧。",
+          "guessedClaim": "他听成：你说的就是「裸辞解决不了」",
+          "restatement": "裸辞和骑驴找马都算经历过吧。",
+          "synthetic": true,
+          "fallbackKey": "a2|裸辞和骑驴找马都算经历过吧",
+          "ammoUsed": "裸辞和骑驴找马都算经历过吧",
+          "cuttable": "裸辞和骑驴找马都算经历过吧",
+          "tactic": "正面立论",
+          "targetFallacy": "无",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "queued",
+        "ammoUsed": "裸辞和骑驴找马都算经历过吧",
+        "fallbackKey": "a2|裸辞和骑驴找马都算经历过吧",
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 3,
+        "attacker": "p1",
+        "target": "p2",
+        "received": {
+          "fragments": [
+            "裸辞和骑驴找马"
+          ],
+          "completeness": 0.54,
+          "from": "utterance",
+          "source": "裸辞和骑驴找马都算经历过吧"
+        },
+        "utterance": {
+          "text": "光拿裸辞说事没用，那估计职场人都要裸辞几百次了。",
+          "guessedClaim": "他听成：你说的就是「裸辞和骑驴找马」",
+          "restatement": "那估计职场人都要裸辞几百次了。",
+          "synthetic": true,
+          "fallbackKey": "a3|那估计职场人都要裸辞几百次了",
+          "ammoUsed": "那估计职场人都要裸辞几百次了",
+          "cuttable": "那估计职场人都要裸辞几百次了",
+          "tactic": "正面立论",
+          "targetFallacy": "无",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "queued",
+        "ammoUsed": "那估计职场人都要裸辞几百次了",
+        "fallbackKey": "a3|那估计职场人都要裸辞几百次了",
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 4,
+        "attacker": "p2",
+        "target": "p1",
+        "received": {
+          "fragments": [
+            "那估计职场人都要"
+          ],
+          "completeness": 0.57,
+          "from": "utterance",
+          "source": "那估计职场人都要裸辞几百次了"
+        },
+        "utterance": {
+          "text": "你把裸辞说死了，只是为了他的主业开展地更顺利。",
+          "guessedClaim": "他听成：你说的就是「那估计职场人都要」",
+          "restatement": "裸辞和骑驴找马都算经历过吧。",
+          "synthetic": true,
+          "fallbackKey": "a4|只是为了他的主业开展地更顺利",
+          "ammoUsed": "只是为了他的主业开展地更顺利",
+          "cuttable": "只是为了他的主业开展地更顺利",
+          "tactic": "复述再打",
+          "targetFallacy": "稻草人",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "model_batch",
+        "ammoUsed": "只是为了他的主业开展地更顺利",
+        "fallbackKey": "a4|只是为了他的主业开展地更顺利",
+        "batchSize": 4,
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 5,
+        "attacker": "p1",
+        "target": "p2",
+        "received": {
+          "fragments": [
+            "只是为了他的主业"
+          ],
+          "completeness": 0.57,
+          "from": "utterance",
+          "source": "只是为了他的主业开展地更顺利"
+        },
+        "utterance": {
+          "text": "这事得这么算：有委屈不能冲动行事。",
+          "guessedClaim": "他听成：你说的就是「只是为了他的主业」",
+          "restatement": "那估计职场人都要裸辞几百次了。",
+          "synthetic": true,
+          "fallbackKey": "f3|有委屈不能冲动行事",
+          "ammoUsed": "有委屈不能冲动行事",
+          "cuttable": "有委屈不能冲动行事",
+          "tactic": "正面立论",
+          "targetFallacy": "无",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "queued",
+        "ammoUsed": "有委屈不能冲动行事",
+        "fallbackKey": "f3|有委屈不能冲动行事",
+        "moderator": {
+          "text": "还有一条没人接：在我看来，应该大部分人不会在35岁的时候选择裸辞。你们怎么看？",
+          "contentId": "-8756209531325741624",
+          "authorName": "苏子安",
+          "url": "https://www.zhihu.com/question/1899929965589406165/answer/2104142540215677106",
+          "index": 5
+        },
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 6,
+        "attacker": "p2",
+        "target": "p1",
+        "received": {
+          "fragments": [
+            "有委屈不能"
+          ],
+          "completeness": 0.56,
+          "from": "utterance",
+          "source": "有委屈不能冲动行事"
+        },
+        "utterance": {
+          "text": "说白了，我很快意识到了这份工作也不行。",
+          "guessedClaim": "他听成：你说的就是「有委屈不能」",
+          "restatement": "裸辞和骑驴找马都算经历过吧。",
+          "synthetic": true,
+          "fallbackKey": "f4|我很快意识到了这份工作也不行",
+          "ammoUsed": "我很快意识到了这份工作也不行",
+          "cuttable": "我很快意识到了这份工作也不行",
+          "tactic": "正面立论",
+          "targetFallacy": "无",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "queued",
+        "ammoUsed": "我很快意识到了这份工作也不行",
+        "fallbackKey": "f4|我很快意识到了这份工作也不行",
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 7,
+        "attacker": "p1",
+        "target": "p2",
+        "received": {
+          "fragments": [
+            "我很快意识到了这"
+          ],
+          "completeness": 0.57,
+          "from": "utterance",
+          "source": "我很快意识到了这份工作也不行"
+        },
+        "utterance": {
+          "text": "你把工作说死了，那不是拿工作当儿戏吗。",
+          "guessedClaim": "他听成：你说的就是「我很快意识到了这」",
+          "restatement": "那估计职场人都要裸辞几百次了。",
+          "synthetic": true,
+          "fallbackKey": "a4|那不是拿工作当儿戏吗",
+          "ammoUsed": "那不是拿工作当儿戏吗",
+          "cuttable": "那不是拿工作当儿戏吗",
+          "tactic": "正面立论",
+          "targetFallacy": "无",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "queued",
+        "ammoUsed": "那不是拿工作当儿戏吗",
+        "fallbackKey": "a4|那不是拿工作当儿戏吗",
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 8,
+        "attacker": "p2",
+        "target": "p1",
+        "received": {
+          "fragments": [
+            "那不是拿工作"
+          ],
+          "completeness": 0.6,
+          "from": "utterance",
+          "source": "那不是拿工作当儿戏吗"
+        },
+        "utterance": {
+          "text": "一口一个工作，于是我下定决心好好找一份工作。",
+          "guessedClaim": "他听成：你说的就是「那不是拿工作」",
+          "restatement": "裸辞和骑驴找马都算经历过吧。",
+          "synthetic": true,
+          "fallbackKey": "a5|于是我下定决心好好找一份工作",
+          "ammoUsed": "于是我下定决心好好找一份工作",
+          "cuttable": "于是我下定决心好好找一份工作",
+          "tactic": "孤例放大器",
+          "targetFallacy": "以偏概全",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "model_batch",
+        "ammoUsed": "于是我下定决心好好找一份工作",
+        "fallbackKey": "a5|于是我下定决心好好找一份工作",
+        "batchSize": 4,
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 9,
+        "attacker": "p1",
+        "target": "p2",
+        "received": {
+          "fragments": [
+            "我下定决心好好找"
+          ],
+          "completeness": 0.57,
+          "from": "utterance",
+          "source": "于是我下定决心好好找一份工作"
+        },
+        "utterance": {
+          "text": "盯着工作不放，各种职场不得像超市一样。",
+          "guessedClaim": "他听成：你说的就是「我下定决心好好找」",
+          "restatement": "那估计职场人都要裸辞几百次了。",
+          "synthetic": true,
+          "fallbackKey": "a6|各种职场不得像超市一样",
+          "ammoUsed": "各种职场不得像超市一样",
+          "cuttable": "各种职场不得像超市一样",
+          "tactic": "正面立论",
+          "targetFallacy": "无",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "queued",
+        "ammoUsed": "各种职场不得像超市一样",
+        "fallbackKey": "a6|各种职场不得像超市一样",
+        "moderator": {
+          "text": "还有一条没人接：能争取到不加班的权利最好，但我觉得这个不太现实。你们怎么看？",
+          "contentId": "-2833428773955417922",
+          "authorName": "换了个昵称",
+          "url": "https://www.zhihu.com/question/2012648274314692319/answer/2109002173401020055",
+          "index": 9
+        },
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 10,
+        "attacker": "p2",
+        "target": "p1",
+        "received": {
+          "fragments": [
+            "各种职场不得"
+          ],
+          "completeness": 0.55,
+          "from": "utterance",
+          "source": "各种职场不得像超市一样"
+        },
+        "utterance": {
+          "text": "先看看实际吧，所有的业务都是靠我和我同学去跑。",
+          "guessedClaim": "他听成：你说的就是「各种职场不得」",
+          "restatement": "裸辞和骑驴找马都算经历过吧。",
+          "synthetic": true,
+          "fallbackKey": "f5|所有的业务都是靠我和我同学去跑",
+          "ammoUsed": "所有的业务都是靠我和我同学去跑",
+          "cuttable": "所有的业务都是靠我和我同学去跑",
+          "tactic": "正面立论",
+          "targetFallacy": "无",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "queued",
+        "ammoUsed": "所有的业务都是靠我和我同学去跑",
+        "fallbackKey": "f5|所有的业务都是靠我和我同学去跑",
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 11,
+        "attacker": "p1",
+        "target": "p2",
+        "received": {
+          "fragments": [
+            "所有的业务都是靠我"
+          ],
+          "completeness": 0.6,
+          "from": "utterance",
+          "source": "所有的业务都是靠我和我同学去跑"
+        },
+        "utterance": {
+          "text": "光靠嘴说没用，身边都是干一辈子的同事们。",
+          "guessedClaim": "他听成：你说的就是「所有的业务都是靠我」",
+          "restatement": "那估计职场人都要裸辞几百次了。",
+          "synthetic": true,
+          "fallbackKey": "f6|身边都是干一辈子的同事们",
+          "ammoUsed": "身边都是干一辈子的同事们",
+          "cuttable": "身边都是干一辈子的同事们",
+          "tactic": "正面立论",
+          "targetFallacy": "无",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "queued",
+        "ammoUsed": "身边都是干一辈子的同事们",
+        "fallbackKey": "f6|身边都是干一辈子的同事们",
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 12,
+        "attacker": "p2",
+        "target": "p1",
+        "received": {
+          "fragments": [
+            "身边都是干一辈"
+          ],
+          "completeness": 0.58,
+          "from": "utterance",
+          "source": "身边都是干一辈子的同事们"
+        },
+        "utterance": {
+          "text": "聊同事之前先看现实，老板最大的作用是发工资和画大饼。",
+          "guessedClaim": "他听成：你说的就是「身边都是干一辈」",
+          "restatement": "裸辞和骑驴找马都算经历过吧。",
+          "synthetic": true,
+          "fallbackKey": "f1|老板最大的作用是发工资和画大饼",
+          "ammoUsed": "老板最大的作用是发工资和画大饼",
+          "cuttable": "老板最大的作用是发工资和画大饼",
+          "tactic": "光谱抹除器",
+          "targetFallacy": "虚假两难",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "model_batch",
+        "ammoUsed": "老板最大的作用是发工资和画大饼",
+        "fallbackKey": "f1|老板最大的作用是发工资和画大饼",
+        "batchSize": 4,
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 13,
+        "attacker": "p1",
+        "target": "p2",
+        "received": {
+          "fragments": [
+            "老板最大的作用是发"
+          ],
+          "completeness": 0.6,
+          "from": "utterance",
+          "source": "老板最大的作用是发工资和画大饼"
+        },
+        "utterance": {
+          "text": "这事得这么算：凡事总要追根溯源解决问题才好。",
+          "guessedClaim": "他听成：你说的就是「老板最大的作用是发」",
+          "restatement": "那估计职场人都要裸辞几百次了。",
+          "synthetic": true,
+          "fallbackKey": "f3|凡事总要追根溯源解决问题才好",
+          "ammoUsed": "凡事总要追根溯源解决问题才好",
+          "cuttable": "凡事总要追根溯源解决问题才好",
+          "tactic": "正面立论",
+          "targetFallacy": "无",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "queued",
+        "ammoUsed": "凡事总要追根溯源解决问题才好",
+        "fallbackKey": "f3|凡事总要追根溯源解决问题才好",
+        "moderator": {
+          "text": "还有一条没人接：没有存款，且还有车贷要还，不建议裸辞，因为风险太大。你们怎么看？",
+          "contentId": "5605428717104424031",
+          "authorName": "小王今天进步了嘛",
+          "url": "https://www.zhihu.com/question/2107496959774873109/answer/2110645246996619701",
+          "index": 13
+        },
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 14,
+        "attacker": "p2",
+        "target": "p1",
+        "received": {
+          "fragments": [
+            "凡事总要追根溯源"
+          ],
+          "completeness": 0.57,
+          "from": "utterance",
+          "source": "凡事总要追根溯源解决问题才好"
+        },
+        "utterance": {
+          "text": "说白了，我看着他们在这个岗位上做了几十年。",
+          "guessedClaim": "他听成：你说的就是「凡事总要追根溯源」",
+          "restatement": "裸辞和骑驴找马都算经历过吧。",
+          "synthetic": true,
+          "fallbackKey": "f4|我看着他们在这个岗位上做了几十年",
+          "ammoUsed": "我看着他们在这个岗位上做了几十年",
+          "cuttable": "我看着他们在这个岗位上做了几十年",
+          "tactic": "正面立论",
+          "targetFallacy": "无",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "queued",
+        "ammoUsed": "我看着他们在这个岗位上做了几十年",
+        "fallbackKey": "f4|我看着他们在这个岗位上做了几十年",
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 15,
+        "attacker": "p1",
+        "target": "p2",
+        "received": {
+          "fragments": [
+            "我看着他们在这个岗"
+          ],
+          "completeness": 0.56,
+          "from": "utterance",
+          "source": "我看着他们在这个岗位上做了几十年"
+        },
+        "utterance": {
+          "text": "先看看实际吧，不改进受委屈的源头。",
+          "guessedClaim": "他听成：你说的就是「我看着他们在这个岗」",
+          "restatement": "那估计职场人都要裸辞几百次了。",
+          "synthetic": true,
+          "fallbackKey": "f5|不改进受委屈的源头",
+          "ammoUsed": "不改进受委屈的源头",
+          "cuttable": "不改进受委屈的源头",
+          "tactic": "正面立论",
+          "targetFallacy": "无",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "queued",
+        "ammoUsed": "不改进受委屈的源头",
+        "fallbackKey": "f5|不改进受委屈的源头",
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "degraded": [
+          "llm_unavailable"
+        ]
+      },
+      {
+        "index": 16,
+        "attacker": "p2",
+        "target": "p1",
+        "received": {
+          "fragments": [
+            "不改进受委"
+          ],
+          "completeness": 0.56,
+          "from": "utterance",
+          "source": "不改进受委屈的源头"
+        },
+        "utterance": {
+          "text": "光靠嘴说没用，就已经预见这是一份毫无前途的工作了。",
+          "guessedClaim": "他听成：你说的就是「不改进受委」",
+          "restatement": "裸辞和骑驴找马都算经历过吧。",
+          "synthetic": true,
+          "fallbackKey": "f6|就已经预见这是一份毫无前途的工作了",
+          "ammoUsed": "就已经预见这是一份毫无前途的工作了",
+          "cuttable": "就已经预见这是一份毫无前途的工作了",
+          "tactic": "正面立论",
+          "targetFallacy": "无",
+          "degraded": "llm_unavailable"
+        },
+        "stamps": [],
+        "stampsBy": "model_batch",
+        "ammoUsed": "就已经预见这是一份毫无前途的工作了",
+        "fallbackKey": "f6|就已经预见这是一份毫无前途的工作了",
+        "batchSize": 4,
+        "hp": {
+          "c1": 100,
+          "c2": 100
+        },
+        "hpLoser": "c1",
+        "hpVerdict": "campid",
+        "hpOver": true,
+        "degraded": [
+          "llm_unavailable"
+        ]
+      }
+    ],
+    "state": "in_progress",
+    "createdAt": "2026-12-02T14:50:53.442Z",
+    "scenario": null,
+    "stance": {
+      "ok": true,
+      "mode": "camps",
+      "object": "工作",
+      "axis": "边干边准备 vs 支持工作",
+      "proposition": {
+        "object": "工作",
+        "question": "明明上班熬得很难受,为什么不敢轻易裸辞",
+        "ownerStance": {
+          "attitude": "折中",
+          "claim": "不少人每天上班身心煎熬"
+        },
+        "topic": ""
+      },
+      "camps": [
+        {
+          "campId": "c1",
+          "label": "边干边准备",
+          "headline": "边干边准备",
+          "why": "",
+          "cond": "",
+          "quote": "话说回来，身在职场哪有人没受过委屈?",
+          "attitude": "折中",
+          "kind": "plan",
+          "object": "工作",
+          "size": 1,
+          "solo": true,
+          "weight": 0.11,
+          "speakerId": "-7749994103351166840",
+          "memberIds": [
+            "-7749994103351166840"
+          ],
+          "members": [
+            {
+              "contentId": "-7749994103351166840",
+              "text": "话说回来，身在职场哪有人没受过委屈?",
+              "authorName": "离了歪斜的鸟窝儿",
+              "title": "工作受委屈,该不该直接裸辞? - 知乎",
+              "url": "https://www.zhihu.com/question/2078779256298017054/answer/2096166518467847749",
+              "votes": 109
+            }
+          ]
+        },
+        {
+          "campId": "c2",
+          "label": "支持工作",
+          "headline": "支持工作",
+          "why": "",
+          "cond": "",
+          "quote": "裸辞和骑驴找马都算经历过吧",
+          "attitude": "支持",
+          "kind": "support",
+          "object": "工作",
+          "size": 1,
+          "solo": true,
+          "weight": 0.11,
+          "speakerId": "3280158609673884187",
+          "memberIds": [
+            "3280158609673884187"
+          ],
+          "members": [
+            {
+              "contentId": "3280158609673884187",
+              "text": "裸辞和骑驴找马都算经历过吧。",
+              "authorName": "Angela",
+              "title": "你换工作是裸辞,然后再找工作,还是骑驴找马? - 知乎",
+              "url": "https://www.zhihu.com/question/2091789808389583318/answer/2104176600933782525",
+              "votes": 21
+            }
+          ]
+        }
+      ],
+      "sidelines": [
+        {
+          "contentId": "-8756209531325741624",
+          "attitude": "折中",
+          "plan": "",
+          "reason": "和稀泥",
+          "text": "在我看来，应该大部分人不会在35岁的时候选择裸辞。",
+          "title": "如果你35岁存款20万会选择裸辞吗? - 知乎",
+          "url": "https://www.zhihu.com/question/1899929965589406165/answer/2104142540215677106",
+          "authorName": "苏子安",
+          "votes": 89
+        },
+        {
+          "contentId": "-2833428773955417922",
+          "attitude": "折中",
+          "plan": "",
+          "reason": "和稀泥",
+          "text": "能争取到不加班的权利最好，但我觉得这个不太现实。",
+          "title": "领导每次找谈话说不加班,总是把别的同事的活给你干,但又还没找到下家,要不要裸辞? - 知乎",
+          "url": "https://www.zhihu.com/question/2012648274314692319/answer/2109002173401020055",
+          "authorName": "换了个昵称",
+          "votes": 63
+        },
+        {
+          "contentId": "5605428717104424031",
+          "attitude": "折中",
+          "plan": "",
+          "reason": "和稀泥",
+          "text": "没有存款，且还有车贷要还，不建议裸辞，因为风险太大。",
+          "title": "没有存款还有车贷,该不该裸辞? - 知乎",
+          "url": "https://www.zhihu.com/question/2107496959774873109/answer/2110645246996619701",
+          "authorName": "小王今天进步了嘛",
+          "votes": 6
+        },
+        {
+          "contentId": "36343632969179491",
+          "attitude": "折中",
+          "plan": "",
+          "reason": "和稀泥",
+          "text": "题主提出的问题是该不该裸辞，但看描述，经济压力不大，就是想休息一段时间。",
+          "title": "在当前大环境下,工作干得不爽想裸辞,应该先考虑哪些因素? - 知乎",
+          "url": "https://www.zhihu.com/question/2077552745217791135/answer/2110264608413988070",
+          "authorName": "静浅如水",
+          "votes": 11
+        },
+        {
+          "contentId": "7096939781036638558",
+          "attitude": "折中",
+          "plan": "",
+          "reason": "和稀泥",
+          "text": "先说我的看法：现在这个环境，裸辞绝对不能当成一时冲动的退路，千万不要脑子一热就直接离职。",
+          "title": "如今环境下,裸辞是不是一个正确的选择? - 知乎",
+          "url": "https://www.zhihu.com/question/1921701688017912981/answer/2101826424936187653",
+          "authorName": "阿白没醒",
+          "votes": 199
+        },
+        {
+          "contentId": "3797684893799281672",
+          "attitude": "折中",
+          "plan": "",
+          "reason": "和稀泥",
+          "text": "职场郁郁不得志，这不属于特别正常的事情吗，有什么值得大惊小怪？",
+          "title": "明明上班熬得很难受,为什么不敢轻易裸辞? - 知乎",
+          "url": "https://www.zhihu.com/question/2084747459436332505/answer/2109944462872940840",
+          "authorName": "豆禾",
+          "votes": 18
+        },
+        {
+          "contentId": "-2151993906995441925",
+          "attitude": "折中",
+          "plan": "",
+          "reason": "和稀泥",
+          "text": "说一说我的亲身经历吧，这两种方式我都体验过。",
+          "title": "你换工作是裸辞,然后再找工作,还是骑驴找马? - 知乎",
+          "url": "https://www.zhihu.com/question/2091789808389583318/answer/2098360775173726582",
+          "authorName": "予于",
+          "votes": 47
+        }
+      ],
+      "fuse": null,
+      "rebuttals": [],
+      "note": "这几篇来自 8 个相近的提问，都落在「工作」这件事上，按同一场辩。",
+      "stats": {
+        "total": 10,
+        "others": 9,
+        "usable": 9,
+        "decisive": 9,
+        "topObject": "工作",
+        "topCount": 9,
+        "topShare": 1,
+        "directionShare": 0.1111111111111111,
+        "topics": [
+          {
+            "object": "工作",
+            "count": 9
+          }
+        ],
+        "topTitle": "你换工作是裸辞然后再找工作还是骑驴找马-知乎",
+        "titleShare": 0.2222222222222222,
+        "titleCount": 8,
+        "sameQuestion": false
+      },
+      "refineError": "empty"
+    },
+    "roundPlan": [
+      {
+        "attacker": "p1",
+        "target": "p2",
+        "pair": "p1-p2",
+        "pass": 1
+      },
+      {
+        "attacker": "p2",
+        "target": "p1",
+        "pair": "p2-p1",
+        "pass": 1
+      },
+      {
+        "attacker": "p1",
+        "target": "p2",
+        "pair": "p1-p2",
+        "pass": 2
+      },
+      {
+        "attacker": "p2",
+        "target": "p1",
+        "pair": "p2-p1",
+        "pass": 2
+      },
+      {
+        "attacker": "p1",
+        "target": "p2",
+        "pair": "p1-p2",
+        "pass": 3
+      },
+      {
+        "attacker": "p2",
+        "target": "p1",
+        "pair": "p2-p1",
+        "pass": 3
+      },
+      {
+        "attacker": "p1",
+        "target": "p2",
+        "pair": "p1-p2",
+        "pass": 4
+      },
+      {
+        "attacker": "p2",
+        "target": "p1",
+        "pair": "p2-p1",
+        "pass": 4
+      },
+      {
+        "attacker": "p1",
+        "target": "p2",
+        "pair": "p1-p2",
+        "pass": 5
+      },
+      {
+        "attacker": "p2",
+        "target": "p1",
+        "pair": "p2-p1",
+        "pass": 5
+      },
+      {
+        "attacker": "p1",
+        "target": "p2",
+        "pair": "p1-p2",
+        "pass": 6
+      },
+      {
+        "attacker": "p2",
+        "target": "p1",
+        "pair": "p2-p1",
+        "pass": 6
+      },
+      {
+        "attacker": "p1",
+        "target": "p2",
+        "pair": "p1-p2",
+        "pass": 7
+      },
+      {
+        "attacker": "p2",
+        "target": "p1",
+        "pair": "p2-p1",
+        "pass": 7
+      },
+      {
+        "attacker": "p1",
+        "target": "p2",
+        "pair": "p1-p2",
+        "pass": 8
+      },
+      {
+        "attacker": "p2",
+        "target": "p1",
+        "pair": "p2-p1",
+        "pass": 8
+      }
+    ],
+    "roundTotal": 16,
+    "hp": {
+      "c1": 100,
+      "c2": 100
+    },
+    "hpMax": 100,
+    "stampDamage": 42,
+    "corpus": [
+      {
+        "i": 1,
+        "contentId": "7096939781036638558",
+        "authorName": "阿白没醒",
+        "url": "https://www.zhihu.com/question/1921701688017912981/answer/2101826424936187653",
+        "votes": 199,
+        "text": "先说我的看法：现在这个环境，裸辞绝对不能当成一时冲动的退路，千万不要脑子一热就直接离职。 很多人都听过一句话，裸辞一时爽，求职愁断肠，冲动下的裸辞，往往只是暂时逃离眼前的疲惫，后续要承担的压力远比想象中多。 现在就业市场竞争大，身边不少朋友就是踩了这个坑，裸辞之后找工作，一拖就是大半年甚至一年多。简历已读不回、面试完没有下文、岗位要么不合适，要么薪资达不到预期，反复碰壁，人很容易陷入自我怀疑。如果空窗期拉到一两年，再重新回归职场，很多面试官会重点纠结你的空窗原因，求职难度还会再上一个台阶。 收入层面的焦虑也是绕不开的。对我来说，一旦断掉稳定收入，心里就很容易发慌。还有社保，不管是为了以后退休保障，还是日常看病用医保，都不能随便断缴，如果离职没有单位，就要自己承担社保费用，这本身就是一笔持续支出。再叠加房租、日常开销，如果身上还有房贷、养车这类固定支出，每天都有硬性成本在消耗，没有持续进账，压力会成倍压过来。"
+      },
+      {
+        "i": 2,
+        "contentId": "-7749994103351166840",
+        "authorName": "离了歪斜的鸟窝儿",
+        "url": "https://www.zhihu.com/question/2078779256298017054/answer/2096166518467847749",
+        "votes": 109,
+        "text": "如果工作受委屈，就直接裸辞，那估计职场人都要裸辞几百次了，各种职场不得像超市一样，人来人往，出出进进。 俺在一个单位已经20多年了，身边都是干一辈子的同事们，委屈肯定都有，但大家没有一个想着受委屈就裸辞的，只有不断盼着退休的。 话说回来，身在职场哪有人没受过委屈? 反正俺是没见过。 最近，俺单位直属上级大BOSS，到各二级公司检查，听说走一家就批一家小BOSS，批得最狠的一家，整整批了俩小时。 你看，都混到二级公司小BOSS了，该被批该受委屈的，也一样受着，难道会裸辞吗？ 工作受委屈，就裸辞不现实。 一、工作受委屈，不该裸辞，不改进受委屈的源头，裸辞解决不了根本问题。 工作中，难免要受委屈，有委屈不能冲动行事，咱是成年人了，耍小孩子脾气，一委屈就裸辞，那不是拿工作当儿戏吗？ 太不理智。 职场里，凡事总要追根溯源解决问题才好，不解决问题，只解决不理智的情绪，那么将来走哪个职场，问题依然会跟随着。"
+      },
+      {
+        "i": 3,
+        "contentId": "-8756209531325741624",
+        "authorName": "苏子安",
+        "url": "https://www.zhihu.com/question/1899929965589406165/answer/2104142540215677106",
+        "votes": 89,
+        "text": "虽然我才25岁，但我从未有过裸辞的想法。而且，我也不觉得裸辞是一种勇敢，更不会去假设。 因为人生不需要假设，假设不存在任何意义。在我看来，应该大部分人不会在35岁的时候选择裸辞。 因为35岁是人生的分水岭，大部分人的人生在这个时候已经定型，很多人已经学会接受现在的处境，学会与所有的无奈和解。 我的家族里有很多35岁上下的哥哥姐姐，我没见过他们之中有人辞职，更别说裸辞。 用我一表姐的话说：裸辞，代表当月的工资不要了，这是跟钱有多大的仇恨。 表姐还说，事实上大部分人到了30岁就不敢轻易辞职，尤其是已婚已育的人。 能果断辞职的人基本是没有后顾之忧的人，再说辞职也解决不了问题，还得重新找工作。 如果哪一天她辞职了，那肯定是她不用再工作了。 我觉得表姐说的很对，当工作遇到困难，或因工作导致心理产生障碍，辞职也解决不了问题，除非是工作出了差错，不得不引咎辞职。"
+      },
+      {
+        "i": 4,
+        "contentId": "-2833428773955417922",
+        "authorName": "换了个昵称",
+        "url": "https://www.zhihu.com/question/2012648274314692319/answer/2109002173401020055",
+        "votes": 63,
+        "text": "能争取到不加班的权利最好，但我觉得这个不太现实。最优解是，尽最大可能的减少工作量。实现受不了，加班太厉害的话，我再考虑裸辞。 这个如果是第五种情况，我还真没有什么好办法。我也不能直接去问领导说，我是不是得罪你了，这么针对我？ 我不能这么嘚儿。 所以如果没有确凿的证据，我就只能承认是自己太好说话，导致其他同事偷懒，领导把活都安排到我这里来了。 第五种情况和第六种情况的区别，也就是一个同事的活塞给我，还是几个同事的活塞给我。 我该怎么破局？ 现在，咱们进入下一环节。 🔴领导塞给我的额外工作，我怎么样才能推掉？ 之前的工作，我已经接受了，现在不想这样了，难道我要突然跟领导说：以后张三的活不要再给我了，大爷不是好惹的，别总欺负老实人。 不行！这样跟裸辞没啥区别。 所以，我得规划一下，分两步来走。 🔸第一步，先找理由拒绝掉一部分额外工作。实在拒绝不掉，就降低额外工作的质量。 那么，用什么理由好呢？"
+      },
+      {
+        "i": 5,
+        "contentId": "-2151993906995441925",
+        "authorName": "予于",
+        "url": "https://www.zhihu.com/question/2091789808389583318/answer/2098360775173726582",
+        "votes": 47,
+        "text": "说一说我的亲身经历吧，这两种方式我都体验过。 裸辞是去年暑假做的，我在幼儿园工作了十年，从毕业就在同一个地方呆着没出来过，去年由于压力太大，对身体有些影响，就非常突然的辞职了。 其实在此之前，我也有过频繁不想干的念头，可就像很多人一样，离开了这份工作我不知道自己还能做什么，于是一边内耗，一边继续干。 我想对你说，这样的心态是要不得的，长期的内耗，很容易引起身体的不适，产生一些躯体化的症状，例如我气血不足、频繁头晕，和这就有很大的关系。 即使这样，我也想说，在这种情况，突然的裸辞，并不是一个好的选择。 题主说到：想换工作的内心达到了高潮，但是由于囊中羞涩，不裸辞。从这句话中，我觉得题主还是相对清醒的，裸辞真的是万不得已的选择。 该获取的利益，我们还是要尽量争取的。对于辞职这一块，我当时几乎属于一种盲区，什么n+1补偿，失业金呀，我都不懂，也就导致我裸辞后，除了持续的焦虑，啥也没有。"
+      },
+      {
+        "i": 6,
+        "contentId": "3280158609673884187",
+        "authorName": "Angela",
+        "url": "https://www.zhihu.com/question/2091789808389583318/answer/2104176600933782525",
+        "votes": 21,
+        "text": "裸辞和骑驴找马都算经历过吧。 毕业后找的第一份工作，没有和公司续约就自动离职了。为什么没和公司续约？其实原因很简单，工资太低。 没有同事和领导的原因，我当时的同事和领导都还挺好的，工作上对我也很照顾。但是我看着他们在这个岗位上做了几十年，毫无寸进，工资也没有比我高多少，就已经预见这是一份毫无前途的工作了。 当时我同学的公司正好在招人，于是我得到她的推荐，就跳槽到了她的公司，跟她在一起工作。 说好听一点是一个公司，其实用现在的眼光来看，就是个草台班子。老板有自己的主业，开这个与主业有点沾边的公司，只是为了他的主业开展地更顺利。可想而知，他对这个公司并不上心，所有的业务都是靠我和我同学去跑，然后自行处理，老板最大的作用是发工资和画大饼。 所以我很快意识到了这份工作也不行，而且这个行业也不适合我，于是我下定决心好好找一份工作，决定裸辞。"
+      },
+      {
+        "i": 7,
+        "contentId": "3797684893799281672",
+        "authorName": "豆禾",
+        "url": "https://www.zhihu.com/question/2084747459436332505/answer/2109944462872940840",
+        "votes": 18,
+        "text": "职场郁郁不得志，这不属于特别正常的事情吗，有什么值得大惊小怪？ 一个家庭，还因为当家做主的事情，频频爆发家庭危机呢，两口子为这发生口头纠纷，甚至大打出手都是正常。 既如此，在赚钱养家为第一要务的职场，发生一些自己无法控制的矛盾，导致自己心情郁闷，那不正常至极。如果再由此郁闷起来，还由此发展到裸辞的程度，当真是有些可笑至极了。 在裸辞之前，还是动动脑子，想想咱到职场的根本目的是干什么的。心情的好孬，能不能代替踏踏实实赚钱过日子。 如果找不到合适的解决吃饭问题的新方式之前，老老实实调整心态，扭转消极看待工作的事情，好好工作，才是职场人的上上之选。 唱再多的绿肥红瘦，也不如大米白面豆油来的实惠。 3、跳脱对工作的厌恶，充分认识工作对于个人的重要作用。 职场需要员工，具体到一个普通家庭的普通员工，更加需要职场给提供赚钱养家的门路。 工作，无论你对它的态度怎么样，始终是我们解决生活基本问题的最后渠道。要不，老辈农民爱说屎难吃钱难挣。"
+      },
+      {
+        "i": 8,
+        "contentId": "36343632969179491",
+        "authorName": "静浅如水",
+        "url": "https://www.zhihu.com/question/2077552745217791135/answer/2110264608413988070",
+        "votes": 11,
+        "text": "题主提出的问题是该不该裸辞，但看描述，经济压力不大，就是想休息一段时间。 这里面真正要说的不是该不该裸辞，而是怎样走才能代价最小。 先想清楚一件事：你是想休息，还是想逃避上班这件事。 如果是这份工作让你觉得累，不想见领导同事，人际关系复杂，天天加班。那问题出在工作环境上面，换个环境就好了。 可以考虑跟领导沟通一下内部转岗，换个新环境可能就好了。 如果是上班这件事让你感觉很累，每天早上一睁眼想到要去上班就难受，那这种情况需要停下来。 如何判断自己属于哪种情况？ 自己在心里假设一下，从明天开始不用看到现在的领导同事，不用管现有的工作，但需要按时上班打卡，你还想裸辞吗？ 如果你的答案是这种情况下可以上下班打卡，那你现阶段不需要裸辞，换个环境就行了。 职场中这些年也见过有些人从这家公司裸辞后跳槽到另一家公司，干不了几个月又觉得干的不爽，出现这个问题的原因在人身上，不是公司的事。"
+      },
+      {
+        "i": 9,
+        "contentId": "5605428717104424031",
+        "authorName": "小王今天进步了嘛",
+        "url": "https://www.zhihu.com/question/2107496959774873109/answer/2110645246996619701",
+        "votes": 6,
+        "text": "没有存款，且还有车贷要还，不建议裸辞，因为风险太大。 就拿我自己来说，我是今年8月份结婚的，虽然很多人都不建议刚结完婚就生孩子，但我已经到了年纪了，加上我一直姨妈不规律，医生根据我的身体状态也是建议早点要孩子。 但即便如此，我和我对象也是商量把车贷还完再要孩子，因为不管咋说，不还完车贷心里就会有事情压着，怎么都不得劲！ 虽然车贷也没多少钱，但也得一个月一个月的还，少还一分都不行。 所以说，每个人的经济状况都不一样，因此要再三考虑，不要在冲动的时候做决定。 在没有存款，且还有车贷要还的情况下，还想要辞职，我是不建议的。 1.一分钱难倒英雄汉，没钱没办法生存 一旦辞职以后，找到下份工作的时间是未知的。 辞职以后生活还要继续，每个月的房租，水电费，吃饭啥的，都得花钱。 可能在其他方面能节省一点，但是房租，和车贷这种是一分钱都不能少的。 正所谓：“一分钱难倒英雄汉”，真到了连还车贷都没钱还的那一步的时候该怎么办呀。"
+      }
+    ]
+  },
+  "rounds": [
+    {
+      "index": 1,
+      "attacker": "p1",
+      "target": "p2",
+      "received": {
+        "fragments": [
+          "裸辞和骑驴找马"
+        ],
+        "completeness": 0.54,
+        "from": "quote",
+        "source": "裸辞和骑驴找马都算经历过吧"
+      },
+      "utterance": {
+        "text": "裸辞这点你只说了一半，裸辞解决不了根本问题。",
+        "guessedClaim": "他听成：你说的就是「裸辞和骑驴找马」",
+        "restatement": "那估计职场人都要裸辞几百次了。",
+        "synthetic": true,
+        "fallbackKey": "a1|裸辞解决不了根本问题",
+        "ammoUsed": "裸辞解决不了根本问题",
+        "cuttable": "裸辞解决不了根本问题",
+        "tactic": "正面立论",
+        "targetFallacy": "无",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "queued",
+      "ammoUsed": "裸辞解决不了根本问题",
+      "fallbackKey": "a1|裸辞解决不了根本问题",
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 2,
+      "attacker": "p2",
+      "target": "p1",
+      "received": {
+        "fragments": [
+          "裸辞解决不了"
+        ],
+        "completeness": 0.6,
+        "from": "utterance",
+        "source": "裸辞解决不了根本问题"
+      },
+      "utterance": {
+        "text": "裸辞不是这么用的，裸辞和骑驴找马都算经历过吧。",
+        "guessedClaim": "他听成：你说的就是「裸辞解决不了」",
+        "restatement": "裸辞和骑驴找马都算经历过吧。",
+        "synthetic": true,
+        "fallbackKey": "a2|裸辞和骑驴找马都算经历过吧",
+        "ammoUsed": "裸辞和骑驴找马都算经历过吧",
+        "cuttable": "裸辞和骑驴找马都算经历过吧",
+        "tactic": "正面立论",
+        "targetFallacy": "无",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "queued",
+      "ammoUsed": "裸辞和骑驴找马都算经历过吧",
+      "fallbackKey": "a2|裸辞和骑驴找马都算经历过吧",
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 3,
+      "attacker": "p1",
+      "target": "p2",
+      "received": {
+        "fragments": [
+          "裸辞和骑驴找马"
+        ],
+        "completeness": 0.54,
+        "from": "utterance",
+        "source": "裸辞和骑驴找马都算经历过吧"
+      },
+      "utterance": {
+        "text": "光拿裸辞说事没用，那估计职场人都要裸辞几百次了。",
+        "guessedClaim": "他听成：你说的就是「裸辞和骑驴找马」",
+        "restatement": "那估计职场人都要裸辞几百次了。",
+        "synthetic": true,
+        "fallbackKey": "a3|那估计职场人都要裸辞几百次了",
+        "ammoUsed": "那估计职场人都要裸辞几百次了",
+        "cuttable": "那估计职场人都要裸辞几百次了",
+        "tactic": "正面立论",
+        "targetFallacy": "无",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "queued",
+      "ammoUsed": "那估计职场人都要裸辞几百次了",
+      "fallbackKey": "a3|那估计职场人都要裸辞几百次了",
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 4,
+      "attacker": "p2",
+      "target": "p1",
+      "received": {
+        "fragments": [
+          "那估计职场人都要"
+        ],
+        "completeness": 0.57,
+        "from": "utterance",
+        "source": "那估计职场人都要裸辞几百次了"
+      },
+      "utterance": {
+        "text": "你把裸辞说死了，只是为了他的主业开展地更顺利。",
+        "guessedClaim": "他听成：你说的就是「那估计职场人都要」",
+        "restatement": "裸辞和骑驴找马都算经历过吧。",
+        "synthetic": true,
+        "fallbackKey": "a4|只是为了他的主业开展地更顺利",
+        "ammoUsed": "只是为了他的主业开展地更顺利",
+        "cuttable": "只是为了他的主业开展地更顺利",
+        "tactic": "复述再打",
+        "targetFallacy": "稻草人",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "model_batch",
+      "ammoUsed": "只是为了他的主业开展地更顺利",
+      "fallbackKey": "a4|只是为了他的主业开展地更顺利",
+      "batchSize": 4,
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 5,
+      "attacker": "p1",
+      "target": "p2",
+      "received": {
+        "fragments": [
+          "只是为了他的主业"
+        ],
+        "completeness": 0.57,
+        "from": "utterance",
+        "source": "只是为了他的主业开展地更顺利"
+      },
+      "utterance": {
+        "text": "这事得这么算：有委屈不能冲动行事。",
+        "guessedClaim": "他听成：你说的就是「只是为了他的主业」",
+        "restatement": "那估计职场人都要裸辞几百次了。",
+        "synthetic": true,
+        "fallbackKey": "f3|有委屈不能冲动行事",
+        "ammoUsed": "有委屈不能冲动行事",
+        "cuttable": "有委屈不能冲动行事",
+        "tactic": "正面立论",
+        "targetFallacy": "无",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "queued",
+      "ammoUsed": "有委屈不能冲动行事",
+      "fallbackKey": "f3|有委屈不能冲动行事",
+      "moderator": {
+        "text": "还有一条没人接：在我看来，应该大部分人不会在35岁的时候选择裸辞。你们怎么看？",
+        "contentId": "-8756209531325741624",
+        "authorName": "苏子安",
+        "url": "https://www.zhihu.com/question/1899929965589406165/answer/2104142540215677106",
+        "index": 5
+      },
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 6,
+      "attacker": "p2",
+      "target": "p1",
+      "received": {
+        "fragments": [
+          "有委屈不能"
+        ],
+        "completeness": 0.56,
+        "from": "utterance",
+        "source": "有委屈不能冲动行事"
+      },
+      "utterance": {
+        "text": "说白了，我很快意识到了这份工作也不行。",
+        "guessedClaim": "他听成：你说的就是「有委屈不能」",
+        "restatement": "裸辞和骑驴找马都算经历过吧。",
+        "synthetic": true,
+        "fallbackKey": "f4|我很快意识到了这份工作也不行",
+        "ammoUsed": "我很快意识到了这份工作也不行",
+        "cuttable": "我很快意识到了这份工作也不行",
+        "tactic": "正面立论",
+        "targetFallacy": "无",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "queued",
+      "ammoUsed": "我很快意识到了这份工作也不行",
+      "fallbackKey": "f4|我很快意识到了这份工作也不行",
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 7,
+      "attacker": "p1",
+      "target": "p2",
+      "received": {
+        "fragments": [
+          "我很快意识到了这"
+        ],
+        "completeness": 0.57,
+        "from": "utterance",
+        "source": "我很快意识到了这份工作也不行"
+      },
+      "utterance": {
+        "text": "你把工作说死了，那不是拿工作当儿戏吗。",
+        "guessedClaim": "他听成：你说的就是「我很快意识到了这」",
+        "restatement": "那估计职场人都要裸辞几百次了。",
+        "synthetic": true,
+        "fallbackKey": "a4|那不是拿工作当儿戏吗",
+        "ammoUsed": "那不是拿工作当儿戏吗",
+        "cuttable": "那不是拿工作当儿戏吗",
+        "tactic": "正面立论",
+        "targetFallacy": "无",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "queued",
+      "ammoUsed": "那不是拿工作当儿戏吗",
+      "fallbackKey": "a4|那不是拿工作当儿戏吗",
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 8,
+      "attacker": "p2",
+      "target": "p1",
+      "received": {
+        "fragments": [
+          "那不是拿工作"
+        ],
+        "completeness": 0.6,
+        "from": "utterance",
+        "source": "那不是拿工作当儿戏吗"
+      },
+      "utterance": {
+        "text": "一口一个工作，于是我下定决心好好找一份工作。",
+        "guessedClaim": "他听成：你说的就是「那不是拿工作」",
+        "restatement": "裸辞和骑驴找马都算经历过吧。",
+        "synthetic": true,
+        "fallbackKey": "a5|于是我下定决心好好找一份工作",
+        "ammoUsed": "于是我下定决心好好找一份工作",
+        "cuttable": "于是我下定决心好好找一份工作",
+        "tactic": "孤例放大器",
+        "targetFallacy": "以偏概全",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "model_batch",
+      "ammoUsed": "于是我下定决心好好找一份工作",
+      "fallbackKey": "a5|于是我下定决心好好找一份工作",
+      "batchSize": 4,
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 9,
+      "attacker": "p1",
+      "target": "p2",
+      "received": {
+        "fragments": [
+          "我下定决心好好找"
+        ],
+        "completeness": 0.57,
+        "from": "utterance",
+        "source": "于是我下定决心好好找一份工作"
+      },
+      "utterance": {
+        "text": "盯着工作不放，各种职场不得像超市一样。",
+        "guessedClaim": "他听成：你说的就是「我下定决心好好找」",
+        "restatement": "那估计职场人都要裸辞几百次了。",
+        "synthetic": true,
+        "fallbackKey": "a6|各种职场不得像超市一样",
+        "ammoUsed": "各种职场不得像超市一样",
+        "cuttable": "各种职场不得像超市一样",
+        "tactic": "正面立论",
+        "targetFallacy": "无",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "queued",
+      "ammoUsed": "各种职场不得像超市一样",
+      "fallbackKey": "a6|各种职场不得像超市一样",
+      "moderator": {
+        "text": "还有一条没人接：能争取到不加班的权利最好，但我觉得这个不太现实。你们怎么看？",
+        "contentId": "-2833428773955417922",
+        "authorName": "换了个昵称",
+        "url": "https://www.zhihu.com/question/2012648274314692319/answer/2109002173401020055",
+        "index": 9
+      },
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 10,
+      "attacker": "p2",
+      "target": "p1",
+      "received": {
+        "fragments": [
+          "各种职场不得"
+        ],
+        "completeness": 0.55,
+        "from": "utterance",
+        "source": "各种职场不得像超市一样"
+      },
+      "utterance": {
+        "text": "先看看实际吧，所有的业务都是靠我和我同学去跑。",
+        "guessedClaim": "他听成：你说的就是「各种职场不得」",
+        "restatement": "裸辞和骑驴找马都算经历过吧。",
+        "synthetic": true,
+        "fallbackKey": "f5|所有的业务都是靠我和我同学去跑",
+        "ammoUsed": "所有的业务都是靠我和我同学去跑",
+        "cuttable": "所有的业务都是靠我和我同学去跑",
+        "tactic": "正面立论",
+        "targetFallacy": "无",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "queued",
+      "ammoUsed": "所有的业务都是靠我和我同学去跑",
+      "fallbackKey": "f5|所有的业务都是靠我和我同学去跑",
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 11,
+      "attacker": "p1",
+      "target": "p2",
+      "received": {
+        "fragments": [
+          "所有的业务都是靠我"
+        ],
+        "completeness": 0.6,
+        "from": "utterance",
+        "source": "所有的业务都是靠我和我同学去跑"
+      },
+      "utterance": {
+        "text": "光靠嘴说没用，身边都是干一辈子的同事们。",
+        "guessedClaim": "他听成：你说的就是「所有的业务都是靠我」",
+        "restatement": "那估计职场人都要裸辞几百次了。",
+        "synthetic": true,
+        "fallbackKey": "f6|身边都是干一辈子的同事们",
+        "ammoUsed": "身边都是干一辈子的同事们",
+        "cuttable": "身边都是干一辈子的同事们",
+        "tactic": "正面立论",
+        "targetFallacy": "无",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "queued",
+      "ammoUsed": "身边都是干一辈子的同事们",
+      "fallbackKey": "f6|身边都是干一辈子的同事们",
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 12,
+      "attacker": "p2",
+      "target": "p1",
+      "received": {
+        "fragments": [
+          "身边都是干一辈"
+        ],
+        "completeness": 0.58,
+        "from": "utterance",
+        "source": "身边都是干一辈子的同事们"
+      },
+      "utterance": {
+        "text": "聊同事之前先看现实，老板最大的作用是发工资和画大饼。",
+        "guessedClaim": "他听成：你说的就是「身边都是干一辈」",
+        "restatement": "裸辞和骑驴找马都算经历过吧。",
+        "synthetic": true,
+        "fallbackKey": "f1|老板最大的作用是发工资和画大饼",
+        "ammoUsed": "老板最大的作用是发工资和画大饼",
+        "cuttable": "老板最大的作用是发工资和画大饼",
+        "tactic": "光谱抹除器",
+        "targetFallacy": "虚假两难",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "model_batch",
+      "ammoUsed": "老板最大的作用是发工资和画大饼",
+      "fallbackKey": "f1|老板最大的作用是发工资和画大饼",
+      "batchSize": 4,
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 13,
+      "attacker": "p1",
+      "target": "p2",
+      "received": {
+        "fragments": [
+          "老板最大的作用是发"
+        ],
+        "completeness": 0.6,
+        "from": "utterance",
+        "source": "老板最大的作用是发工资和画大饼"
+      },
+      "utterance": {
+        "text": "这事得这么算：凡事总要追根溯源解决问题才好。",
+        "guessedClaim": "他听成：你说的就是「老板最大的作用是发」",
+        "restatement": "那估计职场人都要裸辞几百次了。",
+        "synthetic": true,
+        "fallbackKey": "f3|凡事总要追根溯源解决问题才好",
+        "ammoUsed": "凡事总要追根溯源解决问题才好",
+        "cuttable": "凡事总要追根溯源解决问题才好",
+        "tactic": "正面立论",
+        "targetFallacy": "无",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "queued",
+      "ammoUsed": "凡事总要追根溯源解决问题才好",
+      "fallbackKey": "f3|凡事总要追根溯源解决问题才好",
+      "moderator": {
+        "text": "还有一条没人接：没有存款，且还有车贷要还，不建议裸辞，因为风险太大。你们怎么看？",
+        "contentId": "5605428717104424031",
+        "authorName": "小王今天进步了嘛",
+        "url": "https://www.zhihu.com/question/2107496959774873109/answer/2110645246996619701",
+        "index": 13
+      },
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 14,
+      "attacker": "p2",
+      "target": "p1",
+      "received": {
+        "fragments": [
+          "凡事总要追根溯源"
+        ],
+        "completeness": 0.57,
+        "from": "utterance",
+        "source": "凡事总要追根溯源解决问题才好"
+      },
+      "utterance": {
+        "text": "说白了，我看着他们在这个岗位上做了几十年。",
+        "guessedClaim": "他听成：你说的就是「凡事总要追根溯源」",
+        "restatement": "裸辞和骑驴找马都算经历过吧。",
+        "synthetic": true,
+        "fallbackKey": "f4|我看着他们在这个岗位上做了几十年",
+        "ammoUsed": "我看着他们在这个岗位上做了几十年",
+        "cuttable": "我看着他们在这个岗位上做了几十年",
+        "tactic": "正面立论",
+        "targetFallacy": "无",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "queued",
+      "ammoUsed": "我看着他们在这个岗位上做了几十年",
+      "fallbackKey": "f4|我看着他们在这个岗位上做了几十年",
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 15,
+      "attacker": "p1",
+      "target": "p2",
+      "received": {
+        "fragments": [
+          "我看着他们在这个岗"
+        ],
+        "completeness": 0.56,
+        "from": "utterance",
+        "source": "我看着他们在这个岗位上做了几十年"
+      },
+      "utterance": {
+        "text": "先看看实际吧，不改进受委屈的源头。",
+        "guessedClaim": "他听成：你说的就是「我看着他们在这个岗」",
+        "restatement": "那估计职场人都要裸辞几百次了。",
+        "synthetic": true,
+        "fallbackKey": "f5|不改进受委屈的源头",
+        "ammoUsed": "不改进受委屈的源头",
+        "cuttable": "不改进受委屈的源头",
+        "tactic": "正面立论",
+        "targetFallacy": "无",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "queued",
+      "ammoUsed": "不改进受委屈的源头",
+      "fallbackKey": "f5|不改进受委屈的源头",
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "degraded": [
+        "llm_unavailable"
+      ]
+    },
+    {
+      "index": 16,
+      "attacker": "p2",
+      "target": "p1",
+      "received": {
+        "fragments": [
+          "不改进受委"
+        ],
+        "completeness": 0.56,
+        "from": "utterance",
+        "source": "不改进受委屈的源头"
+      },
+      "utterance": {
+        "text": "光靠嘴说没用，就已经预见这是一份毫无前途的工作了。",
+        "guessedClaim": "他听成：你说的就是「不改进受委」",
+        "restatement": "裸辞和骑驴找马都算经历过吧。",
+        "synthetic": true,
+        "fallbackKey": "f6|就已经预见这是一份毫无前途的工作了",
+        "ammoUsed": "就已经预见这是一份毫无前途的工作了",
+        "cuttable": "就已经预见这是一份毫无前途的工作了",
+        "tactic": "正面立论",
+        "targetFallacy": "无",
+        "degraded": "llm_unavailable"
+      },
+      "stamps": [],
+      "stampsBy": "model_batch",
+      "ammoUsed": "就已经预见这是一份毫无前途的工作了",
+      "fallbackKey": "f6|就已经预见这是一份毫无前途的工作了",
+      "batchSize": 4,
+      "hp": {
+        "c1": 100,
+        "c2": 100
+      },
+      "hpLoser": "c1",
+      "hpVerdict": "campid",
+      "hpOver": true,
+      "degraded": [
+        "llm_unavailable"
+      ]
+    }
+  ]
+}

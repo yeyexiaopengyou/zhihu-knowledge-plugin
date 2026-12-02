@@ -10,7 +10,7 @@
 
   var CH = ["甲", "乙", "丙", "丁"];
   var ID = ["#9C31FF", "#98E63C", "#FF25F5", "#5DCA62"];
-  var HARD = { 人身攻击: 1, 诉诸情感: 1 }; // 这两类用玫红，其余紫色
+  var HARD = { 人身攻击: 1 }; // 人身攻击用玫红（最重的那类），其余紫色
 
   var T = {
     winIn: 340,      // 四框间隔
@@ -250,6 +250,8 @@
     // 血条状态：后端每轮把 hp 一起带回来，前端只负责画
     this.hp = Object.assign({}, this.debate.hp || {});
     this.hpMax = Number(this.debate.hpMax) > 0 ? Number(this.debate.hpMax) : 100;
+    // 本局每章基础伤害（2 营 42 / 3 营 34 / 4 营 26）：飘字没拿到 delta 时用它
+    this.stampDamage = Number(this.debate.stampDamage) > 0 ? Number(this.debate.stampDamage) : 42;
     this.hpEls = {};
 
     var personas = (this.debate.personas || []).slice(0, 4);
@@ -847,7 +849,8 @@
     var slot = this.hpEls && this.hpEls[hit.campId];
     if (!slot || !slot.item) return;
     var pop = el("span", "ds-hp-pop");
-    pop.textContent = (hit.delta || -12) + " 逻辑漏洞";
+    // 伤害按本局分档（2 营 -42 / 3 营 -34 / 4 营 -26），尾盘 ×2 由 hit.delta 自己带着
+    pop.textContent = (hit.delta || -this.stampDamage || -12) + " 逻辑漏洞";
     slot.item.appendChild(pop);
     requestAnimationFrame(function () { pop.classList.add("is-on"); });
     this.later(1800, function () {
@@ -888,7 +891,7 @@
         self2.popNumber(
           rect.left - box.left + rect.width / 2,
           rect.top - box.top + 10,
-          (hit.delta || -12) + " 逻辑漏洞",
+          (hit.delta || -self2.stampDamage || -12) + " 逻辑漏洞",
           "crit",
           true,
         );
@@ -897,6 +900,8 @@
     // 被打空 / 终局：卡灰掉 + KO 大字 + 胜方高亮
     (round.hpOut || []).forEach(function (campId) { self2.markCampOut(campId); });
     if (round.hpWinner) self2.markWinner(round.hpWinner);
+    // 第 16 轮打满、没人被打空 → 按血量最低判负（D3）：文案是「判负」，不写成「X 赢」
+    if (round.hpLoser) self2.markLoser(round.hpLoser, round.hpVerdict);
     return this;
   };
 
@@ -952,6 +957,34 @@
       return this;
     }
     this.later(900, function () { self.ko("胜方 · " + label, "win"); });
+    return this;
+  };
+
+  // 打满 16 轮按血量判负：卡面灰掉、贴 JUDGED 标、说清「不是赢，是判负」
+  DebateStage.prototype.markLoser = function (campId, verdict) {
+    if (!campId) return this;
+    this.loserSeen = this.loserSeen || {};
+    if (this.loserSeen[campId]) return this;
+    this.loserSeen[campId] = true;
+    var label = this.campLabelOf(campId);
+    Object.keys(this.sideMap || {}).forEach((self) => {
+      var side = this.sideMap[self];
+      var persona = (this.debate.personas || []).filter(function (p) { return p.personaId === self; })[0];
+      if (!persona || persona.campId !== campId || !side || !side.el) return;
+      side.el.classList.add("is-out");
+      if (!side.el.querySelector(".ds-out-tag")) {
+        side.el.appendChild(text(el("span", "ds-out-tag"), "JUDGED"));
+      }
+    });
+    var why = verdict === "more_stamps"
+      ? "打满 16 轮，这一派血一样低、但吃的章更多，判负"
+      : (verdict === "campid" ? "打满 16 轮，两边持平，按规则判这一派负" : "打满 16 轮，这一派血量最低，判负");
+    if (this.chat && this.chatLog) {
+      this.chatLog.appendChild(systemNote("这局打满：" + label + " 判负（" + why + "）"));
+      stickToLatest(this.chatLog);
+      return this;
+    }
+    this.ko("判负 · " + label);
     return this;
   };
 
@@ -1190,16 +1223,13 @@
     bubble.appendChild(document.createTextNode(utterance.slice(at + evidence.length)));
   }
 
-  // 八个谬误各配一句人话，聊天里直接说人话，不甩术语
+  // 五个标准谬误各配一句人话，聊天里直接说人话，不甩术语（第二批：8 → 5）
   var FALLACY_HINT = {
-    人身攻击: "没反驳观点，只说这个人不行",
     稻草人: "把对方的观点说极端了再打",
+    以偏概全: "拿一个例子代表所有人",
     虚假两难: "逼人在两个坏选项里挑一个",
     滑坡: "一路推演到最坏的结局",
-    以偏概全: "拿一个例子代表所有人",
-    诉诸情感: "用情绪代替理由",
-    红鲱鱼: "把话题拽到别处去了",
-    聚类错觉: "从少量样本里看出整体规律",
+    人身攻击: "没反驳观点，只说这个人不行",
   };
 
   // 系统提示行：居中、灰色、无边框（微信系统消息的写法）

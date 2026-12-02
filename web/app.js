@@ -10711,9 +10711,9 @@ function debateStampColor(fallacy) {
   const text = String(fallacy || "");
   if (!debateIsArcadeTheme()) {
     // 非街机：越界类用正文色（最重的那个），其余用强调色
-    return (text.includes("人身攻击") || text.includes("诉诸情感")) ? "var(--text)" : "var(--accent)";
+    return text.includes("人身攻击") ? "var(--text)" : "var(--accent)";
   }
-  if (text.includes("人身攻击") || text.includes("诉诸情感")) return "#FF25F5";
+  if (text.includes("人身攻击")) return "#FF25F5";
   return "#9C31FF";
 }
 

@@ -90,8 +90,8 @@ test("detectFallacies 的 evidenceText 都能在 utterance 里找到", () => {
     for (const stamp of stamps) {
       assert.ok(utterance.text.includes(stamp.evidenceText), `证据应是子串：${stamp.evidenceText}`);
       assert.ok([
-        "人身攻击", "稻草人", "虚假两难", "滑坡", "以偏概全", "诉诸情感", "红鲱鱼", "聚类错觉",
-      ].includes(stamp.fallacy), "谬误名必须在 8 个之内");
+        "稻草人", "以偏概全", "虚假两难", "滑坡", "人身攻击",
+      ].includes(stamp.fallacy), "谬误名必须在 5 个之内");
     }
   }
 });
@@ -143,7 +143,8 @@ test("llm = null 时 createDebate + runRound 能跑出完整 Debate", async () =
     assert.equal(round.index, index);
     assert.ok(round.received.completeness > 0 && round.received.completeness <= 0.6);
     const target = state.personas.find((p) => p.personaId === round.target);
-    const previousText = lastRealAttack(state, round.target) || target.quotes[0]?.text || target.belief;
+    // 碎片从「对方最后一次可切的发言」切的：模型句整句可切，兜底句只切里面的原帖弹药（utterance.cuttable）
+    const previousText = cutSource(state, round.target) || target.quotes[0]?.text || target.belief;
     for (const fragment of round.received.fragments) {
       assert.ok(isSubsequence(fragment, previousText), `碎片应是对方发言的子序列：${fragment}`);
     }
@@ -437,7 +438,7 @@ test("owner 综合回答：整合各方主张、剔除被判谬误的部分、�
   }
   assert.equal(answer.dropped.length, answer.stats.stamps, "剔除项数必须等于印章数");
   for (const row of answer.dropped) {
-    assert.ok(FALLACY_NAMES.includes(row.fallacy), `只能出现 8 个谬误名：${row.fallacy}`);
+    assert.ok(FALLACY_NAMES.includes(row.fallacy), `只能出现 5 个谬误名：${row.fallacy}`);
     assert.ok(row.claim.length > 0, "剔除项要带上被判的那句");
     assert.ok(row.why.length > 0, "要给一句人话解释");
   }
@@ -591,6 +592,20 @@ function lastRealAttack(debate, personaId) {
   for (let i = debate.rounds.length - 1; i >= 0; i -= 1) {
     const round = debate.rounds[i];
     if (round.attacker === personaId && round.utterance && !round.utterance.synthetic) return round.utterance.text;
+  }
+  return "";
+}
+
+// 和引擎的 lastRealUtteranceText 对齐：兜底句只放出里面的原帖弹药（cuttable）
+function cutSource(debate, personaId) {
+  for (let i = debate.rounds.length - 1; i >= 0; i -= 1) {
+    const round = debate.rounds[i];
+    if (!round || round.attacker !== personaId) continue;
+    const text = String(round.utterance && round.utterance.text || "");
+    if (!text) continue;
+    if (!round.utterance.synthetic) return text;
+    const cuttable = String(round.utterance.cuttable || "").trim();
+    if (cuttable) return cuttable;
   }
   return "";
 }

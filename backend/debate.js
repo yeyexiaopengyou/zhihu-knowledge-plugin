@@ -20,6 +20,17 @@ const UTTERANCE_MAX = 50;       // 一句发言的硬上限（原 45；用户要
 const FULL_SENTENCE_ROUNDS = 3; // 第 1–3 轮喂对方的完整上句，之后才切碎片（D10）
 const SAY_MIN = 15;             // 一句发言的下限：短于这个数就是口令，读不懂在说哪件事
 
+// 快速重试（第二批拍板）：429 是「2.5 秒内快速返回的空回」，不是 6 秒超时。
+// 三个闸门同时满足才重打一次：
+//   ① 本局已用调用 < 24（留 2 次给帖主总结 + 约束结算，严守一局 ≤ 26 次红线）；
+//   ② 本局重试次数 < 3；
+//   ③ 已用 ≥ 21 的紧张区只给埋雷轮（第 4/8/12 轮）重打——章比发言更值钱。
+const RETRY_FAST_MS = 2500;
+const RETRY_MAX_PER_GAME = 3;
+const RETRY_CALL_GATE = 24;
+const RETRY_TIGHT_GATE = 21;
+const RETRY_MAX_BUDGET_MS = 3000;
+
 // cutFragments 三种截断正则，按优先级尝试（核心机制，禁止简化）
 const CUT_TURN = /不是(.{1,30}?)[，,；]?\s*而是/; // 转折截断：丢掉「而是…」之后
 const CUT_QUALIFIER = /在.{1,20}?(情况下|前提|时候|下)/; // 限定词截断：删掉条件状语
@@ -81,6 +92,9 @@ import {
   parseDebaterAnswer,
   stripVerdictTalk,
   stripListMarkers,
+  gateStamp,
+  evidenceScore,
+  MINE_ROUNDS,
 } from "./fallacies.js";
 
 // 弹药库：规则切「这位答主原帖里的真话」，零模型调用（不占一局 26 次预算）。
@@ -609,7 +623,8 @@ export function createDebateEngine({ llm = null } = {}) {
       // 血条初始值：每个阵营满血（前端直接拿这个画槽，不用自己猜）
       hp: Object.fromEntries((stance.camps || []).map((camp) => [camp.campId, CAMP_HP_MAX])),
       hpMax: CAMP_HP_MAX,
-      stampDamage: STAMP_DAMAGE,
+      // 本局每章的基础伤害（按营数分档）；尾盘 ×2 由 hit.multiplier 标出来
+      stampDamage: stampDamageFor((stance.camps || []).length),
       // 抽取语料：前端原样带回来（/api/debate/refine 要用），界面不显示
       corpus,
     };
@@ -679,8 +694,11 @@ export function createDebateEngine({ llm = null } = {}) {
     // 并用 receivedFrom 标注来源类型（utterance=真实发言 / quote=引用原回答），供 UI 区分「引用 ≠ 发言」。
     const realText = answerUser ? userText : lastRealUtteranceText(debate, target.personaId);
     const receivedFrom = answerUser ? "user" : (realText ? "utterance" : "quote");
-    const received = cutFragments(realText || firstQuote(target));
+    const opponentSource = realText || firstQuote(target);
+    const received = cutFragments(opponentSource);
     received.from = receivedFrom;
+    // 记下「这几片是从哪句切的」：裁判判稻草人时要能核对 distortFrom 是否真的出自对方原话
+    received.source = String(opponentSource || "").slice(0, 200);
     const pseudoUser = {
       personaId: "user", name: "你", stanceLabel: "用户",
       belief: userText, neverYield: userText, quotes: [{ text: userText, from: "user" }],
@@ -712,6 +730,8 @@ export function createDebateEngine({ llm = null } = {}) {
     // 后端无状态（每轮整个 debate 原样 POST 回来），所以只能从 rounds 反推，绝不挂 Set/Map。
     if (utterance.ammoUsed) round.ammoUsed = utterance.ammoUsed;
     if (utterance.fallbackKey) round.fallbackKey = utterance.fallbackKey;
+    // 快速重试的账也写回 round：下一轮算「本局已用调用」时要用
+    if (utterance.retried) round.retries = 1;
     if (answerUser) round.replyToUser = true;
     // 盖章分三种情况：
     //   fastStamps 或 DEBATE_STAMPS=rule → 规则直接盖（裁判 0 次调用）
@@ -737,6 +757,7 @@ export function createDebateEngine({ llm = null } = {}) {
             index: item.index,
             text: String(item.utterance?.text || ""),
             heard: (item.received?.fragments || []).join(""),
+            oppText: String(item.received?.source || ""),
             // 本轮之前有没有人说过话：没有就不许判「稻草人/红鲱鱼」
             hasPrevious: (debate.rounds || []).some((prev) => prev && prev.index < item.index
               && prev.utterance && prev.utterance.text),
@@ -769,39 +790,57 @@ export function createDebateEngine({ llm = null } = {}) {
     // ===== 血条：抓到逻辑谬误 = 暴击扣血（按「说话人所属阵营」扣） =====
     // 批量裁判会让某一轮的章晚 1–3 轮才到，所以扣血跟「章落下的那一刻」走，
     // hpDelta 里带上被判定那轮的下标，前端就能把飘字飘到对应的人身上。
+    const camps = (debate.stance && debate.stance.camps) || [];
+    // 单局盖章上限 4（D6）：超限先保埋雷轮，再按证据吸附力排
+    enforceStampCap(debate, { round });
     const hits = [];
     const collect = (roundIndex, personaId, stamps) => {
       const first = (stamps || [])[0];
       if (!first) return;
       const who = debate.personas.find((p) => p.personaId === personaId);
       if (!who || !who.campId) return;
-      hits.push({ campId: who.campId, personaId, index: roundIndex, fallacy: first.fallacy });
+      hits.push({
+        campId: who.campId, personaId, index: roundIndex, fallacy: first.fallacy,
+        evidenceText: String(first.evidenceText || ""),
+      });
     };
     collect(round.index, round.attacker, round.stamps);
     (round.retroStamps || []).forEach((item) => collect(item.index, item.attacker, item.stamps));
     const hp = { ...hpNow };
-    for (const camp of (debate.stance && debate.stance.camps) || []) {
+    for (const camp of camps) {
       if (!Number.isFinite(hp[camp.campId])) hp[camp.campId] = CAMP_HP_MAX;
     }
+    const baseDamage = stampDamageFor(camps.length);
     for (const hit of hits) {
       const before = Number.isFinite(hp[hit.campId]) ? hp[hit.campId] : CAMP_HP_MAX;
-      hp[hit.campId] = Math.max(0, before - STAMP_DAMAGE);
+      // 倍率按「被判定那一轮」的 index 算（D2）：章晚到 1–3 轮，也不能把 ×2 挪到到达那一轮
+      const damage = hitDamage(baseDamage, hit.index);
+      hp[hit.campId] = Math.max(0, before - damage);
+      hit.base = baseDamage;
+      hit.multiplier = damage / baseDamage;
       hit.delta = hp[hit.campId] - before;
     }
     round.hp = hp;
     if (hits.length > 0) round.hpDelta = hits;
-    const out = ((debate.stance && debate.stance.camps) || [])
+    const out = camps
       .filter((camp) => Number.isFinite(hp[camp.campId]) && hp[camp.campId] <= 0)
       .map((camp) => camp.campId);
     if (out.length > 0) round.hpOut = out;
     // 只剩一个阵营还活着：这一局可以收尾了
-    const aliveCamps = ((debate.stance && debate.stance.camps) || [])
-      .filter((camp) => !out.includes(camp.campId));
-    if (aliveCamps.length <= 1 && ((debate.stance && debate.stance.camps) || []).length >= 2) {
+    const aliveCamps = camps.filter((camp) => !out.includes(camp.campId));
+    if (aliveCamps.length <= 1 && camps.length >= 2) {
       round.hpWinner = aliveCamps[0] ? aliveCamps[0].campId : null;
     }
-    // 只剩一派还活着：这局该收尾了，前端据此显示终局而不是继续刷
-    if (over || round.hpWinner) round.hpOver = true;
+    // 第 16 轮打满、没人 ≤0 → 按血量最低判负（D3）：不搞无限加时，也不复用「X 赢」那句话
+    if (!round.hpWinner && round.index >= ROUND_TOTAL && camps.length >= 2) {
+      const verdict = judgeByHp(hp, camps, debate);
+      if (verdict) {
+        round.hpLoser = verdict.loser;
+        round.hpVerdict = verdict.reason;
+      }
+    }
+    // 只剩一派还活着 / 打满判负：这局该收尾了，前端据此显示终局而不是继续刷
+    if (over || round.hpWinner || round.hpLoser) round.hpOver = true;
 
     // 只在真的降级时才带这个字段，正常轮次与改造前逐字段一致
     const degraded = Array.isArray(round.degraded) ? round.degraded : [];
@@ -984,7 +1023,7 @@ export function createDebateEngine({ llm = null } = {}) {
     // 派别重排了，血条也跟着重开：这一局还没开打，重置是安全的
     debate.hp = Object.fromEntries(result.camps.map((camp) => [camp.campId, CAMP_HP_MAX]));
     debate.hpMax = CAMP_HP_MAX;
-    debate.stampDamage = STAMP_DAMAGE;
+    debate.stampDamage = stampDamageFor(result.camps.length);
     return debate;
   }
 
@@ -1201,7 +1240,7 @@ export function createDebateEngine({ llm = null } = {}) {
       roundTotal: roundPlan.length,
       hp,
       hpMax: CAMP_HP_MAX,
-      stampDamage: STAMP_DAMAGE,
+      stampDamage: stampDamageFor(finalCamps.length),
     };
   }
 
@@ -1455,11 +1494,99 @@ function cutAtSentence(text, max) {
 }
 
 const ROUND_TOTAL = 16;
-// 血条：每个阵营 100 点，被裁判确认一处逻辑谬误 = 暴击 -12（用户定的数值）。
+// 血条：每个阵营 100 点（刻度不动），被裁判确认一处逻辑谬误 = 暴击扣血。
 // 为什么按阵营而不是按人：辩论里死的是「这一派的说法」，不是某个人；
 // 一个阵营被打空，这派的人就不再出手，页面上也会标成「已出局」。
 export const CAMP_HP_MAX = 100;
-export const STAMP_DAMAGE = 12;
+
+// 分档扣血（D1）：营越多，单章伤害越小。2 营 -42 / 3 营 -34 / 4 营 -26。
+// 为什么随营数变：营多的时候每个人说话的轮次少，章自然少，用同一个数会让 4 营永远打不死人。
+export const STAMP_DAMAGE_BY_CAMPS = Object.freeze({ 2: 42, 3: 34, 4: 26 });
+export function stampDamageFor(campCount) {
+  const n = Math.floor(Number(campCount) || 0);
+  if (n <= 2) return STAMP_DAMAGE_BY_CAMPS[2];
+  return STAMP_DAMAGE_BY_CAMPS[n] || STAMP_DAMAGE_BY_CAMPS[4]; // 5 派以上按 4 派算
+}
+// 老调用方 / 老数据只有 stampDamage 这一个数，兜底用 2 营的值
+export const STAMP_DAMAGE = STAMP_DAMAGE_BY_CAMPS[2];
+
+// 尾盘倍率（D2）：第 13–16 轮伤害 ×2，按**被判定那一轮**的下标算（不是印章到达的那一轮）
+export const LATE_ROUND_FROM = 13;
+export const LATE_MULTIPLIER = 2;
+export function hitDamage(base, judgedIndex) {
+  const index = Number(judgedIndex) || 0;
+  return index >= LATE_ROUND_FROM ? base * LATE_MULTIPLIER : base;
+}
+
+// 单局盖章上限（D6）：超限先保埋雷轮，再按证据吸附力排
+export const STAMP_CAP = 4;
+
+// 第 16 轮打满、没人 ≤0 → 按血量最低判负（D3）；同血量按吃章数多者判负，再同就按 campId（确定性，不加时）
+function judgeByHp(hp, camps, debate) {
+  if (!Array.isArray(camps) || camps.length < 2) return null;
+  const stampCount = {};
+  const addStamps = (item) => {
+    if (!item || !(item.stamps || []).length) return;
+    const who = (debate.personas || []).find((p) => p.personaId === item.attacker);
+    if (!who || !who.campId) return;
+    stampCount[who.campId] = (stampCount[who.campId] || 0) + 1;
+  };
+  for (const round of (debate.rounds || [])) {
+    addStamps(round);
+    for (const extra of Array.isArray(round?.extras) ? round.extras : []) addStamps(extra);
+  }
+  const rows = camps.map((camp) => ({
+    campId: camp.campId,
+    hp: Number.isFinite(hp[camp.campId]) ? hp[camp.campId] : CAMP_HP_MAX,
+    stamps: stampCount[camp.campId] || 0,
+  }));
+  rows.sort((a, b) => a.hp - b.hp || b.stamps - a.stamps || String(a.campId).localeCompare(String(b.campId)));
+  const loser = rows[0];
+  const reason = loser.hp < (rows[1]?.hp ?? CAMP_HP_MAX)
+    ? "lowest_hp"
+    : (loser.stamps > (rows[1]?.stamps ?? 0) ? "more_stamps" : "campid");
+  return { loser: loser.campId, reason };
+}
+
+// 单局盖章上限（D6）：超限时先保埋雷轮（4/8/12），再按证据吸附力（evidenceScore）排，
+// 被挤掉的章从本轮 / 迟到的 retroStamps 里删掉，并留一份账（前端与测试都看得见）。
+function enforceStampCap(debate, { round } = {}) {
+  const prior = Array.isArray(debate?.rounds) ? debate.rounds : [];
+  // 已经盖出去的章：本轮的章 + 之前各轮迟到补回来的章（retroStamps）都要算，否则会一路超限
+  let keptCount = 0;
+  for (const item of prior) {
+    if ((item?.stamps || []).length) keptCount += 1;
+    for (const retro of item?.retroStamps || []) if ((retro?.stamps || []).length) keptCount += 1;
+  }
+  const textOf = (index) => {
+    const found = [...prior, round].find((item) => item && item.index === index);
+    return String(found?.utterance?.text || "");
+  };
+  const candidates = [];
+  if ((round?.stamps || []).length) candidates.push({ index: round.index, stamps: round.stamps, retro: false });
+  for (const item of round?.retroStamps || []) {
+    if ((item?.stamps || []).length) candidates.push({ index: item.index, stamps: item.stamps, retro: true });
+  }
+  if (keptCount + candidates.length <= STAMP_CAP) return { kept: keptCount, dropped: [] };
+  const score = (item) => (MINE_ROUNDS.includes(Number(item.index) || 0) ? 10 : 0)
+    + evidenceScore(item.stamps[0], textOf(item.index));
+  const ranked = [...candidates].sort((a, b) => score(b) - score(a));
+  const room = Math.max(0, STAMP_CAP - keptCount);
+  const keepThese = new Set(ranked.slice(0, room));
+  const dropped = [];
+  for (const item of candidates) {
+    if (keepThese.has(item)) continue;
+    dropped.push({ index: item.index, fallacy: item.stamps[0]?.fallacy || "", reason: "stamp_cap" });
+    if (item.retro) {
+      round.retroStamps = (round.retroStamps || []).filter((entry) => entry.index !== item.index);
+    } else {
+      round.stamps = [];
+    }
+  }
+  if (round.retroStamps && round.retroStamps.length === 0) delete round.retroStamps;
+  if (dropped.length) round.stampsDropped = dropped;
+  return { kept: keptCount, dropped };
+}
 
 export function buildRoundSchedule(personas, { total = ROUND_TOTAL } = {}) {
   const list = Array.isArray(personas) ? personas : [];
@@ -1549,14 +1676,20 @@ function lastUtteranceText(debate, personaId) {
   return "";
 }
 
-// 返工 3：取某分身最后一次「非模板」真实发言；模板生成的句子（synthetic）一律跳过，
-// 绝不把模板句当作「对方原话」再切一遍，从源头杜绝「你无非是想说你无非是想说…」的复读嵌套。
+// 取某分身最后一次「能被切」的发言：
+//   · 模型写的句子（synthetic=false）→ 整句都能切；
+//   · 兜底句（synthetic=true）→ 只切它里面的**原帖弹药**（utterance.cuttable），
+//     句壳前缀不切。这样连环 429 时对手仍能咬住真实论点反击，而不会去复读句壳。
+// 老数据没有 cuttable，兜底句就照旧跳过。
 function lastRealUtteranceText(debate, personaId) {
   for (let i = debate.rounds.length - 1; i >= 0; i -= 1) {
     const round = debate.rounds[i];
-    if (round.attacker === personaId && round.utterance?.text && !round.utterance.synthetic) {
-      return round.utterance.text;
-    }
+    if (round.attacker !== personaId) continue;
+    const text = String(round.utterance?.text || "");
+    if (!text) continue;
+    if (!round.utterance.synthetic) return text;
+    const cuttable = String(round.utterance.cuttable || "").trim();
+    if (cuttable) return cuttable;
   }
   return "";
 }
@@ -1628,26 +1761,37 @@ async function makeUtterance({ attacker, target, received, index, llm, debate = 
   const meta = { tactic: tactic.name, targetFallacy: tactic.fallacy };
   if (typeof llm !== "function") return { ...fallback, ...meta };
   const offered = orderAmmoByUsage(ammoList, roundLedger(debate)).slice(0, 2).map((item) => item.text);
-  const outcome = await withDeadline(llm({
+  const askOnce = (budget) => withDeadline(llm({
     system: buildDebaterSystem(tactic),
     user: buildLlmPrompt(attacker, received, scenario, {
       logic: logicRound, targetText: targetFull, question, replyToUser, stage, hook, ammo: offered,
     }),
-  }), budgetMs);
+  }), budget);
+  const startedAsk = Date.now();
+  let outcome = await askOnce(budgetMs);
+  let retried = false;
+  // 429 是「2.5 秒内快速空回」：这种情况值得立刻重打一次（等 1.5/3 秒退避的是 llm.js 内部的事）。
+  // 超时、预算不够、重试次数用光都不重打——宁可降级，也不让用户干等。
+  if (shouldRetryUtterance({ outcome, elapsedMs: Date.now() - startedAsk, debate, index })) {
+    const left = Math.max(1200, Math.min(RETRY_MAX_BUDGET_MS, budgetMs - (Date.now() - startedAsk)));
+    outcome = await askOnce(left);
+    retried = true;
+  }
+  const retriedMark = retried ? { retried: true } : {};
   // 超预算：本轮用兜底句先交出去（界面不会卡住），并标记降级原因，供 UI 决定是否轻提示
-  if (outcome.timedOut) return { ...fallback, ...meta, degraded: "utterance_timeout" };
+  if (outcome.timedOut) return { ...fallback, ...meta, ...retriedMark, degraded: "utterance_timeout" };
   try {
     const parsed = parseDebaterAnswer(outcome.value);
     // 模型空返回/限流/格式崩了 → 用兜底句，但必须标记原因：这句是兜底腔，不是模型写的
-    if (!parsed.ok) return { ...fallback, ...meta, degraded: "llm_unavailable" };
+    if (!parsed.ok) return { ...fallback, ...meta, ...retriedMark, degraded: "llm_unavailable" };
     const polished = polishUtterance(parsed.say);
     // 模型这句是在给对面打判词（「这条撑不起来」）或者只剩半截话 → 这句不能上墙
-    if (polished.reason === "meta_talk") return { ...fallback, ...meta, degraded: "meta_talk" };
+    if (polished.reason === "meta_talk") return { ...fallback, ...meta, ...retriedMark, degraded: "meta_talk" };
     // 统一长度闸：用户要的是「一句话顶回去」，不是分析报告（45 → 50 字）
     const text = clampUtterance(polished.ok ? polished.text : parsed.say, UTTERANCE_MAX);
     // 质检对模型句和兜底句是同一套（用户硬约束：降级出来的句子也要被审）
     const audit = auditSay(text);
-    if (!audit.ok) return { ...fallback, ...meta, degraded: `quality_${audit.reason}` };
+    if (!audit.ok) return { ...fallback, ...meta, ...retriedMark, degraded: `quality_${audit.reason}` };
     // 不许复述对方原话（发言合同第 2 条）：与对方整句连续重合 > 8 字就作废、走兜底。
     // 模型很爱把「漏给你的半句」整段搬回来当自己的话——那正是「没有在接话」的样子。
     if (targetFull && longestCommonRun(text, targetFull).length > 8) {
@@ -1659,6 +1803,7 @@ async function makeUtterance({ attacker, target, received, index, llm, debate = 
     // synthetic=false 很关键：模型这句是真的说出口的攻击，下一轮对手切碎片时就该切它。
     return {
       ...meta,
+      ...retriedMark,
       text,
       // 模型给了「他听成」就用它（字段保留在数据里，只是不再上屏，见 D11）
       ...(parsed.heard ? { guessedClaim: `他听成：${parsed.heard}` } : {}),
@@ -1745,6 +1890,9 @@ const ATTACK_SHELLS = Object.freeze([
 const FACT_SHELLS = Object.freeze([
   { id: "f1", usesSpot: true, build: (x, y) => `聊${x}之前先看现实，${y}` },
   { id: "f2", usesSpot: true, build: (x, y) => `${x}先放一边，现实是${y}` },
+  // 第二批加的两个口语变体：交集为 0 时只有事实壳可用，多两个起手式才不至于连撞同一句
+  { id: "f5", build: (x, y) => `先看看实际吧，${y}` },
+  { id: "f6", build: (x, y) => `光靠嘴说没用，${y}` },
   // 正向壳：整局降级句不许全是「没用 / 太虚 / 白搭」（用户点名要加）
   { id: "f3", needsStance: true, build: (x, y) => `这事得这么算：${y}` },
   { id: "f4", needsStance: true, build: (x, y) => `说白了，${y}` },
@@ -1766,6 +1914,35 @@ function fragmentMaterials(fragments) {
 // 壳句统一收尾：句号只留一个
 function composeShell(shell, spot, material) {
   return `${shell.build(spot, material).replace(/[。！？、]+$/u, "")}。`;
+}
+
+// 本局已用调用数的估算（只用于「还能不能重试」这一个判断）：
+//   开局打磨 1 次 + 每轮主发言 1 次 + 盟友插话 + 批量裁判 + 已经花掉的重试。
+// 全部从 debate.rounds 反推，不挂任何服务端状态。
+function callBudgetUsed(debate) {
+  const rounds = Array.isArray(debate?.rounds) ? debate.rounds : [];
+  let used = 1;
+  for (const round of rounds) {
+    if (!round) continue;
+    used += 1;
+    used += Array.isArray(round.extras) ? round.extras.length : 0;
+    if (round.stampsBy === "model_batch") used += 1;
+    used += Number(round.retries) || 0;
+  }
+  return used;
+}
+
+// 第一次空回值不值得重打一次：快速空回（含 429）、不是超时、预算和次数都还够。
+function shouldRetryUtterance({ outcome, elapsedMs, debate, index }) {
+  if (!outcome || outcome.timedOut || outcome.value) return false;
+  if (!Number.isFinite(elapsedMs) || elapsedMs >= RETRY_FAST_MS) return false;
+  const used = callBudgetUsed(debate);
+  if (used >= RETRY_CALL_GATE) return false;
+  const retriesUsed = (Array.isArray(debate?.rounds) ? debate.rounds : [])
+    .reduce((sum, round) => sum + (Number(round?.retries) || 0), 0);
+  if (retriesUsed >= RETRY_MAX_PER_GAME) return false;
+  if (used >= RETRY_TIGHT_GATE && !MINE_ROUNDS.includes(Number(index) || 0)) return false;
+  return true;
 }
 
 // 后端无状态：所有「已用」都从 debate.rounds 反推（绝不往 debate 上挂 Set/Map——
@@ -1802,7 +1979,7 @@ function orderAmmoByUsage(ammoList, ledger) {
 
 // 主发言的出口质检：模型句与兜底句走同一套（用户硬约束：降级出来的句子也要被审）。
 // 三条判据就是发言合同的第 3 条：不命中禁用词、字数 [15, 50]、不以逗号/顿号/连接词结尾。
-const BANNED_SAY = /(?:我认(?![可识真为同])|我不认(?![同可识真为])|我接住了|接住了|我记着|这条撑不起来|这句站不住|别的不说|先说结论|这说明|恰恰证明|本质上|换言之|综上|说到底)/u;
+const BANNED_SAY = /(?:漏给你的半句|漏给我的那半句|漏给我的半句|我认(?![可识真为同])|我不认(?![同可识真为])|我接住了|接住了|我记着|这条撑不起来|这句站不住|别的不说|先说结论|这说明|恰恰证明|本质上|换言之|综上|说到底)/u;
 const SAY_TAIL_JUNK = /(?:[，,、；;：:]|但是|但|因为|所以|而且|如果|虽然|尽管|不过|然后|就是|和|跟)$/u;
 
 function auditSay(text) {
@@ -1823,11 +2000,14 @@ const HOOK_STOPWORDS = Object.freeze([
   "事情", "问题", "一直", "真的", "反正", "难道", "只是", "还有", "然后", "这种",
   "那种", "有点", "比较", "非常", "特别", "可能", "需要", "当然",
 ]);
+// 曾经的「带否定/情态的短窗口」兜底档已删除：它抽出来的都是半截词，宁可不指
 const HOOK_SIGNAL = /[不没别莫]|必须|应该|千万/u;
 // 以情态/否定/连接开头的分句是「谓语」，当靶词读起来别扭（「该裸辞先放一边」），降一档
 const HOOK_MODAL_START = /^[该应别不就才也还只先最很更又再都可可能会要得如若而并且却正反而与跟和但]/u;
 // 跨词片段常以虚词开头（「争到不加班」里的「到不加班」），这种当靶词读着别扭
 const HOOK_FUNCTION_START = /^[到的了是把被给对从在跟由向于当与和但]/u;
+// 结尾也是虚词的窗口同样是半截词（「职场不」「都是」），一起降档
+const HOOK_FUNCTION_END = /[不没的了是把被给对从在跟由向于当与和但也都没就才又一个这那他她我你]$/u;
 
 // 选靶词的四层优先级（每一层都能独立读懂，绝不用窗口硬凑）：
 //   ① 两边都用过的共同短语（2–5 字）—— 这道题里的真词（裸辞 / 加班 / 工作量）；
@@ -1871,7 +2051,8 @@ function extractOpponentHook(text, sharedText = "") {
           // 一个词在两句里出现得越多，越可能是真词；跨词片段通常只出现一两次
           const repeat = countOccurrences(body, window) + countOccurrences(shared, window);
           const bonus = Math.min(12, repeat * 3);
-          const penalty = HOOK_FUNCTION_START.test(window) || HOOK_MODAL_START.test(window) ? 40 : 0;
+          const penalty = HOOK_FUNCTION_START.test(window) || HOOK_MODAL_START.test(window)
+            || HOOK_FUNCTION_END.test(window) ? 40 : 0;
           if (size >= 3) scored.push({ window, score: 100 + size * 2 + bonus - penalty });
           else scored.push({ window, score: 70 + bonus - penalty });
         }
@@ -1883,22 +2064,16 @@ function extractOpponentHook(text, sharedText = "") {
       const penalty = HOOK_MODAL_START.test(clause) || HOOK_FUNCTION_START.test(clause) ? 25 : 0;
       scored.push({ window: clause, score: base - penalty });
     }
-    // ③ 兜底：带否定/情态的短窗口
-    for (const size of [3, 2]) {
-      for (let i = 0; i + size <= clause.length; i += 1) {
-        const window = clause.slice(i, i + size);
-        if (!/^[\u4e00-\u9fa5]+$/u.test(window)) continue;
-        if (hasStopword(window)) continue;
-        if (!HOOK_SIGNAL.test(window)) continue;
-        scored.push({ window, score: size });
-      }
-    }
+    // ③ 半截词不入选：这一档原来会把「职场不 / 都是 / 下一」这种窗口当前靶词，
+    // 屏幕上就是「聊职场不之前先看现实」。宁可返回空（壳会改用不需要靶词的四个壳）。
   }
+  // 及格线：扣完分的半截词（「都是」42 分）宁可不要 —— 空靶词时壳会改用不需要它的那四个
+  const HOOK_MIN_SCORE = 50;
   if (scored.length === 0) return "";
   // 只取最好的一个，不轮换：为了换词去用「下一 / 在受不」这种碎片，屏幕上比复读还难看。
   // 句子的变化交给壳和弹药（这两个都在轮换），靶词只负责「说对那个词」。
   scored.sort((a, b) => b.score - a.score || b.window.length - a.window.length);
-  return scored[0].window;
+  return scored[0].score >= HOOK_MIN_SCORE ? scored[0].window : "";
 }
 
 // 弹药只来自这位答主自己的原帖正文（不是模型归纳出来的 claim，也不是别人的话）。
@@ -2002,8 +2177,10 @@ function buildFallbackUtterance({ attacker, received, hook = "", ammoList = [], 
     restatement: `${clean(attacker.headline || attacker.claim || "")}。`,
     synthetic: true, // 壳生成的句子；下一轮不得据此切碎片（切了就是复读嵌套）
     fallbackKey: chosen.key,
+    // 可切取的那半截：句壳前缀不许被对手切走（否则「聊X之前先看现实」会被当成对方的话），
+    // 但**原帖弹药**要放出来——连环 429 时对手依然能咬住真实论点反击（第二批拍板）。
     ...(chosen.material && ammoList.some((item) => item.text === chosen.material)
-      ? { ammoUsed: chosen.material }
+      ? { ammoUsed: chosen.material, cuttable: chosen.material }
       : {}),
   };
 }
@@ -2061,7 +2238,7 @@ export function buildLlmPrompt(attacker, received, scenario = null, { logic = fa
   } else if (logic || stage === "full") {
     lines.push(`对方的完整观点：${fullText}`);
   } else {
-    lines.push(`对方那头漏给你的半句：${fragments}`);
+    lines.push(`对方刚才漏出来的词：${fragments}`);
     if (hook) lines.push(`他那句话里你抓到的那个词：${hook}`);
   }
   lines.push(`你死不让的一点：${attacker.neverYield}`);
@@ -2089,7 +2266,7 @@ export function buildLlmPrompt(attacker, received, scenario = null, { logic = fa
   lines.push(
     logic || stage === "full"
       ? "正面回他：说清你反对他哪句、你自己主张什么、凭什么。口语，25–50 字，只输出 JSON。"
-      : "回一句嘴：口语、25–50 字，必须带上「漏给你的半句」或那个词里的原词；只输出 JSON。",
+      : "回一句嘴：口语、25–50 字，必须带上「对方刚才漏出来的词」里的原词；只输出 JSON。",
   );
   return lines.join("\n");
 }
@@ -2112,24 +2289,39 @@ export function stampsModeFromEnv(env = process.env) {
 }
 
 async function stampBatch(items, llm, budgetMs) {
-
   const texts = items.map((item) => String(item.text || ""));
   const lines = items.map((item, i) => {
     const signals = detectFallacies({ text: texts[i] }, { text: item.heard || "" }).map((c) => c.fallacy);
-    // 对方还没开过口的那几句，明确告诉裁判「这两类不可能成立」，免得它凭句式硬判
-    const opening = item.hasPrevious ? "" : "（对方还没发言：不能判稻草人、红鲱鱼）";
-    return `【${i + 1}】发言：${texts[i]}${opening}\n　　规则初筛线索：${signals.length ? signals.join("、") : "无"}`;
+    // 对方还没开过口的那几句，明确告诉裁判「不能判稻草人」，免得它凭句式硬判
+    const opening = item.hasPrevious ? "" : "（对方还没发言：不能判稻草人）";
+    return [
+      `【${i + 1}】发言：${texts[i]}${opening}`,
+      item.oppText ? `　　对方刚才说的那句：${String(item.oppText).slice(0, 120)}` : "",
+      `　　规则初筛线索：${signals.length ? signals.join("、") : "无"}`,
+    ].filter(Boolean).join("\n");
   });
   const outcome = await withDeadline(
     llm({ system: buildFallacyBatchSystem(items.length), user: lines.join("\n") }),
     budgetMs,
   );
   const parsed = outcome.timedOut ? null : parseFallacyBatchAnswer(outcome.value, texts);
-  const results = parsed || items.map((item) => detectFallacies({ text: item.text }, { text: item.heard || "" }));
-  // 兜底再筛一遍：开场句上的稻草人/红鲱鱼一律丢掉（模型也可能不听劝）
-  return results.map((stamps, i) => (items[i] && items[i].hasPrevious
-    ? stamps
-    : (stamps || []).filter((stamp) => stamp.fallacy !== "稻草人" && stamp.fallacy !== "红鲱鱼")));
+  // 裁判没答上来：退回确定性规则盖章（这些章没有 why，是「保底召回」，不进闸门）
+  if (!parsed) {
+    return items.map((item) => {
+      const stamps = detectFallacies({ text: item.text }, { text: item.heard || "" });
+      return item && item.hasPrevious ? stamps : stamps.filter((stamp) => stamp.fallacy !== "稻草人");
+    });
+  }
+  // 双源吸附 + 闸门（D9）：evidence 吸附回说话人原句、why ≥ 8 字且不复述谬误名、
+  // 稻草人额外要求 distortFrom 吸附回对方原句。任何一条不成立，这个章就不盖。
+  return parsed.map((stamps, i) => {
+    const item = items[i] || {};
+    const gated = (stamps || []).filter((stamp) => gateStamp(stamp, {
+      text: item.text || "",
+      oppText: String(item.oppText || item.heard || ""),
+    }).ok);
+    return item.hasPrevious ? gated : gated.filter((stamp) => stamp.fallacy !== "稻草人");
+  });
 }
 
 // ===================== 主持人抛新弹药（防腻，零模型调用） =====================
@@ -2231,7 +2423,10 @@ async function stampFallacies(utterance, debate, targetId, llm, received = null,
   if (outcome.timedOut) return []; // 裁判超预算就不盖章，绝不影响本轮发言
   const answer = outcome.value;
   const stamp = parseFallacyAnswer(answer, text);
-  return stamp ? [stamp] : [];
+  if (!stamp) return [];
+  // 和批量裁判同一套闸门：证据吸附回原句、why ≥ 8 字、稻草人要指得出对方被歪曲的词
+  const oppText = heard || lastUtteranceText(debate, targetId);
+  return gateStamp(stamp, { text, oppText }) .ok ? [stamp] : [];
 }
 
 // 解析裁判输出：名字必须在 8 个之内，证据必须是原句子串；不合法就当作「无」
