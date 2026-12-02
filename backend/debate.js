@@ -213,10 +213,10 @@ function groupBySummaryPrefix(posts) {
   }));
 }
 
-// 分身标签：优先整句立场（≤16 字不切），没有就退回「其他看法」
+// 分身标签：整句立场，一句都不切（第三批 D12：营名零截断，放不下交给 CSS 折行）
 function labelOf(post) {
   const clause = stanceClause(post?.summary);
-  return clause ? clause.slice(0, 16) : "";
+  return clause || "";
 }
 
 // 规则 3：按 voteUpCount 从高到低切等量块（兜底，保证至少能出 3 组）
@@ -271,11 +271,9 @@ function mergeSmallGroups(groups, maxGroups, labelForId = null) {
 function makeLabel(tag, post) {
   const label = tag || "各执一词";
   const gist = stanceClause(post?.summary);
-  if (!gist) return label.replace(TAIL_JUNK, "").slice(0, 16);
-  const combined = `${label}·${gist}`;
-  if (combined.length <= 16) return combined;
-  const alone = gist.slice(0, 16);
-  return alone.length >= label.length + 4 ? alone : combined.slice(0, 16);
+  if (!gist) return label.replace(TAIL_JUNK, "");
+  // 零截断（D12）：标签 + 立场原句完整给出，展示层负责折行
+  return `${label}·${gist}`;
 }
 
 // ===================== 4.2 buildPersona =====================
@@ -1005,9 +1003,8 @@ export function createDebateEngine({ llm = null } = {}) {
       ...stance,
       ok: true,
       mode: "camps",
-      // 轴条只拼**主张**（不再拼派名标签），读起来就是两个人的观点对着干
-      // 轴条用短标签，整句主张留给卡面（一行塞不下两句 20 字的话）
-      axis: result.camps.map((camp) => camp.label).slice(0, 2).join(" vs ").slice(0, 40),
+      // 轴条只拼**两句主张**，第三批起不再截 40 字：轴条自己折行（D12）
+      axis: result.camps.map((camp) => camp.label).slice(0, 2).join(" vs "),
       camps: result.camps,
       sidelines: result.sidelines,
       // 用户下场时给两条「贴题的反驳」当参考（不预填，点了才用）
@@ -1121,7 +1118,7 @@ export function createDebateEngine({ llm = null } = {}) {
     // ② 熔断局常没有 camps：用场上这些 AI 分身合成一个「共识派」，否则用户会变成光杆一人
     if (!camps.length) {
       const raw = String((stance.proposition && stance.proposition.object) || "");
-      const label = raw && raw !== "这件事" ? raw.slice(0, 12) : "共识派";
+      const label = raw && raw !== "这件事" ? raw : "共识派";
       camps = [{
         campId: "consensus",
         label,
@@ -1227,7 +1224,7 @@ export function createDebateEngine({ llm = null } = {}) {
         ok: true,
         mode: "challenge",
         object: stance.object || "",
-        axis: `${userCamp.label} vs ${rivalLabel}`.slice(0, 40),
+        axis: `${userCamp.label} vs ${rivalLabel}`,
         proposition: stance.proposition || { question: debate.topicQuery || "" },
         camps: finalCamps,
         sidelines: [],
@@ -1361,9 +1358,9 @@ function parseCampNames(answer, total) {
     const label = String(parts[1] || "").replace(/[「」"']/gu, "").trim();
     const claim = String(parts[2] || "").trim();
     if (!isUsableCampName(label, claim || label)) continue;
-    camps.push({ i: index, label, claim: (claim || label).slice(0, 24) });
+    camps.push({ i: index, label, claim: claim || label });
   }
-  if (camps.length >= 2) return { camps, axis: axis.length >= 4 ? axis.slice(0, 22) : "" };
+  if (camps.length >= 2) return { camps, axis: axis.length >= 4 ? axis : "" };
 
   // 3) JSON 对象兜底：{"camps":[{"i":1,"label":"…"}]}
   let data = null;
@@ -1379,11 +1376,11 @@ function parseCampNames(answer, total) {
     const label = String(row.label || "").trim();
     const claim = String(row.claim || "").trim();
     if (!isUsableCampName(label, claim || label)) continue;
-    fromJson.push({ i, label, claim: (claim || label).slice(0, 24) });
+    fromJson.push({ i, label, claim: claim || label });
   }
   if (fromJson.length < 2) return null;
   const axisFromJson = String(data.axis || "").trim();
-  return { camps: fromJson, axis: axisFromJson.length >= 4 ? axisFromJson.slice(0, 22) : "" };
+  return { camps: fromJson, axis: axisFromJson.length >= 4 ? axisFromJson : "" };
 }
 
 // 观点体检：必须是「直接回答主问题」的一句话，不能是客套话/名词短语/半句/提问

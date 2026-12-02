@@ -37,7 +37,7 @@ export function buildExtractPrompt(question, rows, { wantRebuttals = false } = {
     "",
     "每篇输出四个字段：",
     "· side：只能是「支持」「反对」「有条件」「无立场」之一",
-    "· claim：他对主问题的**主张**，16–30 字，**必须能独立看懂**（读者没看过原文也要明白在说什么），",
+    "· claim：他对主问题的**主张**，14–32 字，**必须能独立看懂**（读者没看过原文也要明白在说什么），",
     "  写清楚「该做 / 不该做 / 什么条件下才做」，不许只给一个名词短语或口号",
     "· why：他给出的**理由**，≤20 字，来自原文；原文没给理由就留空字符串",
     "· cond：他附加的**条件或保留**，≤16 字；没有就留空字符串",
@@ -335,16 +335,8 @@ export function clusterStances(question, rows, extracted, { maxCamps = 4 } = {})
   };
 }
 
-// 营标签：第一个分句；太长就截到 18 字并加省略号（截断不能停在半个词上）
-function shortLabel(claim) {
-  const first = String(claim || "").split(/[，,、；;。！？!?]/u)[0].trim();
-  const base = first.length >= 4 ? first : String(claim || "").trim();
-  if (base.length <= 18) return base;
-  let cut = base.slice(0, 18);
-  // 别停在半个英文单词/单个字母上（「…应把 A」这种）
-  cut = cut.replace(/\s+[A-Za-z0-9]$/u, "").replace(/[，,、；;：:\s]+$/u, "");
-  return `${cut}…`;
-}
+// 说明：原来这里有个 shortLabel()，会把营名截到 18 字加省略号。
+// 第三批按 D12 改成零截断（营名就是完整主张），它已经没有调用方，这里删掉。
 // 主张是不是「一个意思」——给测试和 UI 去重复用
 export function sameStance(a, b) {
   return overlap(bigrams(a), bigrams(b)) >= 0.5;
@@ -556,6 +548,6 @@ export function fallbackUserStance(question, profile = {}) {
     .find((item) => /不希望妥协|承受范围|时间精力|用途|调整余地|预算|约束/u.test(item));
   const tail = String(constraint || angle || "").replace(/^[^：:]*[：:]/u, "").trim();
   if (!tail) return null;
-  const claim = `${body}这件事，我先看能不能满足「${tail.slice(0, 16)}」`.slice(0, 40);
+  const claim = `${body}这件事，我先看能不能满足「${tail}」`;
   return { claim, why: tail.slice(0, 20), cond: "" };
 }

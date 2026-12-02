@@ -108,7 +108,9 @@ test("clusterPersonas 分出的组 label 为中文短语，不含「组N」，so
   const groups = clusterPersonas(posts, { maxGroups: 5 });
   assert.ok(groups.length >= 2, "开店样本应至少分出 2 组");
   for (const group of groups) {
-    assert.ok(group.label && group.label.length <= 16, "label 不超过 16 字");
+    // 第三批 D12：营名 / 主张零截断，长度不设上限（放不下交给 CSS 折行）
+    assert.ok(group.label && group.label.length > 0, "label 必须有内容");
+    assert.ok(!group.label.includes("…"), "营名不许再带省略号（零截断）");
     assert.ok(!/组\s*\d/.test(group.label), "label 不许出现「组N」");
     assert.ok(group.sourceIds.length >= 1 && group.sourceIds.length <= 5);
   }
@@ -308,7 +310,9 @@ test("stanceClause 取的是原文连续子串、长度可控、不以标点收�
 test("clusterPersonas 的 label 不出现半截话特征（不以虚词/标点收尾）", () => {
   const groups = clusterPersonas(posts, { maxGroups: 4 });
   for (const group of groups) {
-    assert.ok(group.label.length > 0 && group.label.length <= 16, `label 长度 ≤16：${group.label}`);
+    // 零截断：标签是「短标签·立场整句」，不许带省略号，也不许被砍成半截
+    assert.ok(group.label.length > 0, "label 必须有内容");
+    assert.ok(!group.label.includes("…"), `营名不许带省略号：${group.label}`);
     assert.ok(!/[，,、；;：:。！？]$/u.test(group.label), `label 不该以标点收尾：${group.label}`);
     assert.ok(!/^(这|那|但|而|所以|种|们)/u.test(group.label), `label 不该以残字开头：${group.label}`);
   }
