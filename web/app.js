@@ -7043,6 +7043,7 @@ function coverAvailable() {
 
 function playCoverIfNeeded(fromPage) {
   if (!coverAvailable()) return Promise.resolve();
+  if (window.ZhtanCover.seen()) return Promise.resolve();
   return window.ZhtanCover.play({ fromPage: !!fromPage, markSeen: true });
 }
 
@@ -13327,7 +13328,7 @@ function syncPetMenuItems() {
   const entryOnly = state.view === "entry";
   menu.querySelectorAll("li").forEach((item) => {
     const act = item.querySelector("button[data-act]");
-    item.hidden = entryOnly && (!act || act.dataset.act !== "enter");
+    item.hidden = entryOnly && (!act || (act.dataset.act !== "enter" && act.dataset.act !== "replay"));
   });
 }
 
@@ -14664,9 +14665,13 @@ async function init() {
   }
   renderEntry();
   renderResults();
+  const alreadySeen = coverAvailable() && window.ZhtanCover.seen();
   const pendingCover = document.documentElement.getAttribute("data-cover") === "pending"
     || (Boolean(launch.view) && launch.view !== "account" && coverAvailable());
-  if (pendingCover && coverAvailable()) {
+  if (alreadySeen) {
+    document.documentElement.removeAttribute("data-cover");
+    document.documentElement.classList.remove("zhtan-cover-open");
+  } else if (pendingCover && coverAvailable()) {
     await window.ZhtanCover.play({ fromPage: false, markSeen: true });
   }
   if (launch.view) await applyLaunchIntent(launch);
