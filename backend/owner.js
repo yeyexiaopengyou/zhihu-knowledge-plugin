@@ -236,3 +236,266 @@ export function buildOwnerAnswer(debate) {
     },
   };
 }
+
+// ===================== 第四幕：AI 思辨总结（1 次模型调用） =====================
+const ACT4_SYSTEM = [
+  "你是知探的圆桌思辨总结官。请通读整场辩驳的各方原帖依据与全部交锋记录，经由真正思考，替读者提炼一份高信息密度、可辅助决策的总结。",
+  "",
+  "硬原则：",
+  "1. 绝不和稀泥、绝不写「各有道理/因人而异」之类的空话，也绝不替读者硬判「谁赢了」。",
+  "2. 所有具体事实与依据必须忠于场上原帖和对话记录，绝不编造新案例或新数据。",
+  "3. personaId / from / sides 只能填写材料里真实存在的分身编号（如 p1、p2）。",
+  "4. 重点挖出「分歧背后的本质变量」和「什么具体条件下该倾向哪一派」。",
+  "",
+  "严格只输出一个 JSON 对象，不要 markdown 代码块或额外解释：",
+  '{"lead":"1-2句核心洞察（40-100字）","consensus":[{"text":"共同底线或前提","from":["p1","p2"]}],"coreDisagreements":[{"topic":"核心分歧点","essence":"分歧背后的本质变量","sides":["p1","p2"]}],"decisionBoundaries":[{"condition":"如果读者满足某具体条件","recommendation":"更应参考的思路与理由","personaId":"p1"}],"openQuestions":[{"question":"场上尚未覆盖的关键待核实问题","why":"为什么决定选择前要先弄清"}]}',
+].join("\n");
+
+function buildAct4UserPrompt(debate) {
+  const personas = (Array.isArray(debate?.personas) ? debate.personas : []).filter(Boolean);
+  const rounds = (Array.isArray(debate?.rounds) ? debate.rounds : []).filter(Boolean);
+  const byId = new Map(personas.map((p) => [p.personaId, p]));
+  const lines = [
+    `主问题：${textOf(debate?.topicQuery) || "未命名话题"}`,
+  ];
+  if (textOf(debate?.scenario)) {
+    lines.push(`读者情景问卷：${textOf(debate.scenario).slice(0, 400)}`);
+  }
+  lines.push("", "【各分身及其原帖依据】");
+  for (const p of personas) {
+    const summary = textOf(p.source?.summary).replace(/\s+/gu, " ").slice(0, 320);
+    const stance = textOf(p.headline || p.claim || p.stanceLabel || p.belief);
+    lines.push(`- ${p.personaId}（${p.name}｜立场：${stance}｜原帖：《${textOf(p.source?.title)}》）：${summary}`);
+  }
+  lines.push("", "【全场交锋记录】");
+  for (const round of rounds.slice(-16)) {
+    const text = textOf(round?.utterance?.text);
+    if (!text) continue;
+    if (round.byUser) {
+      const target = byId.get(round.target);
+      lines.push(`第 ${round.index} 轮 [读者插话 → ${target ? `${target.personaId} ${target.name}` : round.target}]：${text}`);
+    } else {
+      const att = byId.get(round.attacker);
+      const tgt = round.target === "user" ? { personaId: "user", name: "读者" } : byId.get(round.target);
+      const tag = round.utterance?.synthetic ? "（原帖摘录）" : "";
+      lines.push(`第 ${round.index} 轮 [${att ? `${att.personaId} ${att.name}` : round.attacker} → ${tgt ? `${tgt.personaId} ${tgt.name}` : round.target}]${tag}：${text}`);
+    }
+  }
+  lines.push("", "请基于以上完整讨论，输出第四幕结构化思辨总结 JSON。");
+  return lines.join("\n");
+}
+
+function parseJsonObject(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const cleaned = raw.replace(/```(?:json)?/giu, "").replace(/```/gu, "").trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch {
+    const match = cleaned.match(/\{[\s\S]*\}/u);
+    if (match) {
+      try {
+        const parsed = JSON.parse(match[0]);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+function normalizeAct4(parsed, personas) {
+  if (!parsed || typeof parsed !== "object") return null;
+  const byId = new Map(personas.map((p) => [p.personaId, p]));
+  const validIds = (arr) => (Array.isArray(arr) ? [...new Set(arr.map((id) => textOf(id)).filter((id) => byId.has(id)))] : []);
+  const lead = textOf(parsed.lead).slice(0, 220);
+
+  const consensus = (Array.isArray(parsed.consensus) ? parsed.consensus : [])
+    .map((item) => {
+      const text = textOf(typeof item === "string" ? item : item?.text).slice(0, 140);
+      if (text.length < 4) return null;
+      const from = validIds(item?.from);
+      return {
+        text,
+        from: from.length ? from : personas.map((p) => p.personaId),
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 3);
+
+  const coreDisagreements = (Array.isArray(parsed.coreDisagreements) ? parsed.coreDisagreements : [])
+    .map((item) => {
+      const topic = textOf(item?.topic).slice(0, 60);
+      const essence = textOf(item?.essence || item?.text).slice(0, 180);
+      if (!topic && essence.length < 6) return null;
+      const sideIds = validIds(item?.sides);
+      const sides = sideIds.map((id) => {
+        const p = byId.get(id);
+        return {
+          personaId: p.personaId,
+          name: p.name,
+          stance: textOf(p.headline || p.stanceLabel || p.belief),
+          sourceTitle: textOf(p.source?.title),
+          sourceUrl: textOf(p.source?.url),
+        };
+      });
+      return { topic: topic || "核心分歧", essence: essence || topic, sides };
+    })
+    .filter(Boolean)
+    .slice(0, 3);
+
+  const decisionBoundaries = (Array.isArray(parsed.decisionBoundaries) ? parsed.decisionBoundaries : [])
+    .map((item) => {
+      const condition = textOf(item?.condition || item?.when).slice(0, 100);
+      const recommendation = textOf(item?.recommendation || item?.then).slice(0, 160);
+      if (condition.length < 3 || recommendation.length < 4) return null;
+      const pid = textOf(item?.personaId);
+      const persona = byId.get(pid) || null;
+      return {
+        condition,
+        recommendation,
+        personaId: persona ? persona.personaId : "",
+        name: persona ? persona.name : "",
+        sourceContentId: persona ? textOf(persona.source?.contentId) : "",
+        sourceTitle: persona ? textOf(persona.source?.title) : "",
+        sourceUrl: persona ? textOf(persona.source?.url) : "",
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 4);
+
+  const openQuestions = (Array.isArray(parsed.openQuestions) ? parsed.openQuestions : [])
+    .map((item) => {
+      const question = textOf(typeof item === "string" ? item : item?.question).slice(0, 120);
+      if (question.length < 4) return null;
+      return { question, why: textOf(item?.why).slice(0, 120) };
+    })
+    .filter(Boolean)
+    .slice(0, 3);
+
+  const hasSubstance = lead.length >= 10
+    || coreDisagreements.length > 0
+    || decisionBoundaries.length > 0
+    || consensus.length > 0;
+  if (!hasSubstance) return null;
+
+  return { lead, consensus, coreDisagreements, decisionBoundaries, openQuestions };
+}
+
+function takeawaysFromAct4(act4) {
+  const out = [];
+  if (act4.lead) out.push(act4.lead);
+  for (const item of act4.consensus.slice(0, 1)) {
+    out.push(`共同底线：${item.text}`);
+  }
+  for (const item of act4.coreDisagreements.slice(0, 2)) {
+    out.push(`核心分歧（${item.topic}）：${item.essence}`);
+  }
+  for (const item of act4.decisionBoundaries.slice(0, 3)) {
+    const src = item.name ? `（参考 ${item.name} 原帖）` : "";
+    out.push(`决策边界 · ${item.condition} → ${item.recommendation}${src}`);
+  }
+  for (const item of act4.openQuestions.slice(0, 1)) {
+    out.push(`待核实盲区：${item.question}`);
+  }
+  return out;
+}
+
+function ruleAct4Fallback(base) {
+  return {
+    lead: base.lead,
+    consensus: base.consensus,
+    coreDisagreements: (base.openPoints || []).map((item) => ({
+      topic: `${item.a.name} vs ${item.b.name}`,
+      essence: item.reason,
+      sides: [
+        { personaId: item.a.personaId, name: item.a.name, stance: item.a.claim },
+        { personaId: item.b.personaId, name: item.b.name, stance: item.b.claim },
+      ],
+    })),
+    decisionBoundaries: (base.conditions || []).map((row) => ({
+      condition: row.when,
+      recommendation: row.then || "需结合该前提判断",
+      personaId: row.personaId || "",
+      name: row.name || "",
+      sourceContentId: "",
+      sourceTitle: "",
+      sourceUrl: "",
+    })),
+    openQuestions: [],
+  };
+}
+
+function raceTimeout(promise, ms) {
+  let timer = null;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve({ timedOut: true, value: null }), ms);
+  });
+  return Promise.race([
+    Promise.resolve(promise).then((value) => ({ timedOut: false, value })),
+    timeout,
+  ]).finally(() => { if (timer) clearTimeout(timer); });
+}
+
+// 异步第四幕 AI 思辨总结：消耗 1 次模型调用；无模型或超时时平滑退回规则版并如实标注 generatedBy。
+export async function buildOwnerAnswerAsync(debate, { llm = null, budgetMs = 12000 } = {}) {
+  const base = buildOwnerAnswer(debate);
+  const personas = (Array.isArray(debate?.personas) ? debate.personas : []).filter(Boolean);
+  const rounds = (Array.isArray(debate?.rounds) ? debate.rounds : []).filter(Boolean);
+  if (typeof llm !== "function") {
+    return { ...base, generatedBy: "rule", fallbackReason: "llm_unavailable", act4: ruleAct4Fallback(base), aiTakeaways: [] };
+  }
+  if (rounds.length === 0) {
+    return { ...base, generatedBy: "rule", fallbackReason: "no_rounds", act4: ruleAct4Fallback(base), aiTakeaways: [] };
+  }
+  const outcome = await raceTimeout(
+    llm({
+      system: ACT4_SYSTEM,
+      user: buildAct4UserPrompt(debate),
+      temperature: 0.4,
+      maxTokens: 700,
+    }),
+    Math.max(1000, Number(budgetMs) || 12000),
+  );
+  if (outcome.timedOut) {
+    return { ...base, generatedBy: "rule", fallbackReason: "timeout", act4: ruleAct4Fallback(base), aiTakeaways: [] };
+  }
+  const parsed = parseJsonObject(outcome.value);
+  const act4 = normalizeAct4(parsed, personas);
+  if (!act4) {
+    return {
+      ...base,
+      generatedBy: "rule",
+      fallbackReason: outcome.value ? "invalid_response" : "llm_unavailable",
+      act4: ruleAct4Fallback(base),
+      aiTakeaways: [],
+    };
+  }
+  const aiConditions = act4.decisionBoundaries.map((row) => ({
+    when: row.condition,
+    then: row.recommendation,
+    personaId: row.personaId,
+    name: row.name,
+    sourceTitle: row.sourceTitle,
+    sourceUrl: row.sourceUrl,
+  }));
+  const aiTakeaways = takeawaysFromAct4(act4);
+  return {
+    ...base,
+    generatedBy: "llm",
+    fallbackReason: null,
+    lead: act4.lead || base.lead,
+    consensus: act4.consensus.length ? act4.consensus : base.consensus,
+    conditions: aiConditions.length ? aiConditions : base.conditions,
+    act4,
+    aiTakeaways,
+    stats: {
+      ...base.stats,
+      consensus: act4.consensus.length || base.stats.consensus,
+      conditions: aiConditions.length || base.stats.conditions,
+      disagreements: act4.coreDisagreements.length,
+      openQuestions: act4.openQuestions.length,
+    },
+  };
+}

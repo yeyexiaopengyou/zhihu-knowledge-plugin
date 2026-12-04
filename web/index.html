@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN" data-theme="warm" data-surface="zhihu">
 <head>
   <meta charset="UTF-8" />
@@ -8,11 +8,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261204e" />
+  <link rel="stylesheet" href="./styles.css?v=20261204f" />
   <link rel="stylesheet" href="./cardtape.css?v=20261203f" />
   <link rel="stylesheet" href="./cover.css?v=20261121e" />
-  <link rel="stylesheet" href="./debate-stage.css?v=30" />
-  <link rel="stylesheet" href="./debate-stage-themes.css?v=6" />
+  <link rel="stylesheet" href="./debate-stage.css?v=32" />
+  <link rel="stylesheet" href="./debate-stage-themes.css?v=7" />
   <link rel="stylesheet" href="./debate-collect.css?v=1" />
   <link rel="stylesheet" href="./owner-card.css?v=4" />
 </head>
@@ -115,6 +115,7 @@
         <h1 id="results-query" class="query-title"></h1>
         <div id="result-angles" class="result-angles" aria-label="已生效视角"></div>
         <p id="results-scenario" hidden></p>
+        <p id="angle-impact" role="status" hidden></p>
         <div id="kw-bar" class="kw-bar" hidden>
           <div id="kw-list" class="kw-list" role="list" aria-label="关键词，从左到右重要程度逐渐降低，可拖动调整"></div>
           <div class="kw-note">拖动调整权重，越靠左越重要
@@ -497,9 +498,9 @@
   </div>
 
   <script src="./pixel-hero.js?v=4"></script>
-  <script src="./debate-stage.js?v=39"></script>
+  <script src="./debate-stage.js?v=41"></script>
   <script src="./cover.js?v=20261125b"></script>
-  <script src="./app.js?v=20261204e"></script>
+  <script src="./app.js?v=20261204f"></script>
   <script src="./debate-collect.js?v=3"></script>
   <dialog id="tape-dialog" class="pane" aria-labelledby="tape-title">
     <h2 id="tape-title">选择要保存的片段</h2>
@@ -590,6 +591,6 @@
 
   <script src="./owner-card.js?v=20261204a"></script>
   <script src="./cardtape.js?v=20261203f"></script>
-  <script src="./tapes.js?v=20261121b"></script>
+  <script src="./tapes.js?v=20261204a"></script>
 </body>
 </html>

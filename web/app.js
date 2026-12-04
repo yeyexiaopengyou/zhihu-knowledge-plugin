@@ -1023,32 +1023,6 @@ function compactText(value) {
   return String(value || "").replace(/\s+/g, " ").trim();
 }
 
-function queryKeywords(query) {
-  const parts = String(query || "")
-    .split(/[\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》\/\\|]+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-  const seen = new Set();
-  const keys = [];
-  const add = (word) => {
-    const token = String(word || "").trim();
-    if (!token || token.length < 2 || QUERY_STOP_WORDS.has(token)) return;
-    if (!isNounKeyword(token)) return;
-    const id = token.toLocaleLowerCase();
-    if (seen.has(id)) return;
-    seen.add(id);
-    keys.push(token);
-  };
-  parts.forEach((part) => {
-    add(part);
-    if (/^[\u4e00-\u9fff]+$/.test(part) && part.length >= 4) {
-      for (let i = 0; i + 2 <= part.length; i += 2) add(part.slice(i, i + 2));
-      if (part.length % 2 === 1) add(part.slice(-2));
-    }
-  });
-  return keys;
-}
-
 const KW_FUNCTION = new Set([
   ...QUERY_STOP_WORDS,
   "什么", "怎么", "如何", "是否", "可以", "一下", "这个", "那个", "问题", "请问",
@@ -1060,11 +1034,9 @@ const KW_FUNCTION = new Set([
   "里面", "方面", "情况", "时候", "地方", "东西", "自己", "我们", "你们", "他们",
   "现在", "已经", "一种", "一些", "一起", "一直", "一手", "不要", "没有",
   "之后", "之前", "以后", "以前", "然后", "为了", "对于", "关于", "通过",
-  "之间", "其中",
+  "之间", "其中", "被", "把", "去", "后", "前", "不", "多", "所", "刚", "不再", "不向",
   "一个", "这种", "那种", "这样", "那样", "这么", "那么", "这个", "那个",
 ]);
-
-const KW_GENERIC = KW_FUNCTION;
 
 const KW_NOUNS = new Set([
   "跨境通勤", "亲身经历", "事实与进展", "风险与代价", "不同看法", "原因分析", "方法建议",
@@ -1075,6 +1047,7 @@ const KW_NOUNS = new Set([
   "房价", "楼价", "楼盘", "物业",
   "年轻人", "楼市", "二手车", "驾照", "车位",
   "程序员", "美军", "贫铀弹", "劣化铀",
+  "经济下行期", "经济下行", "粤港澳大湾区", "跨境", "英伟达", "以太网", "坠亡",
 ]);
 
 const KW_VERBS = new Set([
@@ -1095,17 +1068,10 @@ const KW_MEASURE = new Set([
   "吨", "岁", "个", "次", "台", "件", "条", "张", "辆", "座", "所", "家", "间",
   "遍", "趟", "名", "杯", "碗", "份", "套", "圈", "层", "步", "项", "期", "届",
   "米", "斤", "克", "升", "度", "倍", "本", "篇", "只", "支", "棵", "颗", "粒",
-  "公斤", "千克", "公里", "千米", "厘米", "毫升",
+  "公斤", "千克", "公里", "千米", "厘米", "毫升", "兆", "万亿", "日", "级",
 ]);
-const KW_NUMERALS = new Set("一二三四五六七八九十百千万两零半0123456789".split(""));
 const KW_VERB_CHARS = new Set("买卖开关租住吃喝走看找换转办报读考打跑乘骑退订选购置投存取汇缴申签备挂搬拍住".split(""));
-const KW_NOUN_SUFFIX = new Set("房店铺屋楼馆场站园街路巷港口岸证卡费税险餐饭菜业市镇村区湾岛山河湖海线网课班车船机票门厦宅岗塔桥咀价盘员人".split(""));
-
-const KW_PUNCT = /^[\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+$/;
-
-function keywordDictTerms() {
-  return [...KW_NOUNS, ...KW_VERBS].filter((word) => word.length >= 2);
-}
+const KW_NOUN_SUFFIX = new Set("房店铺屋楼馆场站园街路巷港口岸证卡费税险餐饭菜业市镇村区湾岛山河湖海线网课班车船机票门厦宅岗塔桥咀价盘员人县省州乡症期长".split(""));
 
 function isFunctionWord(word) {
   const token = String(word || "").trim();
@@ -1114,17 +1080,12 @@ function isFunctionWord(word) {
   return false;
 }
 
-function isNumeralToken(word) {
-  const token = String(word || "").trim();
-  return /^\d+$/.test(token) || (token.length >= 1 && [...token].every((ch) => KW_NUMERALS.has(ch)));
-}
-
 function isQuantity(word) {
   const token = String(word || "").replace(/\s+/g, "");
-  if (!token || token.length < 2) return false;
-  if (/^(?:\d+|[一二三四五六七八九十百千万两零半]+)[万亿]?$/.test(token)) return true;
-  const hit = token.match(/^((?:\d+|[一二三四五六七八九十百千万两零半]+))(.+)$/);
-  return Boolean(hit && isNumeralToken(hit[1]) && KW_MEASURE.has(hit[2]));
+  if (token.length < 2) return false;
+  if (KW_NUMBER.test(token)) return true;
+  const match = token.match(/^(\d+(?:\.\d+)?|[一二三四五六七八九十百千万两零半]+)(.+)$/u);
+  return Boolean(match && KW_MEASURE.has(match[2]));
 }
 
 function isNounWord(word) {
@@ -1139,25 +1100,12 @@ function isNounWord(word) {
   return false;
 }
 
-function isVerbWord(word) {
-  const token = String(word || "").trim();
-  if (!token || isFunctionWord(token)) return false;
-  if (KW_VERBS.has(token)) return true;
-  if (token.length === 1 && KW_VERB_CHARS.has(token)) return true;
-  if (token.length === 2 && KW_VERB_CHARS.has(token[0]) && KW_NOUN_SUFFIX.has(token[1])) return true;
-  return false;
-}
-
-function isContentKeyword(word) {
-  return isQuantity(word) || isVerbWord(word) || isNounWord(word);
-}
-
 /* 结果页关键词只保留名词性成分：虚词、形容词、纯动词一律剔除。
    两点例外，否则「手里有 50 万，要不要辞职去开店？」这种问句会把关键词栏清空：
    - 数量短语（50万、三年）在中文里是名词性的，保留；
    - 「辞职 / 考研」这类动宾式在句子里当话题名词用，也保留。 */
 const KW_TOPIC_VERBS = new Set([
-  "辞职", "考研", "考公", "跳槽", "转行", "创业", "留学", "移民", "加班", "内卷", "躺平",
+  "辞职", "考研", "考公", "读研", "跳槽", "转行", "创业", "留学", "移民", "加班", "内卷", "躺平",
   "减肥", "健身", "结婚", "离婚", "生娃", "养老", "理财", "存钱", "攒钱", "省钱",
   "出国", "回国", "返乡", "转学", "退学", "休学", "复读", "二战",
 ]);
@@ -1202,120 +1150,90 @@ function isNounKeyword(word) {
   return isNounWord(token);
 }
 
-function segmentQueryWords(query) {
-  const q = compactText(query);
-  if (!q) return [];
-  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
-    try {
-      const seg = new Intl.Segmenter("zh-Hans", { granularity: "word" });
-      return [...seg.segment(q)].map((item) => item.segment).filter((part) => part && !/^[\s]+$/.test(part));
-    } catch (err) {
-      /* fall through */
+const KW_DICTIONARY = [...new Set([...KW_NOUNS, ...KW_VERBS, ...KW_TOPIC_VERBS, "生物系"])].sort((a, b) => b.length - a.length);
+const KW_WHOLE = /《([^》]+)》|“([^”]+)”|‘([^’]+)’|"([^"]+)"|[\p{Script=Latin}0-9]+(?:[._-][\p{Script=Latin}0-9]+)*(?:\+\+|#)?/gu;
+const KW_NUMBER = /^(?:\d+(?:\.\d+)?|[一二三四五六七八九十百千万两零半]+)$/u;
+const KW_HAN = /^\p{Script=Han}+$/u;
+const KW_SUFFIX = /^[省市区县州镇乡村网症期长]$/u;
+const KW_SURNAME = /^[王李张刘陈杨黄赵吴周徐孙马朱胡林何郭高罗郑梁宋谢唐许韩邓曹彭曾肖田董袁潘于蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱戴严莫孔汤向常武乔]$/u;
+const KW_NAME_CONTEXT = /^(?:(?:已|刚|将|近日|已经|突然))?(?:离职|辞职|卸任|就任|出任|当选|去世|回应)/u;
+const KW_LATIN = /^\p{Script=Latin}/u;
+const KW_VERSION = /^\d+(?:\.\d+)*(?:[a-z]\d*)?$/iu;
+const KW_ASCII_SUFFIX = /^[a-z]$/iu;
+
+function keywordTokens(query) {
+  const tokens = [];
+  const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("zh-Hans", { granularity: "word" }) : null;
+  const addWords = (text, offset) => {
+    if (segmenter) {
+      for (const { segment, index, isWordLike } of segmenter.segment(text)) {
+        if (isWordLike) tokens.push({ word: segment, start: offset + index, end: offset + index + segment.length });
+      }
+    } else {
+      for (const { 0: word, index } of text.matchAll(/[\p{L}\p{N}]+/gu)) {
+        tokens.push({ word, start: offset + index, end: offset + index + word.length, unsegmented: true });
+      }
     }
+  };
+  let end = 0;
+  for (const match of query.matchAll(KW_WHOLE)) {
+    addWords(query.slice(end, match.index), end);
+    end = match.index + match[0].length;
+    const quoted = match.slice(1).find(part => part !== undefined);
+    tokens.push({ word: (quoted ?? match[0]).trim(), start: match.index, end, quoted: quoted !== undefined, technical: quoted === undefined && KW_LATIN.test(match[0]) });
   }
-  return q.split(/([\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+)/).filter(Boolean);
-}
-
-function nextContentToken(tokens, i) {
-  for (let j = i + 1; j < tokens.length; j += 1) {
-    if (!/^[\s]+$/.test(tokens[j]) && !/^[，。！？、；：,.!?]+$/.test(tokens[j])) return { token: tokens[j], index: j };
-  }
-  return null;
-}
-
-function mergeKeywordTokens(tokens) {
-  const dict = keywordDictTerms().sort((a, b) => b.length - a.length);
-  const out = [];
-  for (let i = 0; i < tokens.length; i += 1) {
-    const cur = tokens[i];
-    if (KW_PUNCT.test(cur)) continue;
-
-    let joined = "";
-    let dictHit = null;
-    for (let j = i; j < tokens.length && j - i < 6; j += 1) {
-      if (KW_PUNCT.test(tokens[j])) break;
-      joined += tokens[j];
-      if (dict.some((term) => term === joined)) dictHit = { token: joined, index: j };
-    }
-    if (dictHit) {
-      out.push(dictHit.token);
-      i = dictHit.index;
-      continue;
-    }
-
-    const next = nextContentToken(tokens, i);
-    if (next && isNumeralToken(cur) && KW_MEASURE.has(next.token)) {
-      out.push(`${cur}${next.token}`.replace(/\s+/g, ""));
-      i = next.index;
-      continue;
-    }
-    if (next && cur.length === 1 && isVerbWord(cur) && (isNounWord(next.token) || KW_NOUN_SUFFIX.has(next.token))) {
-      out.push(`${cur}${next.token}`);
-      i = next.index;
-      continue;
-    }
-    if (next && KW_ADJECTIVES.has(cur) && isNounWord(next.token)) {
-      out.push(`${cur}${next.token}`);
-      i = next.index;
-      continue;
-    }
-    out.push(cur);
-  }
-  return out;
+  addWords(query.slice(end), end);
+  return tokens;
 }
 
 function extractRankKeywords(query) {
   const q = compactText(query);
-  if (q.length < 2) return [];
-  const found = [];
-  const seen = new Set();
-  const add = (word) => {
-    const token = String(word || "").trim();
-    if (!token || token.length < 2 || isFunctionWord(token)) return;
-    if (!isNounKeyword(token)) return;
-    const id = token.toLocaleLowerCase();
-    if (seen.has(id)) return;
-    seen.add(id);
-    found.push(token);
-  };
-
-  const used = new Array(q.length).fill(false);
-  keywordDictTerms()
-    .sort((a, b) => b.length - a.length)
-    .forEach((term) => {
-      let from = 0;
-      while (from <= q.length - term.length) {
-        const at = q.indexOf(term, from);
-        if (at < 0) break;
-        let overlap = false;
-        for (let k = 0; k < term.length; k += 1) {
-          if (used[at + k]) { overlap = true; break; }
+  const tokens = keywordTokens(q);
+  const byEnd = new Map(tokens.map((token, i) => [token.end, i]));
+  const found = new Map();
+  for (let i = 0; i < tokens.length; i += 1) {
+    const { word, start, end, quoted, technical, unsegmented } = tokens[i];
+    let protectedTerm = quoted || technical || unsegmented;
+    const next = tokens[i + 1];
+    let keyword = word;
+    // Merge only whole segments. Never jump over punctuation to form a keyword.
+    const compound = !quoted && KW_DICTIONARY.find(term =>
+      q.startsWith(term, start) && byEnd.has(start + term.length) && isNounKeyword(term));
+    if (compound) {
+      keyword = compound;
+      i = byEnd.get(start + compound.length);
+    } else if (!quoted && next && !next.quoted) {
+      if (KW_NUMBER.test(word) && KW_MEASURE.has(next.word) && !q.slice(end, next.start).trim()) {
+        keyword = word + next.word;
+        i += 1;
+      } else if (q.slice(end, next.start) === " " && KW_LATIN.test(word) && KW_VERSION.test(next.word) &&
+        !KW_MEASURE.has(tokens[i + 2]?.word)) {
+        keyword = q.slice(start, next.end);
+        i += 1;
+      } else if (end === next.start && KW_HAN.test(word) && !KW_FUNCTION.has(word)) {
+        if (KW_SUFFIX.test(next.word) || (word.length >= 2 && KW_ASCII_SUFFIX.test(next.word)) ||
+          (KW_SURNAME.test(word) && next.word.length === 2 && KW_HAN.test(next.word) &&
+            KW_NAME_CONTEXT.test(q.slice(next.end)))) {
+          keyword += next.word;
+          protectedTerm ||= KW_ASCII_SUFFIX.test(next.word);
+          i += 1;
+        } else if (word.length === 1 && /^\p{Script=Han}$/u.test(next.word)) {
+          const third = tokens[i + 2];
+          if (third && next.end === third.start && !third.quoted && !isFunctionWord(next.word) &&
+              (/^[省市区县镇乡村]$/u.test(third.word) ||
+               (KW_SURNAME.test(word) && /^\p{Script=Han}$/u.test(third.word) && KW_NAME_CONTEXT.test(q.slice(third.end))))) {
+            keyword = q.slice(start, third.end);
+            i += 2;
+          }
         }
-        if (!overlap) {
-          add(term);
-          for (let k = 0; k < term.length; k += 1) used[at + k] = true;
-        }
-        from = at + 1;
       }
-    });
-
-  mergeKeywordTokens(segmentQueryWords(q)).forEach((word) => {
-    if (word.startsWith("如果") && word.length > 2) return;
-    add(word);
-  });
-  if (!found.length) {
-    queryKeywords(q).forEach((word) => add(word));
+    }
+    if (!/[\p{L}\p{N}]/u.test(keyword) || (!quoted && (keyword.length < 2 || isFunctionWord(keyword)))) continue;
+    if (!protectedTerm && !isNounKeyword(keyword)) continue;
+    const key = keyword.toLocaleLowerCase();
+    if (!found.has(key)) found.set(key, keyword);
   }
-  const covered = found.filter((word) => !found.some((other) => other !== word && other.includes(word) && other.length > word.length));
-  covered.sort((a, b) => {
-    const ia = q.indexOf(a);
-    const ib = q.indexOf(b);
-    const posA = ia < 0 ? 999 : ia;
-    const posB = ib < 0 ? 999 : ib;
-    if (b.length !== a.length) return b.length - a.length;
-    return posA - posB;
-  });
-  return covered.slice(0, 8);
+  return [...found.values()].sort((a, b) => b.length - a.length).slice(0, 8);
 }
 
 /* ---------------- 卡带 → 用这张的关键词再探一次 ---------------- */
@@ -1408,7 +1326,7 @@ function syncRankKeywords(query, force) {
     state.keywordSourceQuery = "";
     return;
   }
-  if (!force && state.keywordSourceQuery === next && (state.rankKeywords || []).length) return;
+  if (!force && state.keywordSourceQuery === next) return;
   pinnedKeyword = hoveredKeyword = "";
   state.defaultRankKeywords = extractRankKeywords(next);
   state.rankKeywords = state.defaultRankKeywords.slice();
@@ -1416,10 +1334,10 @@ function syncRankKeywords(query, force) {
 }
 
 function activeKeywords(query) {
-  if ((state.rankKeywords || []).length && state.keywordSourceQuery === String(query || "").trim()) {
+  if (state.keywordSourceQuery === String(query || "").trim()) {
     return state.rankKeywords.slice();
   }
-  return queryKeywords(query);
+  return extractRankKeywords(query);
 }
 
 let kwDrag = null;
@@ -1479,8 +1397,9 @@ function renderKwBar() {
   if (!bar || !list) return;
   clearKwDrag();
   const keys = state.rankKeywords;
-  bar.hidden = !keys.length;
-  $("kw-reset").hidden = !keys.some((word, i) => word !== state.defaultRankKeywords[i]);
+  bar.hidden = !state.keywordSourceQuery;
+  $("kw-reset").hidden = keys.length === state.defaultRankKeywords.length &&
+    keys.every((word, i) => word === state.defaultRankKeywords[i]);
   list.replaceChildren();
   keys.forEach((word, i) => {
     /* 用 div 而不是 button：里面还要放一个删除按钮，button 套 button 是非法的 */
@@ -1517,7 +1436,7 @@ function renderKwBar() {
       e.preventDefault();
       removeKwWord(word);
     };
-    pill.append(handle, makeEl("span", "n"), document.createTextNode(word), del);
+    pill.append(handle, makeEl("span", "n"), setText(makeEl("span", "kw-label"), word), del);
     list.append(pill);
   });
   numberKwPills(list);
@@ -3004,13 +2923,14 @@ async function startQuestionnaire(raw, launch) {
     showView("questionnaire");
     return;
   }
+  const previousSort = questionnaireFlow?.query === query ? state.sort : "default";
   questionnaireFlow?.controller?.abort();
   const flow = { query, launch, controller: new AbortController() };
   questionnaireFlow = flow;
   workbenchSeq++;
   resetDebateSlot();
   state.posts = [];
-  state.sort = "default";
+  state.sort = previousSort;
   state.savedOnly = false;
   state.activePostId = "";
   state.selectedTags.clear();
@@ -3055,7 +2975,7 @@ async function showQuestionnaireResults(flow) {
   $("questionnaire-retry").hidden = true;
   setText($("questionnaire-status"), "正在根据问卷答案筛选知乎帖子…");
   try {
-    const matched = await questionnaireRequest("posts", "POST", { topicKey: result.topic.key, expectedRevision: saved.revision }, flow);
+    const matched = await questionnaireRequest("posts", "POST", { topicKey: result.topic.key, expectedRevision: saved.revision, sort: "default" }, flow);
     if (questionnaireFlow !== flow) return;
     if (matched.meta.status === "unavailable") throw new Error("知乎帖子检索暂时不可用，已保存答案，可以重试筛选。");
     state.posts = matched.items.flatMap(item => {
@@ -3069,7 +2989,7 @@ async function showQuestionnaireResults(flow) {
     flow.defaultTab = flow.personalized ? "situation" : "timeline";
     flow.manualTab = false;
     state.contrastDim = flow.defaultTab;
-    state.sort = flow.personalized ? "match" : "default";
+    if (!flow.personalized && state.sort === "match") state.sort = "default";
     flow.result.context = saved;
     state.selectedTags.clear();
     state.savedOnly = false;
@@ -3149,7 +3069,7 @@ async function skipQuestionnaire(note) {
     }
     flow.complete = true;
     renderEntry();
-    state.sort = "default";
+    if (state.sort === "match") state.sort = "default";
     state.contrastDim = "timeline";
     state.selectedTags.clear();
     state.savedOnly = false;
@@ -7848,18 +7768,18 @@ function normalizeTopics(data) {
   return [normalizeTopic(root)];
 }
 
-function visiblePosts() {
+function visiblePosts(sort = state.sort) {
   let list = state.posts.slice();
   if (state.selectedTags.size) {
     list = list.filter(post => state.selectedTags.has(postCategory(post)));
   }
   if (state.savedOnly) list = list.filter(post => savedComparisons.has(comparisonKey(post)));
-  if (state.sort === "time") {
+  if (sort === "time") {
     list.sort((a, b) => postTime(b) - postTime(a) || compareKeywordRank(a, b));
-  } else if (state.sort === "votes") {
+  } else if (sort === "votes") {
     list.sort((a, b) => (b.voteUpCount || 0) - (a.voteUpCount || 0) || compareKeywordRank(a, b));
   } else {
-    list.sort((a, b) => (state.sort === "match" ? (b.matching?.match_score ?? (b.matching?.rating || 0) * 20) - (a.matching?.match_score ?? (a.matching?.rating || 0) * 20) : 0)
+    list.sort((a, b) => (sort === "match" ? (b.matching?.match_score ?? (b.matching?.rating || 0) * 20) - (a.matching?.match_score ?? (a.matching?.rating || 0) * 20) : 0)
       || compareKeywordRank(a, b) || mixedScore(b) - mixedScore(a));
   }
   return list;
@@ -10682,10 +10602,10 @@ function selectedAngles(flow) {
   const choices = [];
   for (const q of flow?.result?.questionnaire?.questions || []) {
     for (const o of q.options) if (flow.selections?.[q.id]?.includes(o.id)) {
-      choices.push({ key: q.id, id: o.id, text: (q.title === "关注重点" ? "关注" : q.title || q.text) + "：" + o.label });
+      choices.push({ key: q.id, id: o.id, questionId: q.id, label: o.label, text: (q.title === "关注重点" ? "关注" : q.title || q.text) + "：" + o.label });
     }
   }
-  return [...choices, ...(flow?.custom_angles || []).map(text => ({ key: null, id: text, text: "补充：" + text }))];
+  return [...choices, ...(flow?.custom_angles || []).map((text, index) => ({ key: null, id: text, questionId: "custom:" + index, label: text, text: "补充：" + text }))];
 }
 
 function renderResultAngles() {
@@ -10809,10 +10729,69 @@ window.ZhitanCardBridge = {
   },
 };
 
+function matchedAngles(post) {
+  const match = post?.matching;
+  if (!match || !questionnaireFlow?.personalized || questionnaireFlow.query !== state.query) return [];
+  const angles = selectedAngles(questionnaireFlow);
+  const factors = match.matchedFactors || [];
+  return angles.flatMap(angle => {
+    const sameLabel = angles.filter(other => other.label === angle.label).length;
+    const candidates = factors.filter(f => f.value === angle.label);
+    const factor = candidates.find(f => {
+      if (f.questionId && f.questionId !== angle.questionId) return false;
+      if (f.factorId) return f.factorId === angle.questionId || f.factorId === angle.questionId + ":" + angle.id;
+      return f.questionId === angle.questionId || sameLabel === 1;
+    });
+    // Older responses may only carry labels. An ambiguous label cannot identify a dimension.
+    if (!factor && !(sameLabel === 1 && !candidates.length && match.matched_dimensions?.includes(angle.label))) return [];
+    return [{ ...angle, factor, displayLabel: sameLabel > 1 ? angle.text : angle.label }];
+  });
+}
+
+function appendAngleEvidence(container, post, promotion = 0) {
+  if (!post?.matching || !questionnaireFlow?.personalized || questionnaireFlow.query !== state.query) return;
+  const hits = matchedAngles(post);
+  const box = makeEl("div", "result-hit");
+  if (!hits.length) {
+    box.textContent = "现有摘要与所选关注点联系较弱，保留作背景参考。";
+  } else {
+    if (promotion > 0) box.append(setText(makeEl("strong"), "比综合排序提前 " + promotion + " 位"));
+    for (const angle of hits) {
+      const factor = angle.factor;
+      const line = makeEl("div");
+      line.append(setText(makeEl("strong"), angle.displayLabel));
+      if (factor?.evidenceQuote) {
+        const source = factor.evidenceField === "title" ? "标题" : factor.evidenceField === "summary" ? "摘要" : "来源";
+        line.append(document.createTextNode(" · " + source + (factor.method === "lexical" ? "提到" : "依据") + "「" + factor.evidenceQuote + "」"));
+      }
+      box.append(line);
+    }
+  }
+  container.append(box);
+}
+
 function renderCards() {
   clearArcadeBayerHovers();
   const list = $("result-list");
   const posts = visiblePosts();
+  const impact = $("angle-impact");
+  const personal = questionnaireFlow?.personalized && questionnaireFlow.query === state.query;
+  const byMatch = personal && state.sort === "match";
+  const baseline = byMatch ? visiblePosts("default") : [];
+  if (impact) {
+    impact.hidden = !personal;
+    if (personal) {
+      const labels = selectedAngles(questionnaireFlow).map(a => a.label);
+      const matched = posts.filter(p => matchedAngles(p).length);
+      const promoted = matched.filter(p => baseline.indexOf(p) > posts.indexOf(p)).length;
+      const sortLabel = SORTS.find(s => s.id === state.sort)?.label || "综合";
+      const effect = byMatch
+        ? (promoted ? "按匹配度查看时，" + promoted + " 篇比综合排序更靠前" : "按匹配度查看时，命中帖子的名次没有提前")
+        : "当前按「" + sortLabel + "」展示，可切换到「按视角匹配度」";
+      impact.textContent = "你关注" + labels.slice(0, 2).map(s => "「" + s + "」").join("、") +
+        (labels.length > 2 ? "等 " + labels.length + " 项" : "") + "，当前列表有 " + matched.length + " 篇命中。" + effect + "。";
+    }
+  }
   const empty = $("empty-filter");
   empty.classList.toggle("hidden", posts.length > 0);
   if (!state.posts.length) {
@@ -10822,7 +10801,7 @@ function renderCards() {
   }
   const warmMotion = captureWarmResultCards(list);
   list.replaceChildren();
-  posts.forEach((post) => {
+  posts.forEach((post, position) => {
     const article = makeEl("article", "post-preview");
     article.id = `post-${post.contentId}`;
     article.dataset.id = String(post.contentId);
@@ -10868,13 +10847,7 @@ function renderCards() {
       listEl.append(li);
     }
     if (listEl.childElementCount) article.append(listEl);
-    const hits = match?.matched_dimensions ?? (match?.matchedFactors || []).map(f => f.value);
-    if (questionnaireFlow?.personalized && hits.length) {
-      const evidence = makeEl("p", "result-hit");
-      evidence.textContent = "命中你的关注：" + hits.join(" · ");
-      evidence.title = (match.matchedFactors || []).map(f => f.evidenceQuote).filter(Boolean).join("\n");
-      article.append(evidence);
-    }
+    appendAngleEvidence(article, post, byMatch ? baseline.indexOf(post) - position : 0);
     const foot = makeEl("div", "result-actions");
     const source = makeEl("span", "result-source");
     source.textContent = "来源：" + (post.source_question || post.title || "知乎");
@@ -11129,7 +11102,14 @@ function fillWorkbench(post) {
   const author = makeEl("strong");
   setText(author, post.authorName || "");
   if (post.authorName) authorWrap.append(author);
-  card.append(title, summaryLabel, summary);
+  card.append(title);
+  const resultPost = state.posts.find(item => item.contentId === post.contentId);
+  if (resultPost?.matching && questionnaireFlow?.personalized && questionnaireFlow.query === state.query) {
+    const focus = selectedAngles(questionnaireFlow).map(angle => angle.label).join("、");
+    card.append(setText(makeEl("p", "post-summary-label"), "按你的问卷读这篇 · " + focus));
+    appendAngleEvidence(card, resultPost);
+  }
+  card.append(summaryLabel, summary);
   if (post.authorName) card.append(authorWrap);
   const href = safeHttpUrl(post.url);
   if (href) {
@@ -12260,6 +12240,8 @@ async function requestDebateStart(seq) {
   debateCtl.debate = debate;
   debateCtl.nextIndex = 1;
   debateCtl.finished = false;
+  debateCtl.ownerAuto = false;
+  debateCtl.ownerSummary = null;
   debateCtl.total = debateRoundTotal(debate);
   debateCtl.sides = {};
   debateCtl.prefetch = null;
@@ -15631,18 +15613,65 @@ init();
             && typeof mounted.stage.applyStamps === "function") {
             mounted.stage.applyStamps(round.retroStamps);
           }
-          // 终局：按住轮次控件、写一句结果，并把「AI 帖主总结」自动点一次
-          if (round.hpOver) {
+          // 终局：无论血条判负、打满 8 轮还是提前收束，都在辩驳舞台内直接端出「第四幕 · AI 思辨总结」
+          var totalRounds = Number(debateCtl.total || (debateCtl.debate && debateCtl.debate.roundTotal) || 8);
+          var isEnd = Boolean(round.hpOver || round.earlyConverged || (Number(round.index) >= totalRounds));
+          if (isEnd) {
+            if (typeof stopDebateAutoplay === "function") stopDebateAutoplay();
             debateCtl.finished = true;
-            const winner = round.hpWinner && debateCtl.debate
+            var winner = round.hpWinner && debateCtl.debate
               ? ((debateCtl.debate.stance?.camps || []).find((c) => c.campId === round.hpWinner) || {}).label
               : "";
-            setDebateStatus(winner ? `终局：${winner} 赢下这一局。` : "终局：场上只剩一派。");
+            var endReason = round.earlyConverged
+              ? "本场讨论因模型繁忙提前收束 · 正在整理最终结论"
+              : (winner ? `本场辩驳已结束（${winner} 占优）` : "本场深度辩驳已结束");
+            setDebateStatus(endReason + "，正在生成第四幕 AI 总结…");
             syncDebateControls();
-            if (!debateCtl.ownerAuto) {
+            if (!debateCtl.ownerAuto && mounted && mounted.stage && typeof mounted.stage.showConclusion === "function") {
               debateCtl.ownerAuto = true;
-              const ownerBtn = document.querySelector(".owner-answer-btn");
-              if (ownerBtn && !ownerBtn.disabled) ownerBtn.click();
+              var currentDebateId = debateCtl.debate && debateCtl.debate.debateId;
+              var stageRef = mounted.stage;
+              var loadAct4 = function () {
+                if (!debateCtl.debate || debateCtl.debate.debateId !== currentDebateId) return;
+                if (typeof stageRef.showConclusionLoading === "function") {
+                  stageRef.showConclusionLoading(endReason);
+                }
+                setDebateStatus("本场辩驳已结束，正在由 AI 生成第四幕思辨总结…");
+                gatewayPost("/api/debate/conclude", { debate: debateCtl.debate }).then(function (res) {
+                  if (!debateCtl.debate || debateCtl.debate.debateId !== currentDebateId) return;
+                  var saveCb = function () {
+                    var btn = document.querySelector(".dm-digest") || document.getElementById("tape-debate");
+                    if (window.ZhitanTapes && typeof window.ZhitanTapes.debate === "function" && btn) {
+                      window.ZhitanTapes.debate(btn);
+                    }
+                  };
+                  if (!res || !res.ok || !res.data) {
+                    setDebateStatus("本场辩驳已结束（终局 AI 总结请求失败，可点击卡片重试）。");
+                    stageRef.showConclusion(null, {
+                      reasonText: endReason,
+                      errorMessage: (res && res.message) || "终局 AI 总结暂时繁忙，请点击下方按钮重试。",
+                      onRetry: loadAct4,
+                      onSaveTape: saveCb,
+                    });
+                    return;
+                  }
+                  debateCtl.ownerSummary = res.data;
+                  if (res.data.generatedBy === "llm") {
+                    debateCtl.debate = { ...debateCtl.debate, act4Summary: res.data };
+                  }
+                  setDebateStatus(
+                    res.data.generatedBy === "llm"
+                      ? "本场辩驳已结束 · 第四幕 AI 思辨总结已生成。"
+                      : "本场辩驳已结束 · 已展示规则整理结论（可点击重试 AI 总结）。",
+                  );
+                  stageRef.showConclusion(res.data, {
+                    reasonText: endReason,
+                    onRetry: loadAct4,
+                    onSaveTape: saveCb,
+                  });
+                });
+              };
+              loadAct4();
             }
           }
         }

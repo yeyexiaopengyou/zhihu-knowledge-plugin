@@ -170,6 +170,34 @@ test('429但配额仍有余额时仅报限流，不能宣布每日额度耗尽',
   }});
   await assert.rejects(client.generate('json'),e=>e.code==='model_http_429'&&!e.message.includes('已用尽'));
 });
+test('问卷只在配额有余且知乎给出短等待时间时补试一次', async () => {
+  for (const [retryAfter, remaining, nextStatus, calls, errorCode] of [
+    ['0', 7, 200, 2, null],
+    ['0', 7, 429, 2, 'model_http_429'],
+    ['60', 7, 200, 1, 'model_http_429'],
+    [null, 7, 200, 1, 'model_http_429'],
+    ['0', 0, 200, 1, 'model_quota_exhausted'],
+  ]) {
+    let requests = 0;
+    const client = createChatModelClient({
+      config: { ...config, apiKey: `retry-test-${retryAfter}-${remaining}-${nextStatus}` },
+      async fetchImpl(url) {
+        if (url.includes('/api/v1/quota')) {
+          return Response.json({ Code: 0, Data: [
+            { APIID: 'zhida_openai', RemainingQuota: remaining, TotalUsed: 100 - remaining, TotalQuota: 100 },
+          ] });
+        }
+        requests++;
+        if (requests > 1 && nextStatus === 200) return response({ ok: true });
+        return new Response('{}', { status: 429, headers: retryAfter === null ? {} : { 'Retry-After': retryAfter } });
+      },
+    });
+    const generation = client.generate('json', { questionnaireOnly: true });
+    if (errorCode) await assert.rejects(generation, { code: errorCode, status: 429 });
+    else assert.equal((await generation).output.ok, true);
+    assert.equal(requests, calls);
+  }
+});
 test('同会话并发阻止重复调用，并正确释放占用', async () => {
   const x = await setup(); let release; const gate = new Promise(r => { release = r; }); const original = x.client.generate;
   x.client.generate = async prompt => { await gate; return original(prompt); };

@@ -1736,10 +1736,16 @@ body:has(#debate-modal:not([hidden]) .dm-panel) { overflow: hidden; }
   color: #fff;
   background: var(--muted);
 }
-.ds-chat-avatar[data-tone="1"] { background: var(--accent); }
-.ds-chat-avatar[data-tone="2"] { background: var(--text); }
-.ds-chat-avatar[data-tone="3"] { background: var(--muted); }
-.ds-chat-avatar[data-tone="4"] { background: color-mix(in srgb, var(--accent) 55%, var(--text)); }
+/* 四位 AI 辩手的专属辨识色（头像 + 气泡左边框 + 轻底色 + 名字高亮） */
+.ds-chat-avatar[data-tone="1"] { background: #c45c36; }
+.ds-chat-avatar[data-tone="2"] { background: #2c6f8e; }
+.ds-chat-avatar[data-tone="3"] { background: #3d7a5a; }
+.ds-chat-avatar[data-tone="4"] { background: #8a5a8c; }
+.ds-chat-avatar.is-user { background: var(--accent, #c45c36); color: var(--bubble-on-text, #fff); }
+[data-theme="dark"] .ds-chat-avatar[data-tone="1"] { background: #e8845e; color: #14181a; }
+[data-theme="dark"] .ds-chat-avatar[data-tone="2"] { background: #5cb0d6; color: #14181a; }
+[data-theme="dark"] .ds-chat-avatar[data-tone="3"] { background: #69b88c; color: #14181a; }
+[data-theme="dark"] .ds-chat-avatar[data-tone="4"] { background: #c18ec4; color: #14181a; }
 
 /* ---------- 消息流 ---------- */
 .ds-chat-log {
@@ -1865,31 +1871,39 @@ body:has(#debate-modal:not([hidden]) .dm-panel) { overflow: hidden; }
 .ds-chat-vs:not(:empty)::before { content: ""; }
 
 /* ==========================================================================
-   阶段 4c：群聊改「左右阵营对垒」
-   - 第一派靠左（暖）、第二派靠右（冷）、第三派居中（描边）；
-   - 真人插话 = 居中的主持人卡片；
-   - 气泡上方一条引用条（回复谁的哪半句），头部只留「名字 · 阵营」。
+   群聊布局：四个 AI 全部靠左、按身份色区分；用户自己的发言靠右（经典群聊视角）
    ========================================================================== */
-.ds-msg.is-chat[data-side="right"] { flex-direction: row-reverse; }
-.ds-msg.is-chat[data-side="right"] .ds-chat-main { align-items: flex-end; }
-.ds-msg.is-chat[data-side="right"] .ds-chat-name { justify-content: flex-end; }
-.ds-msg.is-chat[data-side="right"] .ds-chat-bubble { border-radius: 12px 12px 3px 12px; }
+.ds-msg.is-chat[data-tone="1"] { --ds-speaker-color: #c45c36; }
+.ds-msg.is-chat[data-tone="2"] { --ds-speaker-color: #2c6f8e; }
+.ds-msg.is-chat[data-tone="3"] { --ds-speaker-color: #3d7a5a; }
+.ds-msg.is-chat[data-tone="4"] { --ds-speaker-color: #8a5a8c; }
+[data-theme="dark"] .ds-msg.is-chat[data-tone="1"] { --ds-speaker-color: #e8845e; }
+[data-theme="dark"] .ds-msg.is-chat[data-tone="2"] { --ds-speaker-color: #5cb0d6; }
+[data-theme="dark"] .ds-msg.is-chat[data-tone="3"] { --ds-speaker-color: #69b88c; }
+[data-theme="dark"] .ds-msg.is-chat[data-tone="4"] { --ds-speaker-color: #c18ec4; }
 
-/* 左派（暖）：左侧一道强调色 */
-.ds-msg.is-chat[data-side="left"] .ds-chat-bubble { border-left: 3px solid var(--accent); }
-/* 右派（冷）：右侧一道冷色 */
-.ds-msg.is-chat[data-side="right"] .ds-chat-bubble { border-right: 3px solid #5a8fa8; }
-[data-theme="dark"] .ds-msg.is-chat[data-side="right"] .ds-chat-bubble { border-right-color: #6fb3cf; }
-/* 第三派：居中 + 虚线描边，一眼能看出是第三方 */
-.ds-msg.is-chat[data-side="center"] { justify-content: center; }
-.ds-msg.is-chat[data-side="center"] .ds-chat-main { align-items: center; max-width: 82%; }
-.ds-msg.is-chat[data-side="center"] .ds-chat-bubble { border-style: dashed; border-radius: 12px; }
+.ds-msg.is-chat[data-side="left"] {
+  justify-content: flex-start;
+  flex-direction: row;
+}
+.ds-msg.is-chat[data-side="left"] .ds-chat-main { align-items: flex-start; }
+.ds-msg.is-chat[data-side="left"] .ds-chat-name b { color: var(--ds-speaker-color, var(--text)); }
+.ds-msg.is-chat[data-side="left"] .ds-chat-camp {
+  color: var(--ds-speaker-color, var(--muted));
+  border-color: color-mix(in srgb, var(--ds-speaker-color, var(--line)) 45%, var(--line));
+  background: color-mix(in srgb, var(--ds-speaker-color, transparent) 8%, transparent);
+}
+.ds-msg.is-chat[data-side="left"] .ds-chat-bubble {
+  border-radius: 3px 12px 12px 12px;
+  border-left: 3.5px solid var(--ds-speaker-color, var(--accent));
+  background: color-mix(in srgb, var(--ds-speaker-color, var(--accent)) 5%, var(--card));
+}
 
-/* 引用条：回复谁、回的是哪半句 */
+/* 引用条：回复谁 */
 .ds-chat-quote {
   max-width: 100%;
   padding: 4px 8px;
-  border-left: 2px solid var(--line);
+  border-left: 2px solid var(--ds-speaker-color, var(--line));
   border-radius: 4px;
   background: color-mix(in srgb, var(--muted) 10%, transparent);
   font-size: 11px;
@@ -1899,8 +1913,7 @@ body:has(#debate-modal:not([hidden]) .dm-panel) { overflow: hidden; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ds-chat-quote b { color: var(--text); opacity: 0.7; font-weight: 600; margin-right: 4px; }
-.ds-msg.is-chat[data-side="right"] .ds-chat-quote { border-left: 0; border-right: 2px solid var(--line); text-align: right; }
+.ds-chat-quote b { color: var(--text); opacity: 0.75; font-weight: 600; margin-right: 4px; }
 
 /* 开篇立论：第一轮没有可回的人，用一个中性小标 */
 .ds-chat-opening {
@@ -1911,16 +1924,20 @@ body:has(#debate-modal:not([hidden]) .dm-panel) { overflow: hidden; }
   color: var(--muted);
 }
 
-/* 真人插话 = 主持人卡片（居中、强调色描边） */
-.ds-msg.is-chat.is-me { justify-content: center; }
-.ds-msg.is-chat.is-me .ds-chat-main { align-items: center; max-width: 86%; }
-.ds-msg.is-chat.is-me .ds-chat-bubble {
-  background: color-mix(in srgb, var(--accent) 12%, var(--card));
-  border: 1px solid var(--accent);
-  border-radius: 10px;
-  color: var(--text);
+/* 用户自己的发言：固定靠右，头像在最右侧，气泡用主强调色 */
+.ds-msg.is-chat.is-me {
+  justify-content: flex-start;
+  flex-direction: row-reverse;
 }
+.ds-msg.is-chat.is-me .ds-chat-main { align-items: flex-end; max-width: 80%; }
+.ds-msg.is-chat.is-me .ds-chat-name { justify-content: flex-end; }
 .ds-msg.is-chat.is-me .ds-chat-name b { color: var(--accent); }
+.ds-msg.is-chat.is-me .ds-chat-bubble {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 12px 3px 12px 12px;
+  color: var(--bubble-on-text, #fff);
+}
 
 /* ==========================================================================
    共识页（数据不支持开打 / 立场太接近）
@@ -2421,5 +2438,184 @@ body:has(#debate-modal:not([hidden]) .dm-panel) { overflow: hidden; }
   display: block;
   overflow: visible;
   white-space: normal;
+}
+
+/* ==========================================================================
+   第四幕：终局提示横幅 + AI 思辨总结卡片（全主题适配）
+   ========================================================================== */
+.ds-chat-bubble {
+  max-width: min(86%, 640px);
+  line-height: 1.68;
+}
+.ds-act4-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 22px 0 12px;
+  color: var(--ds-muted, #A6A2BC);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ds-act4-divider::before,
+.ds-act4-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--ds-line, #3A3366);
+}
+.ds-act4-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  margin: 0 0 18px;
+  background: var(--ds-panel, #15083B);
+  border: 1px solid var(--ds-a, #9C31FF);
+  box-shadow: 4px 4px 0 var(--ds-ink, #040014);
+  color: var(--ds-text, #EBE9F4);
+}
+.ds-act4-overlay {
+  position: absolute;
+  inset: 28px 36px 92px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 4px;
+}
+.ds-act4-overlay .ds-act4-card {
+  margin: 0;
+  box-shadow: 8px 8px 0 var(--ds-ink, #040014);
+}
+.ds-act4-close {
+  align-self: flex-end;
+  margin-top: 4px;
+  padding: 5px 12px;
+  background: transparent;
+  color: var(--ds-muted, #A6A2BC);
+  border: 1px solid var(--ds-line, #3A3366);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
+}
+.ds-act4-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ds-act4-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ds-b, #98E63C);
+}
+.ds-act4-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border: 1px solid var(--ds-line, #3A3366);
+  color: var(--ds-muted, #A6A2BC);
+}
+.ds-act4-badge.is-ai {
+  border-color: var(--ds-b, #98E63C);
+  color: var(--ds-b, #98E63C);
+}
+.ds-act4-badge.is-warn,
+.ds-act4-badge.is-rule {
+  border-color: var(--ds-c, #FF25F5);
+  color: var(--ds-c, #FF25F5);
+}
+.ds-act4-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.ds-act4-lead {
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--ds-buff, #262044);
+  border-left: 3px solid var(--ds-a, #9C31FF);
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--ds-text, #EBE9F4);
+}
+.ds-act4-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ds-act4-sec-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ds-muted, #A6A2BC);
+  letter-spacing: 0.03em;
+}
+.ds-act4-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ds-act4-item {
+  padding: 9px 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--ds-line, #3A3366);
+}
+.ds-act4-item-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+.ds-act4-tag {
+  font-size: 11px;
+  padding: 1px 7px;
+  border: 1px solid var(--ds-line, #3A3366);
+  color: var(--ds-muted, #A6A2BC);
+}
+.ds-act4-link {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--ds-b, #98E63C);
+  text-decoration: none;
+}
+.ds-act4-link:hover { text-decoration: underline; }
+.ds-act4-subhead {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 3px;
+}
+.ds-act4-item-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ds-text, #EBE9F4);
+}
+.ds-act4-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+.ds-act4-btn-ghost {
+  padding: 7px 14px;
+  background: transparent;
+  color: var(--ds-text, #EBE9F4);
+  border: 1px solid var(--ds-line, #3A3366);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12.5px;
+}
+.ds-act4-btn-ghost:hover {
+  border-color: var(--ds-a, #9C31FF);
 }
 
