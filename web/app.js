@@ -2279,7 +2279,9 @@ function isTimelineContentTerm(word) {
 }
 
 function postClaimTerms(text) {
-  const tokens = mergeKeywordTokens(segmentQueryWords(text));
+  /* 原来这里是 mergeKeywordTokens(segmentQueryWords(text))；远端删掉那两个函数后
+     换成 kwMergedWords —— 同样的「合并好的词表」，而且带词典优先切分。 */
+  const tokens = kwMergedWords(text).map((item) => item.text);
   const out = [];
   const seen = new Set();
   for (const token of tokens) {
