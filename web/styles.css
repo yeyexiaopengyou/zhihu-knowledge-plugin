@@ -207,7 +207,8 @@ html[data-surface="app"] body[data-view="results"] .chrome {
 }
 
 html:has(body[data-view="results"]),
-html:has(body[data-view="workbench"]) {
+html:has(body[data-view="workbench"]),
+html:has(body[data-view="account"]) {
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -216,19 +217,22 @@ html:has(body[data-view="workbench"]) {
 }
 
 body[data-view="results"],
-body[data-view="workbench"] {
+body[data-view="workbench"],
+body[data-view="account"] {
   overflow: visible;
   padding-top: var(--chrome-slot, var(--chrome-height));
 }
 
 html:has(body[data-view="results"])::-webkit-scrollbar,
-html:has(body[data-view="workbench"])::-webkit-scrollbar {
+html:has(body[data-view="workbench"])::-webkit-scrollbar,
+html:has(body[data-view="account"])::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 html:has(body[data-view="results"])::-webkit-scrollbar-thumb,
-html:has(body[data-view="workbench"])::-webkit-scrollbar-thumb {
+html:has(body[data-view="workbench"])::-webkit-scrollbar-thumb,
+html:has(body[data-view="account"])::-webkit-scrollbar-thumb {
   background: rgba(77, 100, 102, 0.35);
   border-radius: 8px;
 }
@@ -236,7 +240,9 @@ html:has(body[data-view="workbench"])::-webkit-scrollbar-thumb {
 html:has(body[data-view="results"]) .stage,
 body[data-view="results"] .stage,
 html:has(body[data-view="workbench"]) .stage,
-body[data-view="workbench"] .stage {
+body[data-view="workbench"] .stage,
+html:has(body[data-view="account"]) .stage,
+body[data-view="account"] .stage {
   overflow: visible;
 }
 
@@ -247,7 +253,12 @@ html[data-theme="warm"][data-surface="app"] body[data-view="results"] .chrome,
 html:has(body[data-view="workbench"]) .chrome,
 html[data-surface="app"] body[data-view="workbench"] .chrome,
 html[data-theme="arcade"][data-surface="app"] body[data-view="workbench"] .chrome,
-html[data-theme="warm"][data-surface="app"] body[data-view="workbench"] .chrome {
+html[data-theme="warm"][data-surface="app"] body[data-view="workbench"] .chrome,
+html:has(body[data-view="account"]) .chrome,
+html[data-surface="app"] body[data-view="account"] .chrome,
+html[data-theme="arcade"][data-surface="app"] body[data-view="account"] .chrome,
+html[data-theme="warm"][data-surface="app"] body[data-view="account"] .chrome,
+html[data-theme="dark"][data-surface="app"] body[data-view="account"] .chrome {
   position: fixed;
   top: 0;
   left: 0;
@@ -2096,13 +2107,15 @@ html[data-surface="zhihu"] .arcade-read {
 }
 
 html[data-theme="arcade"][data-surface="app"]:has(body[data-view="results"]),
-html[data-theme="arcade"][data-surface="app"]:has(body[data-view="workbench"]) {
+html[data-theme="arcade"][data-surface="app"]:has(body[data-view="workbench"]),
+html[data-theme="arcade"][data-surface="app"]:has(body[data-view="account"]) {
   overflow-x: hidden;
   overflow-y: auto;
 }
 
 [data-theme="arcade"][data-surface="app"] body[data-view="results"],
-[data-theme="arcade"][data-surface="app"] body[data-view="workbench"] {
+[data-theme="arcade"][data-surface="app"] body[data-view="workbench"],
+[data-theme="arcade"][data-surface="app"] body[data-view="account"] {
   overflow: visible;
   padding-top: var(--chrome-slot, var(--chrome-height));
 }
@@ -3595,10 +3608,10 @@ html[data-surface="app"] .post-preview.is-expand-source {
 #view-account.is-reveal,
 #view-account.is-reveal-out {
   position: fixed;
-  inset: 0;
   left: 0;
   right: 0;
-  top: 0;
+  top: var(--chrome-height);
+  bottom: 0;
   z-index: 50;
   margin: 0;
   padding: 20px 24px 40px;
@@ -3610,6 +3623,24 @@ html[data-surface="app"] .post-preview.is-expand-source {
   pointer-events: auto;
   transition: none;
   box-sizing: border-box;
+}
+
+/* 揭开层已从顶栏下沿铺开，body 不再重复留顶栏占位，避免双滚动条 */
+html:has(#view-account.is-reveal),
+html:has(#view-account.is-reveal-out),
+html:has(#view-account.is-arcade-glitch-view) {
+  overflow: hidden;
+}
+
+body[data-view="account"]:has(#view-account.is-reveal),
+body[data-view="account"]:has(#view-account.is-reveal-out),
+body[data-view="account"]:has(#view-account.is-arcade-glitch-view) {
+  padding-top: 0;
+}
+
+#view-account .page-bar,
+#view-account .page-back {
+  pointer-events: auto;
 }
 
 #view-account .is-reveal-item {
@@ -4907,16 +4938,14 @@ html[data-theme="arcade"][data-surface="app"] #view-account.is-reveal,
 html[data-theme="arcade"][data-surface="app"] #view-account.is-reveal-out,
 html[data-theme="arcade"][data-surface="app"] #view-account.is-arcade-glitch-view {
   position: fixed;
-  inset: 0;
   left: 0;
   right: 0;
-  top: 0;
+  top: var(--chrome-height);
   bottom: 0;
   width: 100%;
-  height: 100%;
+  height: auto;
   max-height: none;
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: 0;
   margin: 0;
   z-index: 50;
   background: var(--bg);
@@ -4925,6 +4954,15 @@ html[data-theme="arcade"][data-surface="app"] #view-account.is-arcade-glitch-vie
   visibility: visible;
   overflow: auto;
   box-sizing: border-box;
+}
+
+html[data-theme="arcade"][data-surface="app"]:has(body[data-view="account"]) {
+  overflow: hidden;
+}
+
+[data-theme="arcade"][data-surface="app"] body[data-view="account"] {
+  padding-top: 0;
+  overflow: hidden;
 }
 
 html[data-theme="arcade"][data-surface="app"].is-arcade-account-open .view.is-under-reveal {
@@ -5512,9 +5550,34 @@ html[data-theme="arcade"][data-surface="app"] #zhtan-arcade-dots {
 
 @media (prefers-reduced-motion: reduce) {
   html[data-theme="arcade"][data-surface="app"] #zhtan-arcade-dots,
+  html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]) #zhtan-arcade-dots,
   .zhtan-shared-ghost {
     display: none !important;
   }
+}
+
+/* t634: 简约 / 深色粒子层，不带入街机光标和点阵底纹 */
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]).has-arcade-dots #zhtan-arcade-dots {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  display: block;
+  image-rendering: auto;
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]).has-arcade-dots .stage {
+  z-index: 1;
+  background-color: transparent;
+  background-image: none;
+}
+
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]).has-arcade-dots #view-results,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]).has-arcade-dots #view-results.is-active,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]).has-arcade-dots #view-workbench,
+html[data-surface="app"]:is([data-theme="warm"], [data-theme="dark"]).has-arcade-dots #view-workbench.is-active {
+  background-color: transparent;
+  background-image: none;
 }
 
 /* t545-theme-fx-css-start */
@@ -5703,6 +5766,21 @@ html.is-theme-circle-reveal::view-transition-new(root) {
 html:not([data-theme="arcade"]) #view-results mark.kw { color: #483821; background: #fef0c7; border-radius: 3px; }
 #view-results #web-facts { background: var(--bg); padding: clamp(12px, 2vw, 20px); border: 1px solid var(--line); border-radius: var(--radius); }
 #view-results #contrast-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.contrast-sides.is-single,
+#view-results #contrast-sides.is-single,
+#compare-wide-sides.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.both-sides-badge {
+  display: inline-block;
+  margin: 0 6px 4px 0;
+  padding: 3px 8px;
+  border-radius: 20px;
+  background: #f1ede7;
+  color: #514b44;
+  font-size: .8rem;
+}
+
 @media (max-width: 860px) {
   #view-results #contrast-sides { grid-template-columns: minmax(0, 1fr); }
 }
