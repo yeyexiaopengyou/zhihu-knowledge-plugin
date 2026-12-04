@@ -1058,6 +1058,104 @@ const KW_VERBS = new Set([
   "引爆", "取代", "考研", "受控",
 ]);
 
+// ===== 关键词抽取（0df2513 合并时被整块吞掉，这里从 cfb1e7a 恢复） =====
+// 事故现场：合并只留下了调用 mergeKeywordTokens(segmentQueryWords(...))，定义全没了，
+// 首页一加载就 Uncaught ReferenceError，问卷「跳过 / 选择」全都没反应。
+// 只补回当前文件缺失的那些声明（已有的一律不重复定义）。
+const KW_PUNCT = /^[\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+$/;
+
+function keywordDictTerms() {
+  return [...KW_NOUNS, ...KW_VERBS].filter((word) => word.length >= 2);
+}
+
+function isNumeralToken(word) {
+  const token = String(word || "").trim();
+  return /^\d+$/.test(token) || (token.length >= 1 && [...token].every((ch) => KW_NUMERALS.has(ch)));
+}
+
+function isVerbWord(word) {
+  const token = String(word || "").trim();
+  if (!token || isFunctionWord(token)) return false;
+  if (KW_VERBS.has(token)) return true;
+  if (token.length === 1 && KW_VERB_CHARS.has(token)) return true;
+  if (token.length === 2 && KW_VERB_CHARS.has(token[0]) && KW_NOUN_SUFFIX.has(token[1])) return true;
+  return false;
+}
+
+function isContentKeyword(word) {
+  return isQuantity(word) || isVerbWord(word) || isNounWord(word);
+}
+
+/* 结果页关键词只保留名词性成分：虚词、形容词、纯动词一律剔除。
+   两点例外，否则「手里有 50 万，要不要辞职去开店？」这种问句会把关键词栏清空：
+   - 数量短语（50万、三年）在中文里是名词性的，保留；
+   - 「辞职 / 考研」这类动宾式在句子里当话题名词用，也保留。 */
+
+function segmentQueryWords(query) {
+  const q = compactText(query);
+  if (!q) return [];
+  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+    try {
+      const seg = new Intl.Segmenter("zh-Hans", { granularity: "word" });
+      return [...seg.segment(q)].map((item) => item.segment).filter((part) => part && !/^[\s]+$/.test(part));
+    } catch (err) {
+      /* fall through */
+    }
+  }
+  return q.split(/([\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+)/).filter(Boolean);
+}
+
+function nextContentToken(tokens, i) {
+  for (let j = i + 1; j < tokens.length; j += 1) {
+    if (!/^[\s]+$/.test(tokens[j]) && !/^[，。！？、；：,.!?]+$/.test(tokens[j])) return { token: tokens[j], index: j };
+  }
+  return null;
+}
+
+function mergeKeywordTokens(tokens) {
+  const dict = keywordDictTerms().sort((a, b) => b.length - a.length);
+  const out = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const cur = tokens[i];
+    if (KW_PUNCT.test(cur)) continue;
+
+    let joined = "";
+    let dictHit = null;
+    for (let j = i; j < tokens.length && j - i < 6; j += 1) {
+      if (KW_PUNCT.test(tokens[j])) break;
+      joined += tokens[j];
+      if (dict.some((term) => term === joined)) dictHit = { token: joined, index: j };
+    }
+    if (dictHit) {
+      out.push(dictHit.token);
+      i = dictHit.index;
+      continue;
+    }
+
+    const next = nextContentToken(tokens, i);
+    if (next && isNumeralToken(cur) && KW_MEASURE.has(next.token)) {
+      out.push(`${cur}${next.token}`.replace(/\s+/g, ""));
+      i = next.index;
+      continue;
+    }
+    if (next && cur.length === 1 && isVerbWord(cur) && (isNounWord(next.token) || KW_NOUN_SUFFIX.has(next.token))) {
+      out.push(`${cur}${next.token}`);
+      i = next.index;
+      continue;
+    }
+    if (next && KW_ADJECTIVES.has(cur) && isNounWord(next.token)) {
+      out.push(`${cur}${next.token}`);
+      i = next.index;
+      continue;
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
+// 同一批被 merge 吞掉的常量（上面那 8 个函数的依赖）
+const KW_NUMERALS = new Set("一二三四五六七八九十百千万两零半0123456789".split(""));
+
 const KW_ADJECTIVES = new Set([
   "最新", "最大", "最好", "最低", "最高", "常见", "主要", "一般", "相关", "真正", "可能", "适合",
 ]);
