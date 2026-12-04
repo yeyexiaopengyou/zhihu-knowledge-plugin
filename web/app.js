@@ -876,7 +876,7 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.67";
+const PET_BUILD = "0.1.68";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
@@ -13025,9 +13025,11 @@ function openWorkbench(post, sourceEl) {
   arcadeReadPostId = id;
   arcadeReadAt = Date.now();
   if (state.view === "results") arcadeResultsScroll = captureArcadeResultsScroll();
+  /* 从结果页点卡片、或从桌宠面板点「AI 帖主 / AI 辩驳」进来，都走同一个原位展开。
+     只排除「已经站在工作台上」——那种情况没有可展开的起点。 */
   const canExpand = Boolean(
     sourceEl
-    && state.view === "results"
+    && state.view !== "workbench"
     && canPlayExpandMotion()
   );
   if (canExpand) {
@@ -13471,11 +13473,14 @@ function flashWorkbenchSlot(el) {
   slotFlashTimer = window.setTimeout(() => el.classList.remove("is-flash"), 1600);
 }
 
-function openWorkbenchSlot(key) {
+function openWorkbenchSlot(key, originEl) {
   const id = PET_WORKBENCH_SLOTS[key];
   if (!id || !questionnaireFlow?.complete) return;
   grantArcadeTool(key);
-  closePetMood();
+  /* 面板一关就是 display:none，按钮 rect 立刻归零，原位展开就丢了起点。
+     所以先「看不见但保留布局」，等 openWorkbench 同步量完矩形再真正收掉。 */
+  const panel = $("pet-mood");
+  if (panel) panel.style.visibility = "hidden";
   closePetMenu();
   const reveal = () => {
     const slot = $(id);
@@ -13483,13 +13488,22 @@ function openWorkbenchSlot(key) {
     slot.scrollIntoView({ behavior: "smooth", block: "center" });
     flashWorkbenchSlot(slot);
   };
+  const restorePanel = () => {
+    closePetMood();
+    if (panel) panel.style.visibility = "";
+  };
   if (state.view === "workbench") {
+    restorePanel();
     reveal();
     return;
   }
   const post = state.posts.find(item => item.contentId === state.activePostId) || state.posts[0];
-  if (!post) return;
-  openWorkbench(post);
+  if (!post) {
+    restorePanel();
+    return;
+  }
+  openWorkbench(post, originEl);
+  restorePanel();
   window.setTimeout(reveal, VIEW_MS);
 }
 
@@ -14036,7 +14050,7 @@ function bindPet() {
         showView("hut");
         return;
       }
-      openWorkbenchSlot(slotBtn.dataset.slot);
+      openWorkbenchSlot(slotBtn.dataset.slot, slotBtn);
       return;
     }
     const moodBtn = event.target.closest("[data-mood]");
