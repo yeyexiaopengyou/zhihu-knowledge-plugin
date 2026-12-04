@@ -885,6 +885,18 @@ body.ct-locked {
   transform: scale(1.16) rotateY(180deg);
 }
 
+/* 聚焦后的待机状态：卡片沿视线方向前后轻微浮动，始终与屏幕平行、不旋转。
+   translateZ 在 perspective:1900px 下大约是 2% 的视觉放大，再大就会顶到相邻卡片。
+   延迟 700ms 是为了让上面那条 620ms 的放大 transition 先走完，不然一聚焦就跳。 */
+@keyframes ct-focus-float {
+  0%, 100% { transform: scale(1.16) translateZ(0); }
+  50%      { transform: scale(1.16) translateZ(40px); }
+}
+
+.ct-seat.is-focus:not(.is-flipped) .ct-card {
+  animation: ct-focus-float 2600ms cubic-bezier(0.45, 0, 0.55, 1) 700ms infinite;
+}
+
 /* 命中高亮 */
 .ct-seat.is-hit .ct-face {
   border-color: var(--ct-accent);

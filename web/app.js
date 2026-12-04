@@ -876,7 +876,7 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.66";
+const PET_BUILD = "0.1.67";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
@@ -4903,7 +4903,7 @@ function applyPetWornLook() {
       skinEl.hidden = true;
       skinEl.style.animation = "none";
     }
-    drawPetFaceOverlay();
+    refreshPetFacePose();
     return;
   }
   if (body && !side) {
@@ -4914,14 +4914,14 @@ function applyPetWornLook() {
     if (anim) showPetSheet(skinEl, anim.src, anim.frames, anim.fps, 0, true, true);
     else if (skinEl) skinEl.hidden = true;
     place(rideEl, ride);
-    drawPetFaceOverlay();
+    refreshPetFacePose();
     return;
   }
   if (bodyEl) bodyEl.classList.remove("is-pet-sheet");
   if (canvas) canvas.style.visibility = "";
   place(rideEl, ride);
   place(skinEl, skin);
-  drawPetFaceOverlay();
+  refreshPetFacePose();
 }
 
 function showHutShopTab(name) {
@@ -13360,10 +13360,22 @@ function petFaceInk(mood) {
   return pts;
 }
 
+/* 是否正戴着交通工具（滑板车 / 自行车 / 敞篷车 / 飞机 / 飞碟）。
+   骑乘时脸由车辆贴图自己画，情绪只出气泡文案，不再叠表情层。 */
+function petRiding() {
+  return !!String(hutWorn.ride || "");
+}
+
 function drawPetFaceOverlay() {
   const el = $("pet-face");
   const bodyEl = $("pet-body");
   if (!el || !bodyEl) return;
+  /* 戴着交通工具时表情层整个让位：车辆贴图（或原生 canvas）自己那张脸就够了，
+     再按裸脸坐标往上点五官只会和车身、坐姿对不上。 */
+  if (petRiding()) {
+    bodyEl.classList.remove("is-face-overlay");
+    return;
+  }
   const sheetMode = bodyEl.classList.contains("is-pet-sheet");
   if (!sheetMode || !hutWorn.skin) {
     bodyEl.classList.remove("is-face-overlay");
@@ -13659,6 +13671,15 @@ function setFollowing(on) {
   }
 }
 
+/* 换装（戴上 / 脱下交通工具）后重画一次脸：
+   骑乘时压回中性，脱下时恢复之前选的表情。只在静止姿态下动手，别打断走 / 跳 / 拖拽。 */
+function refreshPetFacePose() {
+  if (pet.mode === "idle" || pet.mode === "stare" || pet.mode === "react") {
+    drawFox(petRiding() ? "idle" : (pet.mood || "idle"));
+  }
+  drawPetFaceOverlay();
+}
+
 function applyMood(name) {
   if (!MOODS.includes(name)) return;
   pet.mood = name;
@@ -13666,7 +13687,8 @@ function applyMood(name) {
     btn.setAttribute("aria-pressed", btn.dataset.mood === name ? "true" : "false");
   });
   if (pet.mode === "idle" || pet.mode === "stare" || pet.mode === "react") {
-    drawFox(name);
+    /* 骑着交通工具时只弹气泡，脸保持中性（表情层也已经被 drawPetFaceOverlay 挡掉） */
+    drawFox(petRiding() ? "idle" : name);
     syncPetClass();
   }
   const lines = MOOD_LINES[name] || ["嗯"];
@@ -13788,7 +13810,8 @@ function thinkPet(ts) {
   }
   if (ts < pet.nextThink) return;
   pet.mode = "stare";
-  drawFox(pet.mood === "sleep" ? "sleep" : Math.random() < 0.5 ? "blink" : "nod");
+  /* 骑乘时不画情绪脸（含 sleep），只保留眨眼 / 点头这种身体动作 */
+  drawFox(!petRiding() && pet.mood === "sleep" ? "sleep" : Math.random() < 0.5 ? "blink" : "nod");
   pet.actionUntil = ts + 480 + Math.random() * 900;
   syncPetClass();
   pet.nextThink = ts + 5000 + Math.random() * 6000;
