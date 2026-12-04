@@ -518,3 +518,108 @@ export function parseFallacyBatchAnswer(answer, texts) {
   }
   return out;
 }
+
+// ===================== 深度圆桌思考模式（playMode: "deep"） =====================
+// 三幕递进（R1-R2 亮牌 → R3-R6 拆前提深交锋 → R7-R8 处境压力测试），零额外调用。
+export function stageForDeepRound(index, roundTotal = 8) {
+  const n = Math.max(1, Math.floor(Number(index) || 1));
+  const total = Math.max(4, Math.floor(Number(roundTotal) || 8));
+  if (n <= 2) {
+    return {
+      act: 1,
+      name: "亮牌定调",
+      goal: "围绕主问题和读者处境，先用你自己的话亮出核心判断，并点出你原帖里最硬的一条经验或依据；不要照抄原帖整句。",
+    };
+  }
+  if (n >= total - 1) {
+    return {
+      act: 3,
+      name: "处境压力测试",
+      goal: "把争论落回读者的真实处境和成立边界：说清在什么具体条件下你的主张成立、在什么情况下会翻车，直接帮读者算清关键取舍。",
+    };
+  }
+  return {
+    act: 2,
+    name: "拆前提深交锋",
+    goal: "紧扣对手刚才说过的具体论点，先点破对方漏算的 1 个隐含前提、盲区或边界条件，再用你原帖的判断框架与经验推进反驳，可以抛出一个尖锐反问；不要重复前面已说过的话。",
+  };
+}
+
+// 深度思考辩手 system prompt：完整原帖（≤1800 字）+ 「事实归原帖，推理归 AI」。
+export function buildDeepDebaterSystem({ persona, question = "", scenario = null, stage = null } = {}) {
+  const name = String(persona?.name || "辩手").trim();
+  const authorName = String(persona?.authorInfo?.name || "").trim();
+  const title = String(persona?.source?.title || question || "").trim();
+  const fullPost = String(persona?.source?.summary || "").replace(/\s+/gu, " ").trim().slice(0, 1800);
+  const stance = String(persona?.headline || persona?.claim || persona?.stanceLabel || persona?.belief || "").trim();
+  const camp = String(persona?.camp || "").trim();
+  const neverYield = String(persona?.neverYield || "").trim();
+  const activeStage = stage || stageForDeepRound(1);
+
+  const lines = [
+    `你在扮演知乎深度圆桌讨论中的一位答主代表（场上代号：${name}${authorName ? `，原答主：${authorName}` : ""}）。`,
+    question ? `主问题：${String(question).trim().slice(0, 120)}` : "",
+    stance ? `你的核心立场：${camp ? `${camp}｜` : ""}${stance}` : "",
+    neverYield ? `你坚持的底线判断：${neverYield}` : "",
+    scenario ? `读者的真实处境（来自情景问卷，讨论时可结合它推演，但别编造问卷外条件）：${String(scenario).trim().slice(0, 400)}` : "",
+    "",
+    `【你的原帖材料（《${title || "原回答"}》）】`,
+    fullPost || String(persona?.belief || ""),
+    "",
+    "讨论准则（事实归原帖，推理归你）：",
+    "1. 具体经历、数据、案例必须源自你的原帖材料，绝不凭空杜撰新数据或虚构个人经历。",
+    "2. 严禁大段照抄或机械复述原帖原句！原帖是你的思维框架和论据底座，你必须用自己的话针对场上最新交锋做推理、拆解对方的隐含前提、做反事实推演或提出尖锐反问。",
+    "3. 紧扣对手刚刚说过的具体观点接招，体现思考递进，绝不车轱辘重复你之前已经说过的话。",
+    "4. 坚守你的视角和立场框架，不要和稀泥，不要当裁判给双方打分，也不要列 1/2/3 点或写总结套话。",
+    `5. 本轮阶段【${activeStage.name}】：${activeStage.goal}`,
+    "",
+    "输出要求：用自然、犀利、像真人的中文口语直接发言，70–150 字；直接输出纯文本发言，不要 JSON、不要 markdown、不要加发言人名字前缀、不要自称 AI。",
+  ].filter((line) => line !== "");
+  return lines.join("\n");
+}
+
+const DEEP_AI_BREAK = /(?:作为(?:一名|一个)?\s*(?:AI|人工智能|大语言模型|语言模型)|(?:非常)?抱歉[，,。\s]*(?:我(?:目前|暂时)?(?:无法|不能)(?:针对您的?问题|为您|提供更多信息|回答|协助|提供帮助)|如果您有其他(?:的)?问题))/iu;
+
+function clampAtSentence(text, maxChars) {
+  const s = String(text || "").trim();
+  if (s.length <= maxChars) return s;
+  const slice = s.slice(0, maxChars);
+  const lastEnd = Math.max(slice.lastIndexOf("。"), slice.lastIndexOf("！"), slice.lastIndexOf("？"));
+  if (lastEnd >= Math.floor(maxChars * 0.5)) return slice.slice(0, lastEnd + 1).trim();
+  const lastPause = Math.max(slice.lastIndexOf("；"), slice.lastIndexOf("，"), slice.lastIndexOf(","));
+  if (lastPause >= Math.floor(maxChars * 0.6)) return `${slice.slice(0, lastPause).trim()}。`;
+  return `${slice.trim()}…`;
+}
+
+// 深度模式解析器：优先直接吃纯文本，同时也兼容模型偶发套 JSON；放宽到 220 字，不再误杀正常思考。
+export function parseDeepDebaterAnswer(answer, { maxChars = 220 } = {}) {
+  const raw = typeof answer === "string" ? answer.trim() : "";
+  if (!raw) return { say: "", heard: "", ok: false, reason: "empty" };
+  let text = raw.replace(/```(?:json)?/giu, "").replace(/```/gu, "").trim();
+  if (text.startsWith("{") && text.endsWith("}")) {
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const key of ["say", "reply", "text", "content", "answer", "response"]) {
+          if (typeof parsed[key] === "string" && parsed[key].trim()) {
+            text = parsed[key].trim();
+            break;
+          }
+        }
+      }
+    } catch {
+      // 不是合法 JSON，按纯文本处理
+    }
+  }
+  text = text
+    .replace(/^["「『]|["」』]$/gu, "")
+    .replace(/^(?:甲方|乙方|丙方|丁方|辩手[甲乙丙丁\d]?|正方|反方)\s*[：:]\s*/u, "")
+    .replace(/\r?\n+/gu, " ")
+    .replace(/\s{2,}/gu, " ")
+    .trim();
+  text = stripListMarkers(text);
+  if (DEEP_AI_BREAK.test(text)) return { say: "", heard: "", ok: false, reason: "ai_break" };
+  if (text.length < 12) return { say: text, heard: "", ok: false, reason: "short" };
+  const finalSay = clampAtSentence(text, maxChars);
+  return { say: finalSay, heard: "", ok: finalSay.length >= 12 };
+}

@@ -12,7 +12,7 @@
 
 import { describeFallacy } from "./fallacies.js";
 
-export function buildDigest(debate) {
+export function buildDigest(debate, { ownerSummary = null } = {}) {
   const personas = Array.isArray(debate?.personas) ? debate.personas : [];
   const rounds = Array.isArray(debate?.rounds) ? debate.rounds : [];
 
@@ -97,6 +97,12 @@ export function buildDigest(debate) {
     })),
   };
 
+  const aiSummary = ownerSummary?.generatedBy === "llm" ? ownerSummary
+    : (debate?.act4Summary?.generatedBy === "llm" ? debate.act4Summary : null);
+  const finalTakeaways = aiSummary && Array.isArray(aiSummary.aiTakeaways) && aiSummary.aiTakeaways.length > 0
+    ? aiSummary.aiTakeaways
+    : takeaways;
+
   return {
     debateId: debate?.debateId || "",
     topicQuery: debate?.topicQuery || "",
@@ -108,6 +114,7 @@ export function buildDigest(debate) {
     stamps,
     standpoints,
     score,
-    takeaways,
+    takeaways: finalTakeaways,
+    ...(aiSummary ? { takeawaysBy: "llm", act4: aiSummary.act4 } : {}),
   };
 }
