@@ -796,6 +796,16 @@
       state.hits = [];
       state.hitCursor = -1;
       hitEl.classList.remove("is-on");
+      /* 清空搜索框 = 这一场的「搜索跳转」结束，把自转还回去。
+         否则用户搜过一次、把内容删掉以后转盘就再也不转了。
+         聚焦 / 翻面 / 拖拽时 canSpin() 仍会拦住，不会误转。 */
+      if (!state.spinAllowed) {
+        state.spinAllowed = true;
+        state.hoverSet = false;
+        state.hoverPaused = false;
+        cancelSpinResume();
+        startSpin();
+      }
       paintSeats();
       return;
     }
