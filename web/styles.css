@@ -6891,7 +6891,7 @@ body[data-view="hut"] #pet {
 
 .hut-fox-slot {
   right: auto;
-  left: var(--hut-fox-x, 77%);
+  left: var(--hut-fox-x, 68%);
   transform: translateX(-50%);
   overflow: visible;
 }

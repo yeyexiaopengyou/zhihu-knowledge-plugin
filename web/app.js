@@ -876,7 +876,7 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.61";
+const PET_BUILD = "0.1.62";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
@@ -4294,6 +4294,11 @@ function syncHutLive(name) {
   if (name === "hut") {
     syncHutCoins();
     syncHutIntimacy();
+    /* 每次进屋都站回「待机位」，不要沿用上次离开时的游走位置 —— 上次可能停在
+       最右边，一进门就说话气泡又被裁掉。 */
+    hutWanderX = HUT_WANDER_START_X;
+    hutWanderTargetX = HUT_WANDER_START_X;
+    hutWanderDir = 1;
     applyHutFoxX();
     startHutIdle();
     startHutWanderCycle();
@@ -5666,7 +5671,14 @@ const HUT_WANDER_RESUME_MS = 3000;
 const HUT_WANDER_SPEED = 11;
 const HUT_WANDER_MIN_X = 36;
 const HUT_WANDER_MAX_X = 90;
-const HUT_WANDER_START_X = 77;
+/* 进屋时的站位。以前是 77，几乎贴着右墙 —— 一开口说话，气泡（以狐狸为中心左右
+   各展开半个身位以上）右半边就被 .hut-room 的 overflow:hidden 裁掉了。
+   往左挪到 68，默认位置说话时右侧还留 100 多 px，看着才不挤。 */
+const HUT_WANDER_START_X = 68;
+/* 气泡最大宽度，必须和 styles.css 里 `.hut-fox-slot .hut-speech` 的
+   `max-width: min(220px, 58vw)` 保持一致。游走边界要按它来收，否则狐狸走到
+   右边缘时气泡会捅出房间。 */
+const HUT_SPEECH_MAX_W = 220;
 
 let hutFloorFoods = [];
 let hutFloorFoodSeq = 0;
@@ -5707,8 +5719,15 @@ function hutWanderBounds() {
     if (floorRect.width > 8) {
       const slot = hutFoxSlotEl();
       const half = slot ? (slot.getBoundingClientRect().width * 0.5 / floorRect.width) * 100 : 5;
-      minX = Math.max(8 + half, half + 3);
-      maxX = 100 - half - 3;
+      /* 气泡是「以狐狸为中心」左右展开的，比狐狸本体宽得多（220px vs 72px）。
+         只按狐狸半宽算边界，狐狸走到右边缘时气泡必然被房间裁掉 —— 用户截图里
+         右侧那半句就是这么没的。所以**房间左右墙**要按两者里更宽的那个留边。
+         柜子不算：气泡 z-index 5 压在柜子前面，遮住不算被裁，按狐狸本体留边就行，
+         不然狐狸的走动范围会被气泡白吃掉一大截。 */
+      const speechHalf = (HUT_SPEECH_MAX_W * 0.5 / floorRect.width) * 100;
+      const edge = Math.max(half, speechHalf);
+      minX = Math.max(8 + edge, edge + 3);
+      maxX = 100 - edge - 3;
       if (cabinet) {
         const cab = cabinet.getBoundingClientRect();
         if (cab.width > 4) {
@@ -5719,8 +5738,11 @@ function hutWanderBounds() {
     }
   }
   if (maxX - minX < 10) {
-    minX = HUT_WANDER_MIN_X;
-    maxX = HUT_WANDER_MAX_X;
+    /* 房间太窄，气泡本身就快占满了。别退回写死的老范围（那会把气泡顶出去），
+       改成围着房间中线给一条窄带，至少保证气泡还在屋里。 */
+    const mid = Math.min(80, Math.max(20, (minX + maxX) / 2));
+    minX = Math.max(4, mid - 5);
+    maxX = Math.min(96, mid + 5);
   }
   return { min: minX, max: maxX };
 }
