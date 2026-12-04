@@ -66,6 +66,26 @@ test('检索合并去重、排除原帖、按情景词相关度排列，并保�
   const r = await retriever.search(x.token, { ...x.input, excludeContentId: '3' });
   assert.ok(calls.every(call => call.exclude === '3')); assert.equal(r.items.length, 2); assert.equal(r.items[0].post.contentId, '2'); assert.ok(r.items[0].matchedFactors.length); assert.equal(r.meta.searches[0].mode, 'local');
 });
+test('综合视图保留原查询次序和未命中帖，模型只审阅前十条', async () => {
+  const x = await setup();
+  const base = buildSearchPlan(x.c).base;
+  const reference = Array.from({ length: 10 }, (_, i) => post('base' + i, '介绍帐篷的不同外形。'));
+  const focused = Array.from({ length: 10 }, (_, i) => post('focus' + i));
+  const retriever = new ContextPostRetriever({
+    contextService: x.s,
+    postsService: { async search(q) { return { posts: q === base ? reference : focused, meta: {mode:'official'} }; } },
+    reviewer: { async review(context, plan, items) {
+      assert.equal(items.length, 10);
+      return {items, focusedQuestion:plan.focusedQuestion};
+    } },
+  });
+  const result = await retriever.search(x.token, {...x.input, sort:'default'});
+  assert.equal(result.meta.reviewStatus, 'model');
+  assert.equal(result.items.length, 20);
+  assert.deepEqual(result.items.slice(0,10).map(i => i.post.contentId), reference.map(p => p.contentId));
+  assert.deepEqual(result.items[0].matched_dimensions, []);
+});
+
 test('部分失败可返回其余帖子，全失败与零结果明确区分', async () => {
   const x = await setup(); let count = 0;
   const retriever = new ContextPostRetriever({ contextService: x.s, postsService: { async search() { if (++count === 1) throw Error('secret detail'); return { posts: [post('1')], meta: { mode: 'official' } }; } } });

@@ -3,6 +3,7 @@ import { freshnessRequirement } from './freshness.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { quotaOnFailure } from './quota.js';
 
@@ -31,7 +32,7 @@ export function createChatModelClient({ config = readModelConfig(), fetchImpl = 
       if (!config.apiKey || !config.baseUrl || !config.model) throw new DomainError(503, 'model_not_configured', '最终接口未配置完整：请提供知乎_key对应的调用地址和模型名');
       const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), config.timeoutMs);
       try {
-        const response = await fetchImpl(`${config.baseUrl}/chat/completions`, {
+        const send = () => fetchImpl(`${config.baseUrl}/chat/completions`, {
           method: 'POST', redirect: 'error', signal: controller.signal,
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}`, 'X-Request-Timestamp': String(Math.floor(Date.now()/1000)) },
           body: JSON.stringify({ model: config.model, messages: [
@@ -41,13 +42,32 @@ export function createChatModelClient({ config = readModelConfig(), fetchImpl = 
             { role: 'user', content: prompt },
           ], stream: false }),
         });
+        let response = await send();
+        if (response.status === 429) {
+          await response.body?.cancel();
+          const quota = await quotaOnFailure({ apiKey: config.apiKey, apiId: 'zhida_openai', fetchImpl });
+          if (quota && quota.RemainingQuota <= 0) {
+            throw new DomainError(429, 'model_quota_exhausted', `当前密钥的直答配额接口返回剩余0（已用${quota.TotalUsed}/总额${quota.TotalQuota}）。若与比赛公布额度不一致，请核对密钥所属账号的参赛额度配置`);
+          }
+          const retryAfter = response.headers.get('retry-after') || '';
+          const waitMs = /^\d+$/.test(retryAfter)
+            ? Number(retryAfter) * 1000
+            : Date.parse(retryAfter) - Date.now();
+          if (questionnaireOnly && quota?.RemainingQuota > 0 && Number.isFinite(waitMs) && waitMs <= 5000) {
+            await delay(Math.max(0, waitMs), undefined, { signal: controller.signal });
+            response = await send();
+          }
+          if (response.status === 429) {
+            if (!response.bodyUsed) await response.body?.cancel();
+            const message = questionnaireOnly
+              ? '知乎直答暂时限流。请稍后重试，或跳过问卷直接查看搜索结果。'
+              : '知乎直答暂时限流，请稍后重试。';
+            throw new DomainError(429, 'model_http_429', message);
+          }
+        }
         if (!response.ok) {
           await response.body?.cancel();
-          if (response.status === 429) {
-            const quota = await quotaOnFailure({ apiKey: config.apiKey, apiId: 'zhida_openai', fetchImpl });
-            if (quota && quota.RemainingQuota <= 0) throw new DomainError(429, 'model_quota_exhausted', `当前密钥的直答配额接口返回剩余0（已用${quota.TotalUsed}/总额${quota.TotalQuota}）。若与比赛公布额度不一致，请核对密钥所属账号的参赛额度配置`);
-          }
-          const messages = { 401: '最终接口密钥无效或未授权', 402: '最终接口账户余额不足', 429: '最终接口请求过于频繁，请稍后重试' };
+          const messages = { 401: '最终接口密钥无效或未授权', 402: '最终接口账户余额不足' };
           throw new DomainError(502, `model_http_${response.status}`, messages[response.status] || '最终接口暂时无法完成请求，请检查配置或稍后重试');
         }
         const chunks = []; let length = 0;

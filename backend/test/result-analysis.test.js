@@ -30,3 +30,10 @@ test('匹配度基于已选角度和已有证据，默认综合无匹配字段',
   assert.equal(sortSearchItems([...rows],'votes')[0], rows[0]);
   assert.equal(sortSearchItems([...rows],'time')[0], rows[1]);
 });
+
+test('同名选项以因子编号分别计算覆盖率', () => {
+  const factors = ['goal','compare'].map(id => ({id,value:'现金流',source:{type:'user_answer'}}));
+  const score = ids => matchingFields({rating:5,matchedFactors:ids.map(factorId => ({factorId}))},factors).match_score;
+  assert.equal(score(['goal']),90);
+  assert.equal(score(['goal','compare']),100);
+});
