@@ -876,7 +876,7 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.68";
+const PET_BUILD = "0.1.69";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
@@ -14423,27 +14423,41 @@ function bindChrome() {
     if (event.target === $("connect-dialog")) closeConnectDialog();
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      if (isArcadeReadPlaying()) {
-        skipArcadeRead();
+    if (event.key !== "Escape") return;
+    if (isArcadeReadPlaying()) {
+      skipArcadeRead();
+      return;
+    }
+    /* 卡带是独立一层，Esc 归它自己（先退编辑、再关卡带），这里不要再把视图翻走 */
+    if (document.body.classList.contains("ct-locked")) return;
+    const hadOverlay =
+      !$("connect-dialog").classList.contains("hidden") ||
+      !$("pet-menu").classList.contains("hidden") ||
+      !$("pet-mood").classList.contains("hidden") ||
+      isFilterPopoverOpen();
+    closeConnectDialog();
+    closePetMenu();
+    closePetMood();
+    closeFilterPopover();
+    /* 刚才有浮层：这一下只关浮层，别顺手把页面也退掉 */
+    if (hadOverlay) return;
+    if (state.view === "hut") {
+      if (isHutShopOpen()) {
+        closeHutShop();
         return;
       }
-      closeConnectDialog();
-      closePetMenu();
-      closePetMood();
-      closeFilterPopover();
-      if (state.view === "hut") {
-        if (isHutShopOpen()) {
-          closeHutShop();
-          return;
-        }
-        if (isHutPackOpen()) {
-          closeHutPack();
-          return;
-        }
-        showView(hutReturnView());
+      if (isHutPackOpen()) {
+        closeHutPack();
         return;
       }
+      showView(hutReturnView());
+      return;
+    }
+    /* 工作台 Esc = 左下角「返回结果页」，按钮保留不动，只是多一个快捷键 */
+    if (state.view === "workbench") {
+      const target = event.target;
+      const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (!typing) showView("results");
     }
   });
   const arcadeRead = $("arcade-read");

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261204a" />
+  <link rel="stylesheet" href="./styles.css?v=20261204b" />
   <link rel="stylesheet" href="./cardtape.css?v=20261204a" />
   <link rel="stylesheet" href="./cover.css?v=20261121e" />
   <link rel="stylesheet" href="./debate-stage.css?v=30" />
@@ -174,11 +174,12 @@
 
     <section id="view-workbench" class="view" data-view="workbench">
       <div class="page-bar" id="workbench-page-bar">
-        <button type="button" class="page-back js-back-results" aria-label="返回结果页">
+        <button type="button" class="page-back js-back-results" aria-label="返回结果页，快捷键 Esc">
           <svg class="page-back-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
             <path d="M10.2 3.2 4.8 8l5.4 4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
           <span>返回结果页</span>
+          <span class="page-back-key" aria-hidden="true">Esc</span>
         </button>
         <button id="tape-open-account" class="text-link" type="button">查看我的卡带</button>
       </div>
@@ -499,7 +500,7 @@
   <script src="./pixel-hero.js?v=4"></script>
   <script src="./debate-stage.js?v=39"></script>
   <script src="./cover.js?v=20261125b"></script>
-  <script src="./app.js?v=20261204g"></script>
+  <script src="./app.js?v=20261204h"></script>
   <script src="./debate-collect.js?v=3"></script>
   <dialog id="tape-dialog" class="pane" aria-labelledby="tape-title">
     <h2 id="tape-title">选择要保存的片段</h2>
@@ -589,7 +590,7 @@
   </div>
 
   <script src="./owner-card.js?v=20261203a"></script>
-  <script src="./cardtape.js?v=20261204e"></script>
+  <script src="./cardtape.js?v=20261204f"></script>
   <script src="./tapes.js?v=20261121b"></script>
 </body>
 </html>

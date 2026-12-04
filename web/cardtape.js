@@ -952,11 +952,103 @@
     return null;
   }
 
-  function playTapeReveal(origin, opening) {
+  /* 街机模式下给展开的圆边描一圈电流 —— 和「切到街机模式」的转场是同一套观感。
+     半径每帧从 layer 的 computed clip-path 读，天然跟裁切同步，不用自己复算缓动。 */
+  function arcHash(a, b) {
+    let x = (Math.imul((a | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul((b | 0) + 0x165667b1, 0xc2b2ae35)) >>> 0;
+    x = Math.imul(x ^ (x >>> 16), 0x7feb9d19) >>> 0;
+    return (x >>> 0) / 4294967296;
+  }
+
+  function playTapeArc(x, y, radius) {
+    if (document.documentElement.getAttribute("data-theme") !== "arcade") return;
+    if (prefersMotionReduce()) return;
+    const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+    const w = window.innerWidth || 1;
+    const h = window.innerHeight || 1;
+    const seed = Math.floor(Math.random() * 99991) + 1;
+    const canvas = document.createElement("canvas");
+    canvas.className = "ct-arc";
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:240;";
+    document.body.append(canvas);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) { canvas.remove(); return; }
+    let raf = 0;
+    const stop = () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      raf = 0;
+      canvas.remove();
+    };
+    const paint = (r) => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const p = radius ? Math.min(1, r / radius) : 1;
+      const flicker = 0.82 + arcHash(seed, Math.floor(p * 48)) * 0.18;
+      const ring = (rr, width, color, alpha, additive) => {
+        ctx.globalCompositeOperation = additive ? "lighter" : "source-over";
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(0.5, rr), 0, Math.PI * 2);
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = alpha;
+        ctx.stroke();
+      };
+      /* 亮侧（米白）用不透明青打底，暗侧靠 additive 辉光，两边都看得见 */
+      ring(r, 18, "rgba(0,132,198,0.40)", 1, false);
+      ring(r, 9, "rgba(0,200,238,0.90)", 1, false);
+      ring(r, 3, "rgba(232,255,255,0.98)", 1, false);
+      ring(r, 54, "rgba(0,240,255,1)", 0.09 * flicker, true);
+      ring(r, 26, "rgba(0,240,255,1)", 0.18 * flicker, true);
+      ring(r, 12, "rgba(120,250,255,1)", 0.38 * flicker, true);
+      /* 圆是按整像素裁的，暗底上边界有锯齿；内侧补一圈柔光糊过去 */
+      ring(r - 4, 14, "rgba(0,240,255,1)", 0.26 * flicker, true);
+      ring(r - 8, 30, "rgba(0,240,255,1)", 0.12 * flicker, true);
+      /* 抖动电弧：贴着分界线内外跳，光靠几个同心圆会像「一圈光带」而不是电流 */
+      const segs = 72;
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i += 1) {
+        const a = (i / segs) * Math.PI * 2;
+        const j = (arcHash(seed + i, Math.floor(p * 30) + i) - 0.5) * 18;
+        const rr = Math.max(0.5, r + j);
+        const px = x + Math.cos(a) * rr;
+        const py = y + Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.globalCompositeOperation = "source-over";
+      ctx.lineWidth = 4.5;
+      ctx.strokeStyle = "rgba(0,240,255,1)";
+      ctx.globalAlpha = 0.45 * flicker;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+    };
+    const tick = () => {
+      const raw = (layer && getComputedStyle(layer).clipPath) || "";
+      const match = raw.match(/circle\(([-0-9.]+)px/i);
+      const r = match ? Number(match[1]) : radius;
+      paint(r);
+      /* clip 收满后行内样式被清掉，computed 变 none，r 兜到 radius，这里自然收尾 */
+      if (r >= radius - 0.5) { stop(); return; }
+      raf = window.requestAnimationFrame(tick);
+    };
+    paint(0);
+    raf = window.requestAnimationFrame(tick);
+    /* 兜底：后台标签页 rAF 会停，别把 canvas 永久留在页面上 */
+    window.setTimeout(stop, REVEAL_MS + 600);
+  }
+
+  function playTapeReveal(origin, opening, fromZero) {
     if (!layer || !origin) return;
     const radius = origin.r != null ? origin.r : revealRadius(origin.x, origin.y);
     cancelTapeReveal(true);
-    const startR = currentClipRadius(layer, opening ? 0 : radius);
+    /* fromZero：换带时上一次展开的终值已经被 commitStyles 写成行内样式，
+       照 currentClipRadius 读会从满圆接着长，几乎看不出动。强制从 0 起。 */
+    const startR = fromZero ? 0 : currentClipRadius(layer, opening ? 0 : radius);
     const endR = opening ? radius : 0;
     layer.classList.toggle("is-reveal", opening);
     layer.classList.toggle("is-reveal-out", !opening);
@@ -969,6 +1061,7 @@
       ],
       { duration: REVEAL_MS, easing: REVEAL_EASE, fill: "forwards" },
     );
+    if (opening) playTapeArc(origin.x, origin.y, radius);
     tapeReveal = { x: origin.x, y: origin.y, r: radius, anim, closing: !opening };
     const done = function () {
       if (!tapeReveal || tapeReveal.anim !== anim) return;
@@ -977,6 +1070,10 @@
         layer.classList.add("is-reveal");
         layer.classList.remove("is-reveal-out");
         tapeReveal.anim = null;
+        /* fill:forwards 会让动画终值一直挂着，computed 永远停在 circle(满圆)：
+           既让下一次展开从满圆接着长（看不出动），也让电弧一上来就判定「已收满」立刻消失。
+           收尾必须 cancel 掉，行内样式被清空后 computed 才是 none。 */
+        try { anim.cancel(); } catch (err) {}
       } else {
         finishTapeClose();
       }
@@ -1096,6 +1193,9 @@
 
     picker.querySelectorAll(".ct-cell").forEach(cell => {
       cell.addEventListener("click", () => {
+        /* 菜单一收单元格就不可见了，先把中心点量下来当展开原点 */
+        const box = cell.getBoundingClientRect();
+        const origin = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
         state.tape = cell.dataset.tape === "debate" ? "debate" : "owner";
         state.angle = 0;
         clearFocus();
@@ -1106,6 +1206,8 @@
         picker.classList.remove("is-open");
         reload();
         applyAngle();
+        /* 换带也走一次原位展开：从刚点的单元格圆着长出来，和打开卡带同一套曲线 */
+        if (box.width && box.height && !prefersMotionReduce()) playTapeReveal(origin, true, true);
       });
     });
 
