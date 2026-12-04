@@ -21,6 +21,29 @@
     return node;
   }
 
+  function setControlText(node, value) {
+    var inner = node && node.querySelector(":scope > .zhtan-magnet__inner");
+    if (inner) inner.textContent = value == null ? "" : String(value);
+    else text(node, value);
+    return node;
+  }
+
+  function magnetize(node, light) {
+    if (!node) return node;
+    var inner = node.querySelector(":scope > .zhtan-magnet__inner");
+    if (!inner) {
+      inner = el("span", "zhtan-magnet__inner");
+      while (node.firstChild) inner.appendChild(node.firstChild);
+      node.appendChild(inner);
+    }
+    if (window.ZhtanCover && typeof window.ZhtanCover.bindMagnet === "function") {
+      window.ZhtanCover.bindMagnet(node, inner, light
+        ? { padding: 28, magnetStrength: 5.2, maxOffset: 3, scale: 1, tilt: 0 }
+        : { padding: 44, magnetStrength: 3.8, maxOffset: 6, scale: 1.01, tilt: 0 });
+    }
+    return node;
+  }
+
   function slot() {
     return document.getElementById(SLOT_ID);
   }
@@ -132,6 +155,7 @@
       open.target = "_blank";
       open.rel = "noreferrer noopener";
       text(open, "打开原帖");
+      magnetize(open);
       actions.appendChild(open);
     }
     var go = text(el("button", "owner-btn"), "用这个分身发起辩驳");
@@ -145,6 +169,7 @@
       var debateSlot = document.getElementById("debate-slot");
       if (debateSlot) debateSlot.scrollIntoView({ behavior: "smooth", block: "center" });
     });
+    magnetize(go);
     actions.appendChild(go);
     root.appendChild(actions);
 
@@ -501,6 +526,7 @@
       var open = el("a", "owner-btn is-ghost");
       open.href = url; open.target = "_blank"; open.rel = "noreferrer noopener";
       text(open, "打开原帖");
+      magnetize(open);
       actions.appendChild(open);
     }
     var toDebate = text(el("button", "owner-btn"), "以这个帖主发起辩驳");
@@ -511,6 +537,7 @@
       var slot = document.getElementById("debate-slot");
       if (slot) slot.scrollIntoView({ behavior: "smooth", block: "center" });
     });
+    magnetize(toDebate);
     actions.appendChild(toDebate);
 
     var collect = text(el("button", "owner-btn is-ghost"), "收藏这段对话");
@@ -519,8 +546,8 @@
     collect.addEventListener("click", function () {
       var api = window.DebateCollect;
       if (!api || typeof api.saveEntries !== "function") {
-        collect.textContent = "卡带未就绪";
-        setTimeout(function () { collect.textContent = "收藏这段对话"; }, 1600);
+        setControlText(collect, "卡带未就绪");
+        setTimeout(function () { setControlText(collect, "收藏这段对话"); }, 1600);
         return;
       }
       var entries = [];
@@ -532,8 +559,8 @@
         entries.push({ text: turn.text, label: "对话 · 按原文回答", url: "" });
       });
       if (!entries.length) {
-        collect.textContent = "还没有可收藏的内容";
-        setTimeout(function () { collect.textContent = "收藏这段对话"; }, 1600);
+        setControlText(collect, "还没有可收藏的内容");
+        setTimeout(function () { setControlText(collect, "收藏这段对话"); }, 1600);
         return;
       }
       api.saveEntries({
@@ -544,13 +571,16 @@
         summary: entries.slice(0, 3).map(function (entry) { return entry.text; }),
         entries: entries,
       });
-      collect.textContent = "已收藏";
-      setTimeout(function () { collect.textContent = "收藏这段对话"; }, 1600);
+      setControlText(collect, "已收藏");
+      setTimeout(function () { setControlText(collect, "收藏这段对话"); }, 1600);
     });
+    magnetize(collect);
     actions.appendChild(collect);
     root.appendChild(actions);
 
-    root.appendChild(text(el("h3", "owner-answer-title"), "和这个答主对话"));
+    var chatTitle = text(el("h3", "owner-answer-title owner-chat-title"), "和这个答主对话");
+    magnetize(chatTitle, true);
+    root.appendChild(chatTitle);
     var chat = el("div", "owner-chat");
     var log = el("div", "owner-chat-log");
     var input = el("input", "owner-chat-input");
@@ -558,6 +588,7 @@
     input.placeholder = "问它一个问题，或质疑它的观点";
     var send = text(el("button", "owner-btn"), "发送");
     send.type = "button";
+    magnetize(send);
     var row = el("div", "owner-chat-row");
     row.append(input, send);
     chat.append(log, row);
@@ -584,7 +615,7 @@
       pushBubble("user", question);
       history.push({ role: "user", text: question });
       send.disabled = true;
-      send.textContent = "…";
+      setControlText(send, "…");
       var req = (typeof gatewayPost === "function")
         ? gatewayPost("/api/debate/author/chat", {
           persona: currentAuthor, question: question, history: history.slice(-6),
@@ -595,7 +626,7 @@
       Promise.resolve(req).then(function (res) {
         if (currentAuthor !== persona) return;
         send.disabled = false;
-        send.textContent = "发送";
+        setControlText(send, "发送");
         if (!res || !res.ok) {
           pushBubble("author", res && res.code === "client_timeout" ? "（超时，再问一次）" : "（这个角色暂时答不上话）", false);
           return;

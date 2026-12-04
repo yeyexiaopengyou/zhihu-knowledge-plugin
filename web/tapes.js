@@ -67,7 +67,10 @@
     trigger.dataset.loading = "true";
     trigger.disabled = true;
     showStatus("正在读取已完成的辩驳片段…");
-    const result = await gatewayPost("/api/debate/digest", { debate });
+    const result = await gatewayPost("/api/debate/digest", {
+      debate,
+      ownerSummary: debateCtl.ownerSummary || debate.act4Summary || null,
+    });
     if (loadingDebate === debate.debateId) loadingDebate = null;
     delete trigger.dataset.loading;
     trigger.disabled = false;
@@ -80,8 +83,12 @@
       showStatus(result.message || "暂时无法读取辩驳记录，请重试。");
       return;
     }
-    const { sources, stamps, standpoints } = result.data;
+    const { sources, stamps, standpoints, takeaways, takeawaysBy } = result.data;
+    const aiEntries = takeawaysBy === "llm" && Array.isArray(takeaways)
+      ? takeaways.filter(Boolean).map(text => ({ text, label: "第四幕 · AI 思辨总结" }))
+      : [];
     const entries = [
+      ...aiEntries,
       ...sources.flatMap(source => {
         const quotes = source.keptQuotes?.length ? source.keptQuotes : [source.belief];
         return quotes.filter(Boolean).map(text => ({ text, url: source.url }));

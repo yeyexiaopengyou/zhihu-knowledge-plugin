@@ -18,12 +18,18 @@ function distinctiveTerms(factor, base) {
 }
 
 export function decoratePost(item, plan) {
-  const source = clean(`${item.post.title} ${item.post.summary}`);
-  const sentences = source.match(/[^。！？!?；;]+[。！？!?；;]?/gu) || [source];
+  const passages = [['summary', item.post.summary], ['title', item.post.title]].flatMap(([field, raw]) =>
+    (clean(raw).match(/[^。！？!?；;]+[。！？!?；;]?/gu) || []).map(text => ({ field, text: text.trim() })));
   const matchedFactors = plan.factors.flatMap(f => {
     const terms = distinctiveTerms(f, plan.base);
-    const evidence = sentences.find(s => terms.some(t => s.toLowerCase().includes(t.toLowerCase())));
-    return evidence ? [{ factorId: f.id, questionId: f.source.questionId, value: f.value, evidenceQuote: clip(evidence.trim(), 100), method: 'lexical' }] : [];
+    for (const { field, text } of passages) {
+      const term = terms.find(t => text.toLowerCase().includes(t.toLowerCase()));
+      if (!term) continue;
+      const start = Math.max(0, text.toLowerCase().indexOf(term.toLowerCase()) - 25);
+      return [{ factorId: f.id, questionId: f.source.questionId, value: f.value,
+        evidenceQuote: text.slice(start, start + Math.max(100, term.length + 25)), evidenceField: field, method: 'lexical' }];
+    }
+    return [];
   });
   const excerpt = clean(item.post.summary);
   const summarySentences = excerpt.match(/[^。！？!?；;]+[。！？!?；;]?/gu) || [];
@@ -118,7 +124,7 @@ export function createPostReviewer(client) {
         // independently valid matches, and leave this condition unconfirmed.
         if (quote.length < 6 || quote.length > 100 || ![source.title, source.excerpt].some(s => s.includes(quote))) return [];
         matchedIds.add(factor.id);
-        return [{ factorId: factor.id, questionId: factor.source.questionId, value: factor.value, evidenceQuote: quote, method: 'model' }];
+        return [{ factorId: factor.id, questionId: factor.source.questionId, value: factor.value, evidenceQuote: quote, evidenceField: source.excerpt.includes(quote) ? 'summary' : 'title', method: 'model' }];
       });
       const fit = row.fit === 'direct' && factors.length && !matchedFactors.length ? 'background' : row.fit;
       return {

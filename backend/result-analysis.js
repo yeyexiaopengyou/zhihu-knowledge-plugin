@@ -70,7 +70,7 @@ export function matchingFields(item, factors) {
   const hits = new Set(item.matchedFactors.map(f => f.factorId));
   const matched_dimensions = [...new Set(chosen.filter(f => hits.has(f.id)).map(f => f.value))];
   const stars = Math.max(1, Math.min(5, item.rating || 1));
-  const coverage = matched_dimensions.length / chosen.length;
+  const coverage = chosen.filter(f => hits.has(f.id)).length / chosen.length;
   const match_score = coverage ? Math.round((stars - 1 + coverage) * 20) : 0;
   return { match_score, match_level: stars >= 4 && match_score >= 70 ? 'high' : match_score >= 35 ? 'medium' : 'reference', matched_dimensions };
 }

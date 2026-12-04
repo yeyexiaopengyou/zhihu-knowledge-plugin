@@ -29,3 +29,12 @@ test('独立批次排除文章和示意数据；同一批次只执行一次归�
   assert.equal(a.has_divergence,true);
   assert.deepEqual(a,b);
 });
+
+test('同一争议的双方位于第十一和第十二篇时仍可对照', async () => {
+  const news = Array.from({length:10}, (_, i) => ({contentId:'news-' + i, summary:'仅转述通报。'}));
+  const tail = answers.slice(0,2).map(a => ({contentId:a.id, summary:a.body}));
+  const svc = createStanceAnalysis(client(draft, {distinct:true, confirmed:[item(0),item(1)]}));
+  const result = await svc.get(svc.register(query, [...news, ...tail]));
+  assert.equal(result.has_divergence, true);
+  assert.deepEqual(result.sides.map(s => s.items.map(i => i.id)), [['0'],['1']]);
+});

@@ -165,12 +165,33 @@
   font-weight: 600;
   cursor: pointer;
   text-decoration: none;
+  transition:
+    background-color 0.3s ease-out,
+    color 0.3s ease-out,
+    border-color 0.3s ease-out,
+    box-shadow 0.3s ease-out,
+    transform 0.3s cubic-bezier(0.22, 1.85, 0.36, 1);
 }
 .owner-btn.is-ghost {
   background: transparent;
   color: var(--ow-acid);
   border-color: var(--ow-line);
   box-shadow: none;
+}
+.owner-btn .zhtan-magnet__inner,
+.owner-chat-title .zhtan-magnet__inner {
+  display: inline-block;
+}
+.owner-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+.owner-btn.is-ghost:hover:not(:disabled) {
+  border-color: var(--ow-id);
+}
+.owner-btn:active:not(:disabled) {
+  transform: scale(0.96);
+  transition-duration: 0.12s;
+  transition-timing-function: ease-out;
 }
 
 /* 空态 */
@@ -189,6 +210,30 @@
   font-weight: 400;
   color: var(--ow-acid);
   letter-spacing: 0.06em;
+}
+.owner-chat-title {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  transition: color 0.3s ease-out, transform 0.3s ease-out;
+}
+.owner-chat-title:hover {
+  transform: translateY(-1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .owner-btn,
+  .owner-chat-title {
+    transition:
+      background-color 0.2s ease-out,
+      color 0.2s ease-out,
+      border-color 0.2s ease-out,
+      box-shadow 0.2s ease-out;
+  }
+  .owner-btn:hover:not(:disabled),
+  .owner-btn:active:not(:disabled),
+  .owner-chat-title:hover {
+    transform: none;
+  }
 }
 .owner-lead {
   margin: 0;

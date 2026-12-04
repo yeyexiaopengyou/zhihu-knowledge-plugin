@@ -95,6 +95,9 @@ import {
   gateStamp,
   evidenceScore,
   MINE_ROUNDS,
+  stageForDeepRound,
+  buildDeepDebaterSystem,
+  parseDeepDebaterAnswer,
 } from "./fallacies.js";
 
 // 弹药库：规则切「这位答主原帖里的真话」，零模型调用（不占一局 26 次预算）。
@@ -148,8 +151,16 @@ export { stanceClause } from "./stance-plan.js";
 import { createLlmFromEnv, llmStats, getSharedLlm } from "./llm.js";
 // 交接给「收藏卡带」的那份总结在 ./digest.js：它属于对方的输入，不属于辩驳引擎
 import { buildDigest } from "./digest.js";
-import { buildOwnerAnswer } from "./owner.js";
+import { buildOwnerAnswer, buildOwnerAnswerAsync } from "./owner.js";
 import { buildAuthorPersona, chatWithAuthor } from "./author.js";
+
+const DEEP_ROUND_TOTAL = 8;
+const DEEP_HISTORY_WINDOW = 8;
+const DEEP_MAX_CONSECUTIVE_FALLBACKS = 3;
+
+function isDeepMode(debate) {
+  return Boolean(debate && (debate.playMode === "deep" || debate.richDiscussion === true));
+}
 
 // ===================== 通用工具 =====================
 // 子序列校验：b 能否按序（可跳过）拼出 a，用于 polishUtterance 的「只删不加」校验
@@ -576,17 +587,19 @@ export function createDebateEngine({ llm = null } = {}) {
   // 这样「这局有几派」和「场上几张卡」永远一致——老的固定 4 张卡里经常有两张写同一个立场。
   // 数据不支持开打（一边倒/纯经历/话题不一致）时退化为老的分组，但把 fuse 一起带出去，
   // 前端据此走「散场卡」，绝不硬演两派互喷。
-  function createDebate({ posts, sourceContentId, maxGroups = 5, scenario = null } = {}) {
+  function createDebate({ posts, sourceContentId, maxGroups = 5, scenario = null, playMode = "legacy", richDiscussion = false } = {}) {
     const list = Array.isArray(posts) ? posts : [];
     if (list.length === 0) throw new TypeError("createDebate 需要非空的 posts");
+    const deep = playMode === "deep" || Boolean(richDiscussion);
     const stance = planStance({ posts: list, sourceContentId, maxCamps: maxGroups });
     const fromStance = stance.ok ? buildPersonasFromStance(list, stance) : [];
     const personas = fromStance.length >= 2
       ? fromStance
       : buildPersonas(list, clusterPersonas(list, { maxGroups }));
     if (personas.length < 2) throw new RangeError("至少需要 2 个立场不同的分身才能辩驳");
-    // 混战排期只跨派，同派不互打；降级路径（数据不支持）保持老的配对规矩
-    const roundPlan = fromStance.length >= 2 ? buildRoundSchedule(personas) : [];
+    // 混战排期只跨派，同派不互打；深度圆桌模式收敛到 8 轮高质量交锋（含第四幕总结总计 ≤9 次调用）
+    const rawPlan = fromStance.length >= 2 ? buildRoundSchedule(personas) : [];
+    const roundPlan = deep ? rawPlan.slice(0, DEEP_ROUND_TOTAL) : rawPlan;
     const topic = list.find((post) => post.contentId === sourceContentId) || list[0];
     // AI 帖主：就是「当前这篇」的那张分身卡，复用同一个 buildPersona，不新增任何调用。
     // 不放进 personas（那是辩驳的参战者），单独一个 owner 字段，语义更清楚。
@@ -612,12 +625,13 @@ export function createDebateEngine({ llm = null } = {}) {
       sourceContentId: sourceContentId || topic.contentId,
       personas, owner, rounds: [], state: "in_progress", createdAt: new Date().toISOString(),
       scenario: typeof scenario === "string" && scenario ? scenario : null,
+      ...(deep ? { playMode: "deep", richDiscussion: true } : {}),
       // 立场方案：ok=false 时前端走散场卡；camps 就是「阵营联盟」，persona.campId 指到自己的联盟
       stance: publicStance(stance, fromStance.length >= 2 ? "camps" : "legacy"),
       roundPlan,
       // 永远给前端一个确定的轮次总数：以前降级路径这里是 null，
       // 前端只好退回兜底值（旧兜底是 8），界面上就出现「CROSS 08/08」这种旧版样子。
-      roundTotal: roundPlan.length || ROUND_TOTAL,
+      roundTotal: roundPlan.length || (deep ? DEEP_ROUND_TOTAL : ROUND_TOTAL),
       // 血条初始值：每个阵营满血（前端直接拿这个画槽，不用自己猜）
       hp: Object.fromEntries((stance.camps || []).map((camp) => [camp.campId, CAMP_HP_MAX])),
       hpMax: CAMP_HP_MAX,
@@ -702,21 +716,22 @@ export function createDebateEngine({ llm = null } = {}) {
       belief: userText, neverYield: userText, quotes: [{ text: userText, from: "user" }],
     };
     const speakerTarget = answerUser ? pseudoUser : target;
-    // 预算七三分：先把「有发言」保住，剩下的时间再谈「盖不盖章」
+    const deep = isDeepMode(debate);
+    // 预算分配：深度模式不叫大模型裁判和盟友插话，95% 预算全留给辩手思考；旧模式维持七三分
     const startedAt = Date.now();
-    const total = Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : ROUND_BUDGET_MS;
+    const total = Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : (deep ? 12000 : ROUND_BUDGET_MS);
     const utterance = await makeUtterance({
       attacker, target: speakerTarget, received, index, llm, debate,
       // 碎片就是从这一句切的：同一句既用来喂料，也用来判「有没有复述对方」
       opponentText: realText || firstQuote(target),
       scenario: debate.scenario || null,
-      budgetMs: Math.max(200, Math.round(total * 0.7)),
+      budgetMs: deep ? Math.max(400, total - 200) : Math.max(200, Math.round(total * 0.7)),
       question: (debate.stance && debate.stance.proposition && debate.stance.proposition.question) || debate.topicQuery || "",
       replyToUser: answerUser,
     });
     const left = total - (Date.now() - startedAt);
-    const judge = fastStamps ? null : llm;
-    const ruleOnly = fastStamps || stampsModeFromEnv() === "rule";
+    const judge = (fastStamps || deep) ? null : llm;
+    const ruleOnly = fastStamps || deep || stampsModeFromEnv() === "rule";
     const round = {
       index,
       attacker: attacker.personaId,
@@ -724,6 +739,7 @@ export function createDebateEngine({ llm = null } = {}) {
       received, utterance,
       stamps: [], stampsBy: "none",
     };
+    if (deep && utterance.act) round.act = utterance.act;
     // 降级账写回 round：下一轮要据此避开「用过的壳 / 用过的弹药」。
     // 后端无状态（每轮整个 debate 原样 POST 回来），所以只能从 rounds 反推，绝不挂 Set/Map。
     if (utterance.ammoUsed) round.ammoUsed = utterance.ammoUsed;
@@ -732,7 +748,7 @@ export function createDebateEngine({ llm = null } = {}) {
     if (utterance.retried) round.retries = 1;
     if (answerUser) round.replyToUser = true;
     // 盖章分三种情况：
-    //   fastStamps 或 DEBATE_STAMPS=rule → 规则直接盖（裁判 0 次调用）
+    //   deep / fastStamps / DEBATE_STAMPS=rule → 规则直接盖（裁判 0 次调用）
     //   第 4/8/12/16 轮 → 打包审最近这一批（含本轮），顺便把前 3 句的章补回去（retroStamps）
     //   其余轮次      → 先不盖，等下一批一起审（stampsBy="queued"，前端不要显示成「没谬误」）
     if (ruleOnly) {
@@ -776,9 +792,9 @@ export function createDebateEngine({ llm = null } = {}) {
         if (retro.length) round.retroStamps = retro;
       }
     }
-    // 盟友插话：被打那一方的同派人立刻顶一句（用本轮剩余预算，预算不够就不插）
+    // 盟友插话：深度圆桌模式默认关闭（省 4 次免费额度），旧模式保持不变
     const leftForAlly = total - (Date.now() - startedAt);
-    const ally = await makeAllyReply({
+    const ally = deep ? null : await makeAllyReply({
       debate, attacker, target, utterance, index, llm,
       budgetMs: Math.max(0, Math.min(4000, leftForAlly - 200)),
     });
@@ -788,10 +804,7 @@ export function createDebateEngine({ llm = null } = {}) {
     if (moderator) round.moderator = moderator;
 
     // ===== 血条：抓到逻辑谬误 = 暴击扣血（按「说话人所属阵营」扣） =====
-    // 批量裁判会让某一轮的章晚 1–3 轮才到，所以扣血跟「章落下的那一刻」走，
-    // hpDelta 里带上被判定那轮的下标，前端就能把飘字飘到对应的人身上。
     const camps = (debate.stance && debate.stance.camps) || [];
-    // 单局盖章上限 4（D6）：超限先保埋雷轮，再按证据吸附力排
     enforceStampCap(debate, { round });
     const hits = [];
     const collect = (roundIndex, personaId, stamps) => {
@@ -813,7 +826,6 @@ export function createDebateEngine({ llm = null } = {}) {
     const baseDamage = stampDamageFor(camps.length);
     for (const hit of hits) {
       const before = Number.isFinite(hp[hit.campId]) ? hp[hit.campId] : CAMP_HP_MAX;
-      // 倍率按「被判定那一轮」的 index 算（D2）：章晚到 1–3 轮，也不能把 ×2 挪到到达那一轮
       const damage = hitDamage(baseDamage, hit.index);
       hp[hit.campId] = Math.max(0, before - damage);
       hit.base = baseDamage;
@@ -826,21 +838,28 @@ export function createDebateEngine({ llm = null } = {}) {
       .filter((camp) => Number.isFinite(hp[camp.campId]) && hp[camp.campId] <= 0)
       .map((camp) => camp.campId);
     if (out.length > 0) round.hpOut = out;
-    // 只剩一个阵营还活着：这一局可以收尾了
     const aliveCamps = camps.filter((camp) => !out.includes(camp.campId));
     if (aliveCamps.length <= 1 && camps.length >= 2) {
       round.hpWinner = aliveCamps[0] ? aliveCamps[0].campId : null;
     }
-    // 第 16 轮打满、没人 ≤0 → 按血量最低判负（D3）：不搞无限加时，也不复用「X 赢」那句话
-    if (!round.hpWinner && round.index >= ROUND_TOTAL && camps.length >= 2) {
+    const effectiveTotal = Number(debate.roundTotal) || (deep ? DEEP_ROUND_TOTAL : ROUND_TOTAL);
+    if (!round.hpWinner && round.index >= effectiveTotal && camps.length >= 2) {
       const verdict = judgeByHp(hp, camps, debate);
       if (verdict) {
         round.hpLoser = verdict.loser;
         round.hpVerdict = verdict.reason;
       }
     }
-    // 只剩一派还活着 / 打满判负：这局该收尾了，前端据此显示终局而不是继续刷
-    if (over || round.hpWinner || round.hpLoser) round.hpOver = true;
+    // 深度模式优雅收束：连续 3 轮模型失败降级时自动提前收束，不再机械刷屏
+    if (deep && utterance.synthetic && utterance.degraded) {
+      const recentRounds = [...history.slice(-(DEEP_MAX_CONSECUTIVE_FALLBACKS - 1)), round];
+      if (recentRounds.length >= DEEP_MAX_CONSECUTIVE_FALLBACKS &&
+        recentRounds.every((item) => item?.utterance?.synthetic && item?.utterance?.degraded)) {
+        round.earlyConverged = true;
+        round.hpOver = true;
+      }
+    }
+    if (over || round.hpWinner || round.hpLoser || (deep && round.index >= effectiveTotal)) round.hpOver = true;
 
     // 只在真的降级时才带这个字段，正常轮次与改造前逐字段一致
     const degraded = Array.isArray(round.degraded) ? round.degraded : [];
@@ -873,28 +892,32 @@ export function createDebateEngine({ llm = null } = {}) {
     };
     const received = cutFragments(body);
     received.from = "user";
+    const deep = isDeepMode(debate);
     const utterance = await makeUtterance({
       attacker: target, target: userPersona, received, index: index + 1, llm, debate,
       opponentText: body,
       scenario: debate.scenario || null,
       // 真人提问时无条件给完整原话（D10）：碎片状态下去回一句，用户一眼看出没在回答他
       replyToUser: true,
-      budgetMs: Math.max(200, Math.round(total * 0.7)),
+      budgetMs: deep ? Math.max(400, Math.round(total * 0.6)) : Math.max(200, Math.round(total * 0.7)),
     });
     const left = total - (Date.now() - startedAt);
     const judgeBudget = Math.max(0, Math.min(Math.round(total * 0.3), left));
-    const stamps = await stampFallacies(utterance, debate, "user", llm, received, judgeBudget);
+    const judge = deep ? null : llm;
+    const stamps = deep
+      ? detectFallacies(utterance, { text: body }, { strict: true })
+      : await stampFallacies(utterance, debate, "user", llm, received, judgeBudget);
     const aiRound = {
       index: index + 1, attacker: target.personaId, target: "user", received, utterance, stamps,
-      stampsBy: typeof llm === "function" ? "model" : "rule",
+      stampsBy: (!deep && typeof llm === "function") ? "model" : "rule",
       // 这一句就是「回答用户」：标出来，后面的轮次就不用再抢着回答同一个问题
       replyToUser: true,
     };
     if (utterance.degraded) aiRound.degraded = [utterance.degraded];
-    // 用户参战不只被打的那一方回话：其余还活着的立场各回一句（最多 2 个，控制耗时/额度）
+    // 用户参战不只被打的那一方回话：其余还活着的立场各回一句（深度模式最多 1 位节省额度，旧模式最多 2 位）
     const extras = [];
     const others = debate.personas.filter((p) => p && p.personaId !== target.personaId);
-    for (const speaker of others.slice(0, 2)) {
+    for (const speaker of others.slice(0, deep ? 1 : 2)) {
       const budgetLeft = total - (Date.now() - startedAt);
       if (budgetLeft < 1500) break;
       try {
@@ -905,9 +928,11 @@ export function createDebateEngine({ llm = null } = {}) {
           opponentText: body,
           scenario: debate.scenario || null,
           replyToUser: true,
-          budgetMs: Math.max(1200, Math.min(4000, budgetLeft - 400)),
+          budgetMs: Math.max(1200, Math.min(deep ? 6000 : 4000, budgetLeft - 400)),
         });
-        const extraStamps = await stampFallacies(extraUtter, debate, "user", judge, extraReceived, 1200).catch(() => []);
+        const extraStamps = deep
+          ? detectFallacies(extraUtter, { text: body }, { strict: true })
+          : await stampFallacies(extraUtter, debate, "user", judge, extraReceived, 1200).catch(() => []);
         extras.push({
           index: index + 1,
           attacker: speaker.personaId,
@@ -915,7 +940,7 @@ export function createDebateEngine({ llm = null } = {}) {
           received: extraReceived,
           utterance: extraUtter,
           stamps: Array.isArray(extraStamps) ? extraStamps : [],
-          stampsBy: "model",
+          stampsBy: deep ? "rule" : "model",
         });
       } catch { /* 单个分身失败不影响整轮 */ }
     }
@@ -994,7 +1019,8 @@ export function createDebateEngine({ llm = null } = {}) {
         },
       };
     });
-    const roundPlan = buildRoundSchedule(personas);
+    const rawRoundPlan = buildRoundSchedule(personas);
+    const roundPlan = isDeepMode(debate) ? rawRoundPlan.slice(0, DEEP_ROUND_TOTAL) : rawRoundPlan;
     const rebuttals = (parsed.rebuttals || [])
       .map((item) => String(item || "").replace(/\s+/gu, " ").trim())
       .filter((item) => item.length >= 10 && item.length <= 40)
@@ -1018,7 +1044,7 @@ export function createDebateEngine({ llm = null } = {}) {
       fuse: null,
     };
     debate.roundPlan = roundPlan;
-    debate.roundTotal = roundPlan.length || ROUND_TOTAL;
+    debate.roundTotal = roundPlan.length || (isDeepMode(debate) ? DEEP_ROUND_TOTAL : ROUND_TOTAL);
     // 派别重排了，血条也跟着重开：这一局还没开打，重置是安全的
     debate.hp = Object.fromEntries(result.camps.map((camp) => [camp.campId, CAMP_HP_MAX]));
     debate.hpMax = CAMP_HP_MAX;
@@ -1733,10 +1759,182 @@ function withDeadline(promise, ms) {
   });
 }
 
+// ===================== 深度圆桌模式：多轮记忆构造 + 优雅摘录降级 =====================
+export function buildDiscussionMessages({
+  debate = null, attacker, target, targetFull = "", stage = null,
+  replyToUser = false, scenario = null, question = "",
+} = {}) {
+  const activeStage = stage || stageForDeepRound(1, debate?.roundTotal || DEEP_ROUND_TOTAL);
+  const personas = Array.isArray(debate?.personas) ? debate.personas : [];
+  const contradictionAxis = String(debate?.stance?.axis || "").trim();
+  const allStances = personas.map((p) => {
+    const label = p.camp || p.stanceLabel || "";
+    const claim = p.headline || p.claim || p.belief || "";
+    return `${p.name}（${label || claim.slice(0, 18)}）`;
+  });
+  const system = buildDeepDebaterSystem({
+    persona: attacker, question, scenario, stage: activeStage, contradictionAxis, allStances,
+  });
+  const messages = [{ role: "system", content: system }];
+  const byId = new Map(personas.map((p) => [p.personaId, p]));
+  const priorRounds = (Array.isArray(debate?.rounds) ? debate.rounds : [])
+    .filter((item) => item && item.utterance && typeof item.utterance.text === "string" && item.utterance.text.trim())
+    .slice(-DEEP_HISTORY_WINDOW);
+
+  // 把最近 8 轮真实交锋组织成标准 assistant/user 交替对话，合并连续 user 避免模型角色报错
+  const pushRole = (role, content) => {
+    const prev = messages[messages.length - 1];
+    if (prev && prev.role === role && role !== "system") {
+      prev.content = `${prev.content}\n${content}`;
+    } else {
+      messages.push({ role, content });
+    }
+  };
+
+  for (const round of priorRounds) {
+    const text = round.utterance.text.trim();
+    if (round.byUser) {
+      pushRole("user", `[读者提问]: ${text}`);
+      continue;
+    }
+    if (round.attacker === attacker?.personaId && !round.utterance.synthetic) {
+      pushRole("assistant", text);
+    } else {
+      const who = byId.get(round.attacker);
+      const label = who ? `${who.name}（${who.camp || who.stanceLabel || "另一派"}）` : round.attacker;
+      pushRole("user", `[${label}]: ${text}`);
+    }
+  }
+
+  const targetName = target?.name || "对方";
+  const targetPoint = String(targetFull || "").trim().slice(0, 260);
+  const axisHint = contradictionAxis ? `紧扣核心矛盾「${contradictionAxis}」，` : "";
+  let turnPrompt;
+  if (replyToUser) {
+    turnPrompt = `读者刚刚直接向你追问：「${targetPoint}」。请${axisHint}站在你的独立视角正面回答他的核心顾虑，结合现实逻辑帮他把账算透，75–150 字自然口语，直接输出发言纯文本。`;
+  } else if (activeStage.act === 1 && priorRounds.length === 0) {
+    turnPrompt = `现在开始第一轮讨论。对手 ${targetName} 倾向的观点是：「${targetPoint}」。请你${axisHint}跳出原帖字面，直接点出这个问题最根本的矛盾在哪，用你自己的视角亮明核心判断和底层逻辑，并正面回应为什么你不认同对方的看法。75–150 字自然口语，直接输出发言纯文本。`;
+  } else {
+    turnPrompt = `现在轮到你回应 ${targetName}。对方刚刚的论点是：「${targetPoint}」。请${axisHint}按本轮阶段【${activeStage.name}】推进：${activeStage.goal} 要求：跳出原帖字面用你自己的视角深度推理，不要复述原帖或前面说过的话，75–150 字自然口语，直接输出发言纯文本。`;
+  }
+  pushRole("user", turnPrompt);
+  return messages;
+}
+
+function buildDeepFallbackUtterance({ attacker, debate = null, stage = null, degraded = "llm_unavailable" }) {
+  const activeStage = stage || stageForDeepRound(1, debate?.roundTotal || DEEP_ROUND_TOTAL);
+  const rawSummary = String(attacker?.source?.summary || "").replace(/\r?\n+/gu, "。");
+  const sentences = cleanSentences(splitSentences(rawSummary))
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 16);
+  const ledger = roundLedger(debate);
+  // 尽量挑没展示过的完整原帖句子，并附带后一句上下文（总长控制在 140 字以内）
+  let excerpt = "";
+  for (let i = 0; i < sentences.length; i += 1) {
+    const candidate = sentences[i];
+    if ((ledger.ammo[candidate] || 0) > 0) continue;
+    const next = sentences[i + 1] && (candidate.length + sentences[i + 1].length <= 135)
+      ? `${candidate}。${sentences[i + 1]}` : candidate;
+    excerpt = next.replace(/[。！？]+$/u, "") + "。";
+    break;
+  }
+  if (!excerpt) {
+    const fallbackBase = String(attacker?.neverYield || attacker?.belief || sentences[0] || "可点击原帖查看完整论述").trim();
+    excerpt = `${fallbackBase.replace(/[。！？]+$/u, "")}。`;
+  }
+  return {
+    tactic: activeStage.name,
+    targetFallacy: "无",
+    act: activeStage.act,
+    text: excerpt,
+    guessedClaim: "",
+    restatement: `${String(attacker?.headline || attacker?.claim || attacker?.belief || "").replace(/[。！？]+$/u, "")}。`,
+    synthetic: true,
+    generatedBy: "excerpt",
+    mode: "deep",
+    degraded,
+    ammoUsed: excerpt,
+    cuttable: excerpt,
+    sourceCitation: {
+      contentId: String(attacker?.source?.contentId || ""),
+      title: String(attacker?.source?.title || ""),
+      url: String(attacker?.source?.url || ""),
+      authorName: String(attacker?.authorInfo?.name || ""),
+    },
+  };
+}
+
+async function makeDeepUtterance({
+  attacker, target, index, llm, debate = null, scenario = null,
+  budgetMs = 10000, question = "", replyToUser = false, opponentText = "",
+}) {
+  const stage = stageForDeepRound(index, debate?.roundTotal || DEEP_ROUND_TOTAL);
+  const targetFull = String(opponentText || "").trim()
+    || lastRealUtteranceTextSafe(target)
+    || target?.belief
+    || (target?.quotes || []).map((quote) => quote.text).join(" ");
+  if (typeof llm !== "function") {
+    return buildDeepFallbackUtterance({ attacker, debate, stage, degraded: "llm_unavailable" });
+  }
+  const messages = buildDiscussionMessages({
+    debate, attacker, target, targetFull, stage, replyToUser, scenario, question,
+  });
+  const askOnce = (budget) => withDeadline(llm({
+    system: messages[0].content,
+    user: messages[messages.length - 1].content,
+    messages,
+    temperature: 0.85,
+    maxTokens: 450,
+  }), budget);
+
+  const startedAsk = Date.now();
+  let outcome = await askOnce(budgetMs);
+  let retried = false;
+  if (shouldRetryUtterance({ outcome, elapsedMs: Date.now() - startedAsk, debate, index })) {
+    const left = Math.max(1500, Math.min(6000, budgetMs - (Date.now() - startedAsk)));
+    outcome = await askOnce(left);
+    retried = true;
+  }
+  const retriedMark = retried ? { retried: true } : {};
+  if (outcome.timedOut) {
+    return { ...buildDeepFallbackUtterance({ attacker, debate, stage, degraded: "utterance_timeout" }), ...retriedMark };
+  }
+  const parsed = parseDeepDebaterAnswer(outcome.value, { maxChars: 220 });
+  if (!parsed.ok) {
+    return {
+      ...buildDeepFallbackUtterance({ attacker, debate, stage, degraded: parsed.reason ? `deep_${parsed.reason}` : "llm_unavailable" }),
+      ...retriedMark,
+    };
+  }
+  return {
+    tactic: stage.name,
+    targetFallacy: "无",
+    act: stage.act,
+    ...retriedMark,
+    text: parsed.say,
+    guessedClaim: "",
+    restatement: `${String(attacker?.headline || attacker?.claim || attacker?.belief || "").replace(/[。！？]+$/u, "")}。`,
+    synthetic: false,
+    generatedBy: "llm",
+    mode: "deep",
+    sourceCitation: {
+      contentId: String(attacker?.source?.contentId || ""),
+      title: String(attacker?.source?.title || ""),
+      url: String(attacker?.source?.url || ""),
+      authorName: String(attacker?.authorInfo?.name || ""),
+    },
+  };
+}
+
 // 八轮战术曲线：越吵越低级。每轮唯一指定一个"目标谬误"，只把它的**动作方向**热插进 prompt。
 // 第一批改法（用户拍板）：不再整段喂「制造公式 + 可用句式 + 禁用词」——弱模型会照着念；
 // 现在只给一句动作方向，其余禁令交给出口过滤（见 buildDebaterSystem）。
 async function makeUtterance({ attacker, target, received, index, llm, debate = null, scenario = null, budgetMs = 6000, question = "", replyToUser = false, opponentText = "" }) {
+  if (isDeepMode(debate)) {
+    return makeDeepUtterance({
+      attacker, target, index, llm, debate, scenario, budgetMs, question, replyToUser, opponentText,
+    });
+  }
   const tactic = tacticForRound(index);
   const logicRound = tactic.fallacy === "无";
   // 喂料分阶段（D10）：第 1–3 轮给完整上句；第 4–16 轮只给碎片，外加一个规则抽出来的靶词。
@@ -2454,7 +2652,7 @@ export { createLlmFromEnv, llmStats };
 // 「收藏卡带」要的那份总结（来源 / 印章 / takeaways）已拆到 ./digest.js。
 // 本文件只留辩驳引擎；这里转出，既有调用方与测试不用改。
 export { buildDigest };
-export { buildOwnerAnswer };
+export { buildOwnerAnswer, buildOwnerAnswerAsync };
 export { buildAuthorPersona, chatWithAuthor };
 
 export async function handleDebate(req, res, route) {
@@ -2483,17 +2681,20 @@ export async function handleDebate(req, res, route) {
 // 按路由分发到 start / round，其余返回 404
 async function dispatch(route, payload) {
   if (route === "/api/debate/start") {
-    const { posts, sourceContentId, maxGroups = 5, scenario = null, scenarioText = "" } = payload || {};
-    // 入参设上限：防止有人传 1000 组把聚类和后续轮次撑爆
-    // 默认 4 个分身：真实接口的 tags 常为空，聚类容易只出 3 组；组数收敛会补到 4 组。
-    // 分身数不影响耗时（每轮恒定 2 次模型调用），只影响「谁和谁吵」。
+    const {
+      posts, sourceContentId, maxGroups = 5, scenario = null, scenarioText = "",
+      playMode, richDiscussion,
+    } = payload || {};
     const groups = Math.min(Math.max(Number(maxGroups) || 4, 2), 6);
     const engine = getEngine();
-    // 开局不再同步等模型：上游这个快模型单次经常 8–12 秒，阻塞开局会让用户盯着空白等。
-    // 口号打磨改成前端开局后异步调 /api/debate/refine（见下一条路由）。
+    // HTTP 入口默认开启「深度圆桌思考模式」（8 轮真思考 + 第四幕 AI 总结）；传 playMode: "fallacy_game" 可一键切回旧版找茬模式
+    const resolvedPlayMode = (playMode === "fallacy_game" || playMode === "legacy" || richDiscussion === false)
+      ? "legacy" : "deep";
     return engine.createDebate({
       posts, sourceContentId, maxGroups: groups,
       scenario: normalizeScenario(scenario, scenarioText),
+      playMode: resolvedPlayMode,
+      richDiscussion: resolvedPlayMode === "deep",
     });
   }
   if (route === "/api/debate/refine") {
@@ -2633,19 +2834,27 @@ async function dispatch(route, payload) {
     const turn = await getEngine().runUserTurn(debate, { text: say, replyTo: String(replyTo || ""), index: at });
     const rounds = [...(debate.rounds || []), turn.userRound, turn.aiRound];
     return { ...turn, debate: { ...debate, rounds } };
-  }  if (route === "/api/debate/owner") {
-    // AI 帖主：把整场辩驳收成一份综合回答（整合观点 + 剔除被判谬误的部分）
-    const { debate } = payload || {};
+  }  if (route === "/api/debate/owner" || route === "/api/debate/conclude") {
+    // 第四幕：AI 思辨总结（1 次模型调用通读全场，产出共识 / 核心分歧 / 分处境决策边界 / 待验证盲区）；
+    // 无模型或 ruleOnly 时平滑退回规则版 buildOwnerAnswer。
+    const { debate, ruleOnly = false } = payload || {};
     if (!debate || !Array.isArray(debate.personas)) {
       throw new HttpError(400, "invalid_params", "缺少 debate，或 debate.personas 不是数组");
     }
-    return buildOwnerAnswer(debate);
+    return buildOwnerAnswerAsync(debate, {
+      llm: ruleOnly ? null : getSharedLlm(),
+      budgetMs: 12000,
+    });
   }  if (route === "/api/debate/digest") {
-    const { debate } = payload || {};
+    const { debate, ownerSummary = null, useAi = false } = payload || {};
     if (!debate || !Array.isArray(debate.personas)) {
       throw new HttpError(400, "invalid_params", "缺少 debate，或 debate.personas 不是数组");
     }
-    return buildDigest(debate); // 交给「收藏卡带」勾选收藏的记录
+    let summary = ownerSummary;
+    if (!summary && useAi && Array.isArray(debate.rounds) && debate.rounds.length > 0) {
+      summary = await buildOwnerAnswerAsync(debate, { llm: getSharedLlm(), budgetMs: 12000 });
+    }
+    return buildDigest(debate, { ownerSummary: summary }); // 交给「收藏卡带」勾选收藏的记录
   }
   throw new HttpError(404, "not_found", "未找到该辩驳接口");
 }

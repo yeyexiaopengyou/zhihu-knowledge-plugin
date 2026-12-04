@@ -876,7 +876,7 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.71";
+const PET_BUILD = "0.1.72";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
@@ -1023,32 +1023,6 @@ function compactText(value) {
   return String(value || "").replace(/\s+/g, " ").trim();
 }
 
-function queryKeywords(query) {
-  const parts = String(query || "")
-    .split(/[\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》\/\\|]+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-  const seen = new Set();
-  const keys = [];
-  const add = (word) => {
-    const token = String(word || "").trim();
-    if (!token || token.length < 2 || QUERY_STOP_WORDS.has(token)) return;
-    if (!isNounKeyword(token)) return;
-    const id = token.toLocaleLowerCase();
-    if (seen.has(id)) return;
-    seen.add(id);
-    keys.push(token);
-  };
-  parts.forEach((part) => {
-    add(part);
-    if (/^[\u4e00-\u9fff]+$/.test(part) && part.length >= 4) {
-      for (let i = 0; i + 2 <= part.length; i += 2) add(part.slice(i, i + 2));
-      if (part.length % 2 === 1) add(part.slice(-2));
-    }
-  });
-  return keys;
-}
-
 const KW_FUNCTION = new Set([
   ...QUERY_STOP_WORDS,
   "什么", "怎么", "如何", "是否", "可以", "一下", "这个", "那个", "问题", "请问",
@@ -1060,11 +1034,9 @@ const KW_FUNCTION = new Set([
   "里面", "方面", "情况", "时候", "地方", "东西", "自己", "我们", "你们", "他们",
   "现在", "已经", "一种", "一些", "一起", "一直", "一手", "不要", "没有",
   "之后", "之前", "以后", "以前", "然后", "为了", "对于", "关于", "通过",
-  "之间", "其中",
+  "之间", "其中", "被", "把", "去", "后", "前", "不", "多", "所", "刚", "不再", "不向",
   "一个", "这种", "那种", "这样", "那样", "这么", "那么", "这个", "那个",
 ]);
-
-const KW_GENERIC = KW_FUNCTION;
 
 const KW_NOUNS = new Set([
   "跨境通勤", "亲身经历", "事实与进展", "风险与代价", "不同看法", "原因分析", "方法建议",
@@ -1076,6 +1048,7 @@ const KW_NOUNS = new Set([
   "房价", "楼价", "楼盘", "物业",
   "年轻人", "楼市", "二手车", "驾照", "车位",
   "程序员", "美军", "贫铀弹", "劣化铀",
+  "经济下行期", "经济下行", "粤港澳大湾区", "跨境", "英伟达", "以太网", "坠亡",
 ]);
 
 const KW_VERBS = new Set([
@@ -1096,17 +1069,10 @@ const KW_MEASURE = new Set([
   "吨", "岁", "个", "次", "台", "件", "条", "张", "辆", "座", "所", "家", "间",
   "遍", "趟", "名", "杯", "碗", "份", "套", "圈", "层", "步", "项", "期", "届",
   "米", "斤", "克", "升", "度", "倍", "本", "篇", "只", "支", "棵", "颗", "粒",
-  "公斤", "千克", "公里", "千米", "厘米", "毫升",
+  "公斤", "千克", "公里", "千米", "厘米", "毫升", "兆", "万亿", "日", "级",
 ]);
-const KW_NUMERALS = new Set("一二三四五六七八九十百千万两零半0123456789".split(""));
 const KW_VERB_CHARS = new Set("买卖开关租住吃喝走看找换转办报读考打跑乘骑退订选购置投存取汇缴申签备挂搬拍住".split(""));
-const KW_NOUN_SUFFIX = new Set("房店铺屋楼馆场站园街路巷港口岸证卡费税险餐饭菜业市镇村区湾岛山河湖海线网课班车船机票门厦宅岗塔桥咀价盘员人".split(""));
-
-const KW_PUNCT = /^[\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+$/;
-
-function keywordDictTerms() {
-  return [...KW_NOUNS, ...KW_VERBS].filter((word) => word.length >= 2);
-}
+const KW_NOUN_SUFFIX = new Set("房店铺屋楼馆场站园街路巷港口岸证卡费税险餐饭菜业市镇村区湾岛山河湖海线网课班车船机票门厦宅岗塔桥咀价盘员人县省州乡症期长".split(""));
 
 function isFunctionWord(word) {
   const token = String(word || "").trim();
@@ -1115,17 +1081,12 @@ function isFunctionWord(word) {
   return false;
 }
 
-function isNumeralToken(word) {
-  const token = String(word || "").trim();
-  return /^\d+$/.test(token) || (token.length >= 1 && [...token].every((ch) => KW_NUMERALS.has(ch)));
-}
-
 function isQuantity(word) {
   const token = String(word || "").replace(/\s+/g, "");
-  if (!token || token.length < 2) return false;
-  if (/^(?:\d+|[一二三四五六七八九十百千万两零半]+)[万亿]?$/.test(token)) return true;
-  const hit = token.match(/^((?:\d+|[一二三四五六七八九十百千万两零半]+))(.+)$/);
-  return Boolean(hit && isNumeralToken(hit[1]) && KW_MEASURE.has(hit[2]));
+  if (token.length < 2) return false;
+  if (KW_NUMBER.test(token)) return true;
+  const match = token.match(/^(\d+(?:\.\d+)?|[一二三四五六七八九十百千万两零半]+)(.+)$/u);
+  return Boolean(match && KW_MEASURE.has(match[2]));
 }
 
 function isNounWord(word) {
@@ -1140,25 +1101,12 @@ function isNounWord(word) {
   return false;
 }
 
-function isVerbWord(word) {
-  const token = String(word || "").trim();
-  if (!token || isFunctionWord(token)) return false;
-  if (KW_VERBS.has(token)) return true;
-  if (token.length === 1 && KW_VERB_CHARS.has(token)) return true;
-  if (token.length === 2 && KW_VERB_CHARS.has(token[0]) && KW_NOUN_SUFFIX.has(token[1])) return true;
-  return false;
-}
-
-function isContentKeyword(word) {
-  return isQuantity(word) || isVerbWord(word) || isNounWord(word);
-}
-
 /* 结果页关键词只保留名词性成分：虚词、形容词、纯动词一律剔除。
    两点例外，否则「手里有 50 万，要不要辞职去开店？」这种问句会把关键词栏清空：
    - 数量短语（50万、三年）在中文里是名词性的，保留；
    - 「辞职 / 考研」这类动宾式在句子里当话题名词用，也保留。 */
 const KW_TOPIC_VERBS = new Set([
-  "辞职", "考研", "考公", "跳槽", "转行", "创业", "留学", "移民", "加班", "内卷", "躺平",
+  "辞职", "考研", "考公", "读研", "跳槽", "转行", "创业", "留学", "移民", "加班", "内卷", "躺平",
   "减肥", "健身", "结婚", "离婚", "生娃", "养老", "理财", "存钱", "攒钱", "省钱",
   "出国", "回国", "返乡", "转学", "退学", "休学", "复读", "二战",
 ]);
@@ -1203,66 +1151,40 @@ function isNounKeyword(word) {
   return isNounWord(token);
 }
 
-function segmentQueryWords(query) {
-  const q = compactText(query);
-  if (!q) return [];
-  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
-    try {
-      const seg = new Intl.Segmenter("zh-Hans", { granularity: "word" });
-      return [...seg.segment(q)].map((item) => item.segment).filter((part) => part && !/^[\s]+$/.test(part));
-    } catch (err) {
-      /* fall through */
+const KW_DICTIONARY = [...new Set([...KW_NOUNS, ...KW_VERBS, ...KW_TOPIC_VERBS, "生物系"])].sort((a, b) => b.length - a.length);
+const KW_WHOLE = /《([^》]+)》|“([^”]+)”|‘([^’]+)’|"([^"]+)"|[\p{Script=Latin}0-9]+(?:[._-][\p{Script=Latin}0-9]+)*(?:\+\+|#)?/gu;
+const KW_NUMBER = /^(?:\d+(?:\.\d+)?|[一二三四五六七八九十百千万两零半]+)$/u;
+const KW_HAN = /^\p{Script=Han}+$/u;
+const KW_SUFFIX = /^[省市区县州镇乡村网症期长]$/u;
+const KW_SURNAME = /^[王李张刘陈杨黄赵吴周徐孙马朱胡林何郭高罗郑梁宋谢唐许韩邓曹彭曾肖田董袁潘于蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱戴严莫孔汤向常武乔]$/u;
+const KW_NAME_CONTEXT = /^(?:(?:已|刚|将|近日|已经|突然|正式|再次))?(?:(?:宣布|表示|发文|称|说|被|起诉|状告))?(?:离职|辞职|卸任|就任|出任|当选|去世|回应|道歉|获奖|结婚|离婚|复出|退休|起诉|被诉)/u;
+const KW_LATIN = /^\p{Script=Latin}/u;
+const KW_VERSION = /^\d+(?:\.\d+)*(?:[a-z]\d*)?$/iu;
+const KW_ASCII_SUFFIX = /^[a-z]$/iu;
+
+function keywordTokens(query) {
+  const tokens = [];
+  const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("zh-Hans", { granularity: "word" }) : null;
+  const addWords = (text, offset) => {
+    if (segmenter) {
+      for (const { segment, index, isWordLike } of segmenter.segment(text)) {
+        if (isWordLike) tokens.push({ word: segment, start: offset + index, end: offset + index + segment.length });
+      }
+    } else {
+      for (const { 0: word, index } of text.matchAll(/[\p{L}\p{N}]+/gu)) {
+        tokens.push({ word, start: offset + index, end: offset + index + word.length, unsegmented: true });
+      }
     }
+  };
+  let end = 0;
+  for (const match of query.matchAll(KW_WHOLE)) {
+    addWords(query.slice(end, match.index), end);
+    end = match.index + match[0].length;
+    const quoted = match.slice(1).find(part => part !== undefined);
+    tokens.push({ word: (quoted ?? match[0]).trim(), start: match.index, end, quoted: quoted !== undefined, technical: quoted === undefined && KW_LATIN.test(match[0]) });
   }
-  return q.split(/([\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+)/).filter(Boolean);
-}
-
-function nextContentToken(tokens, i) {
-  for (let j = i + 1; j < tokens.length; j += 1) {
-    if (!/^[\s]+$/.test(tokens[j]) && !/^[，。！？、；：,.!?]+$/.test(tokens[j])) return { token: tokens[j], index: j };
-  }
-  return null;
-}
-
-function mergeKeywordTokens(tokens) {
-  const dict = keywordDictTerms().sort((a, b) => b.length - a.length);
-  const out = [];
-  for (let i = 0; i < tokens.length; i += 1) {
-    const cur = tokens[i];
-    if (KW_PUNCT.test(cur)) continue;
-
-    let joined = "";
-    let dictHit = null;
-    for (let j = i; j < tokens.length && j - i < 6; j += 1) {
-      if (KW_PUNCT.test(tokens[j])) break;
-      joined += tokens[j];
-      if (dict.some((term) => term === joined)) dictHit = { token: joined, index: j };
-    }
-    if (dictHit) {
-      out.push(dictHit.token);
-      i = dictHit.index;
-      continue;
-    }
-
-    const next = nextContentToken(tokens, i);
-    if (next && isNumeralToken(cur) && KW_MEASURE.has(next.token)) {
-      out.push(`${cur}${next.token}`.replace(/\s+/g, ""));
-      i = next.index;
-      continue;
-    }
-    if (next && cur.length === 1 && isVerbWord(cur) && (isNounWord(next.token) || KW_NOUN_SUFFIX.has(next.token))) {
-      out.push(`${cur}${next.token}`);
-      i = next.index;
-      continue;
-    }
-    if (next && KW_ADJECTIVES.has(cur) && isNounWord(next.token)) {
-      out.push(`${cur}${next.token}`);
-      i = next.index;
-      continue;
-    }
-    out.push(cur);
-  }
-  return out;
+  addWords(query.slice(end), end);
+  return tokens;
 }
 
 /* ===== 结果页关键词：按「主谓宾定状补」切分 =====
@@ -1292,8 +1214,95 @@ function kwRoleWeight(role) {
   return 1;
 }
 
+/* 是不是动词性成分（含「辞职 / 考研」这类动宾式）。
+   远端把 keywordTokens 换成带位置信息的分词器后，原来那套字符串版的
+   segmentQueryWords / mergeKeywordTokens 被删了，这里按新分词器重写一份，
+   同时把远端那几条合并规则（词典整词、数量短语、字母+版本号、姓+名、省市县后缀）
+   原样搬过来 —— 两边都不能丢。 */
+function isVerbWord(word) {
+  const token = String(word || "").trim();
+  if (!token || isFunctionWord(token)) return false;
+  if (KW_VERBS.has(token)) return true;
+  if (token.length === 1 && KW_VERB_CHARS.has(token)) return true;
+  if (token.length === 2 && KW_VERB_CHARS.has(token[0]) && KW_NOUN_SUFFIX.has(token[1])) return true;
+  return false;
+}
+
+/* 把一句话切成「已经合并好的词」，返回 [{ text, start, protected }]。
+   protected = 引号里 / 技术词 / 分词器不可用时的整块，这类词不按名词规则过滤。
+   合并规则照抄远端那版（数量短语 / 字母+版本号 / 姓+名 / 省市县后缀），
+   但**先走一遍词典优先的最长匹配**：Intl.Segmenter 会把「考研二战」切成
+   考 / 研二 / 战、把「马斯克」切成 马 / 斯克，关键词栏就会冒出「考」「研二」这种碎片。
+   词典命中时允许跨过分词器给的词边界（只在中日韩文字段里跨，不碰引号 / 技术词）。 */
+function kwMergedWords(text) {
+  const q = compactText(text);
+  if (!q) return [];
+  const tokens = keywordTokens(q);
+  const locked = tokens.filter((token) => token.quoted || token.technical || token.unsegmented);
+  const out = [];
+  let cursor = 0;
+  let p = 0;
+  while (p < q.length) {
+    /* 游标推到「覆盖 p 或之后」的第一个 token */
+    while (cursor < tokens.length && tokens[cursor].end <= p) cursor += 1;
+    const token = tokens[cursor];
+    const insideLock = Boolean(token) && p >= token.start && p < token.end
+      && Boolean(token.quoted || token.technical || token.unsegmented);
+
+    if (!insideLock) {
+      const term = KW_DICTIONARY.find((word) => q.startsWith(word, p)
+        /* 不许跨进引号 / 技术词那块 */
+        && !locked.some((span) => p < span.end && p + word.length > span.start));
+      if (term) {
+        out.push({ text: term, start: p, protected: false });
+        p += term.length;
+        continue;
+      }
+    }
+
+    if (!token || token.start !== p) { p += 1; continue; }
+
+    const { word, start, end } = token;
+    const next = tokens[cursor + 1];
+    let keyword = word;
+    let guarded = Boolean(token.quoted || token.technical || token.unsegmented);
+    let last = cursor;
+    if (!token.quoted && next && !next.quoted) {
+      if (KW_NUMBER.test(word) && KW_MEASURE.has(next.word) && !q.slice(end, next.start).trim()) {
+        keyword = word + next.word;
+        last = cursor + 1;
+      } else if (q.slice(end, next.start) === " " && KW_LATIN.test(word) && KW_VERSION.test(next.word)
+        && !KW_MEASURE.has(tokens[cursor + 2] && tokens[cursor + 2].word)) {
+        keyword = q.slice(start, next.end);
+        last = cursor + 1;
+      } else if (end === next.start && KW_HAN.test(word) && !KW_FUNCTION.has(word)) {
+        if (KW_SUFFIX.test(next.word)
+          || (word.length >= 2 && KW_ASCII_SUFFIX.test(next.word))
+          || (KW_SURNAME.test(word) && next.word.length === 2 && KW_HAN.test(next.word)
+            && KW_NAME_CONTEXT.test(q.slice(next.end)))) {
+          keyword += next.word;
+          guarded = guarded || KW_ASCII_SUFFIX.test(next.word);
+          last = cursor + 1;
+        } else if (word.length === 1 && /^\p{Script=Han}$/u.test(next.word)) {
+          const third = tokens[cursor + 2];
+          if (third && next.end === third.start && !third.quoted && !isFunctionWord(next.word)
+            && (/^[省市区县镇乡村]$/u.test(third.word)
+              || (KW_SURNAME.test(word) && /^\p{Script=Han}$/u.test(third.word)
+                && KW_NAME_CONTEXT.test(q.slice(third.end))))) {
+            keyword = q.slice(start, third.end);
+            last = cursor + 2;
+          }
+        }
+      }
+    }
+    out.push({ text: keyword, start, protected: guarded });
+    p = tokens[last].end;
+  }
+  return out;
+}
+
 function kwClauseUnits(clause, clauseIndex) {
-  const tokens = mergeKeywordTokens(segmentQueryWords(clause));
+  const tokens = kwMergedWords(clause).map((item) => item.text);
   const units = [];
   let seenPred = false;
   let seenNoun = false;
@@ -1304,6 +1313,15 @@ function kwClauseUnits(clause, clauseIndex) {
 
     if (isQuantity(token)) {
       units.push({ text: token, role: "obj", clause: clauseIndex, at: i });
+      seenNoun = true;
+      continue;
+    }
+
+    /* 字母 / 数字整块（iPhone 15、GPT-4、50万）当名词用：
+       分词器把它们并成一整块，再按名词规则过滤会被整条丢掉。 */
+    if (/[\p{Script=Latin}\d]/u.test(token)) {
+      const role = seenPred ? "obj" : (seenNoun ? "attr" : "subj");
+      units.push({ text: token, role, clause: clauseIndex, at: i });
       seenNoun = true;
       continue;
     }
@@ -1333,8 +1351,9 @@ function kwClauseUnits(clause, clauseIndex) {
     }
 
     /* 分词器 / 合并规则会把「吃早茶」拼成一个整词，整词既不是名词也不是动词，
-       整条就被丢了。这里把尾巴上的名词性成分捞回来（→「早茶」）。 */
-    if (token.length >= 3) {
+       整条就被丢了。这里把尾巴上的名词性成分捞回来（→「早茶」）。
+       只在纯汉字词上捞：带空格 / 字母的词这样切会切出「 15」这种垃圾。 */
+    if (token.length >= 3 && KW_HAN.test(token)) {
       for (let cut = 1; cut <= token.length - 2; cut += 1) {
         const tail = token.slice(cut);
         if (!isNounKeyword(tail)) continue;
@@ -1377,19 +1396,24 @@ function extractRoleKeywords(q) {
 function extractRankKeywords(query) {
   const q = compactText(query);
   if (q.length < 2) return [];
+
+  /* 主路径：按主谓宾定状补切分（最多 4 个，按句子顺序输出） */
   const units = extractRoleKeywords(q);
   if (units.length) return units;
 
-  /* 兜底：整句都被判成虚词时，退回正则提词，至少别让关键词栏空着 */
+  /* 兜底：整句都被判成虚词时，退回「合并规则 + 名词性过滤」。
+     kwMergedWords 里已经是远端那套合并规则（词典整词 / 数量短语 / 字母+版本号 /
+     姓+名 / 省市县后缀），所以这里不用再写一遍循环，直接复用。 */
   const fallback = [];
-  queryKeywords(q).forEach((word) => {
-    const token = String(word || "").trim();
-    if (!token || token.length < 2 || isFunctionWord(token)) return;
-    if (!isNounKeyword(token)) return;
-    if (fallback.some((item) => item.toLocaleLowerCase() === token.toLocaleLowerCase())) return;
+  kwMergedWords(q).forEach((item) => {
+    const token = String(item.text || "").trim();
+    if (!/[\p{L}\p{N}]/u.test(token)) return;
+    if (!item.protected && (token.length < 2 || isFunctionWord(token))) return;
+    if (!item.protected && !isNounKeyword(token)) return;
+    if (fallback.some((word) => word.toLocaleLowerCase() === token.toLocaleLowerCase())) return;
     fallback.push(token);
   });
-  return fallback.slice(0, KW_ROLE_MAX);
+  return fallback.sort((a, b) => b.length - a.length).slice(0, 8);
 }
 
 /* ---------------- 卡带 → 用这张的关键词再探一次 ---------------- */
@@ -1482,7 +1506,7 @@ function syncRankKeywords(query, force) {
     state.keywordSourceQuery = "";
     return;
   }
-  if (!force && state.keywordSourceQuery === next && (state.rankKeywords || []).length) return;
+  if (!force && state.keywordSourceQuery === next) return;
   pinnedKeyword = hoveredKeyword = "";
   state.defaultRankKeywords = extractRankKeywords(next);
   state.rankKeywords = state.defaultRankKeywords.slice();
@@ -1490,17 +1514,17 @@ function syncRankKeywords(query, force) {
 }
 
 function activeKeywords(query) {
-  if ((state.rankKeywords || []).length && state.keywordSourceQuery === String(query || "").trim()) {
+  if (state.keywordSourceQuery === String(query || "").trim()) {
     return state.rankKeywords.slice();
   }
-  return queryKeywords(query);
+  return extractRankKeywords(query);
 }
 
 let kwDrag = null;
 let pinnedKeyword = "", hoveredKeyword = "";
 function highlightField(el, text) {
   el.dataset.keywordField = "";
-  const word = hoveredKeyword || pinnedKeyword;
+  const word = hoveredKeyword;
   const index = word ? text.toLowerCase().indexOf(word.toLowerCase()) : -1;
   if (index < 0) { el.textContent = text; return; }
   const mark = makeEl("mark", "kw");
@@ -1508,12 +1532,32 @@ function highlightField(el, text) {
   el.replaceChildren(document.createTextNode(text.slice(0,index)), mark, document.createTextNode(text.slice(index + word.length)));
 }
 function refreshKeywordHighlight() {
-  $("results-feed").querySelectorAll("[data-keyword-field]").forEach(el => highlightField(el, el.textContent));
-  for (const pill of $("kw-list").children) pill.setAttribute("aria-pressed", String(pinnedKeyword === pill.dataset.word));
+  const feed = $("results-feed");
+  if (feed) feed.querySelectorAll("[data-keyword-field]").forEach(el => highlightField(el, el.textContent));
+  const list = $("kw-list");
+  if (!list) return;
+  for (const pill of list.children) {
+    const on = Boolean(hoveredKeyword && hoveredKeyword === pill.dataset.word);
+    pill.setAttribute("aria-pressed", String(on));
+    pill.classList.toggle("is-hover-kw", on);
+  }
+}
+function setHoveredKeyword(word) {
+  const next = String(word || "");
+  if (hoveredKeyword === next) return;
+  hoveredKeyword = next;
+  refreshKeywordHighlight();
+}
+function clearHoveredKeyword(word) {
+  if (word && hoveredKeyword !== word) return;
+  if (!hoveredKeyword) return;
+  hoveredKeyword = "";
+  refreshKeywordHighlight();
 }
 function pinKeyword(word) {
-  pinnedKeyword = pinnedKeyword === word ? "" : word;
-  refreshKeywordHighlight();
+  /* 结果卡荧光只在关键词条悬停或聚焦时出现，不再用点击钉住。 */
+  setHoveredKeyword(pinnedKeyword === word ? "" : word);
+  pinnedKeyword = "";
 }
 
 function clearKwDrag() {
@@ -1533,8 +1577,9 @@ function renderKwBar() {
   if (!bar || !list) return;
   clearKwDrag();
   const keys = state.rankKeywords;
-  bar.hidden = !keys.length;
-  $("kw-reset").hidden = !keys.some((word, i) => word !== state.defaultRankKeywords[i]);
+  bar.hidden = !state.keywordSourceQuery;
+  $("kw-reset").hidden = keys.length === state.defaultRankKeywords.length &&
+    keys.every((word, i) => word === state.defaultRankKeywords[i]);
   list.replaceChildren();
   keys.forEach((word, i) => {
     /* 用 div 而不是 button：里面还要放一个删除按钮，button 套 button 是非法的 */
@@ -1542,14 +1587,18 @@ function renderKwBar() {
     pill.setAttribute("role", "button");
     pill.tabIndex = 0;
     pill.dataset.word = word;
-    pill.setAttribute("aria-pressed", String(pinnedKeyword === word));
-    pill.onpointerenter = e => { if (!kwDrag && e.pointerType !== "touch") { hoveredKeyword = word; refreshKeywordHighlight(); } };
-    pill.onpointerleave = () => { if (hoveredKeyword === word) { hoveredKeyword = ""; refreshKeywordHighlight(); } };
-    pill.onclick = e => { if (e.detail === 0 || keys.length === 1) pinKeyword(word); };
+    pill.setAttribute("aria-pressed", "false");
+    pill.onpointerenter = e => { if (!kwDrag && e.pointerType !== "touch") setHoveredKeyword(word); };
+    pill.onpointerleave = () => { if (!pill.contains(document.activeElement)) clearHoveredKeyword(word); };
+    pill.onfocus = () => { if (!kwDrag) setHoveredKeyword(word); };
+    pill.onblur = () => { if (!pill.matches(":hover")) clearHoveredKeyword(word); };
+    pill.onpointerdown = e => { if (!kwDrag && e.pointerType === "touch") setHoveredKeyword(word); };
+    pill.onpointerup = e => { if (e.pointerType === "touch") clearHoveredKeyword(word); };
+    pill.onpointercancel = e => { if (e.pointerType === "touch") clearHoveredKeyword(word); };
     pill.onkeydown = e => {
       if (e.key !== "Enter" && e.key !== " ") return;
       e.preventDefault();
-      pinKeyword(word);
+      setHoveredKeyword(word);
     };
     const handle = makeEl("span", "kw-grip");
     handle.textContent = "⋮⋮";
@@ -1567,7 +1616,7 @@ function renderKwBar() {
       e.preventDefault();
       removeKwWord(word);
     };
-    pill.append(handle, makeEl("span", "n"), document.createTextNode(word), del);
+    pill.append(handle, makeEl("span", "n"), setText(makeEl("span", "kw-label"), word), del);
     list.append(pill);
   });
   numberKwPills(list);
@@ -1748,6 +1797,7 @@ function bindKeywordDrag() {
       ghost.style.width = rect.width + "px";
       ghost.style.height = rect.height + "px";
       drag.pill.classList.add("kw-placeholder");
+      clearHoveredKeyword();
       document.body.append(ghost);
       drag.ghost = ghost;
       drag.bounds = kwDragBoundsRect();
@@ -1762,8 +1812,7 @@ function bindKeywordDrag() {
     if (event.pointerId !== kwDrag?.id) return;
     kwDrag.x = event.clientX;
     kwDrag.y = event.clientY;
-    if (!kwDrag.ghost && document.elementFromPoint(event.clientX,event.clientY)?.closest(".kw-pill") === kwDrag.pill) pinKeyword(kwDrag.pill.dataset.word);
-    if (kwDrag.ghost) { hoveredKeyword = ""; refreshKeywordHighlight(); }
+    if (kwDrag.ghost) clearHoveredKeyword();
     finishKwSort(true);
   });
   const cancel = () => finishKwSort(false);
@@ -2052,29 +2101,384 @@ function yearSpan(posts) {
   return `${years[0]}–${years[years.length - 1]} 年`;
 }
 
+function joinCnList(names) {
+  const list = [...new Set((names || []).map((name) => String(name || "").trim()).filter(Boolean))];
+  if (!list.length) return "";
+  if (list.length === 1) return list[0];
+  if (list.length === 2) return list[0] + "和" + list[1];
+  return list.slice(0, -1).join("、") + "和" + list[list.length - 1];
+}
+
+function angleQuestionTitle(question) {
+  const title = (question && (question.title || question.text)) || "";
+  return title === "关注重点" ? "关注" : title;
+}
+
+function situationFlowActive(flow) {
+  return Boolean(flow && flow.personalized && flow.query === state.query);
+}
+
+function selectedSituationFactors(flow) {
+  return ((flow && flow.plan && flow.plan.factors) || []).filter((factor) => factor && factor.source && factor.source.type !== "question_text");
+}
+
+function situationQuestions(flow) {
+  const questions = flow?.result?.questionnaire?.questions || [];
+  const selections = flow?.selections || {};
+  return questions.map((question) => {
+    const selectedIds = selections[question.id] || [];
+    const options = question.options || [];
+    return {
+      id: question.id,
+      title: angleQuestionTitle(question),
+      selected: options.filter((option) => selectedIds.includes(option.id) && !option.unknown),
+      others: options.filter((option) => !selectedIds.includes(option.id) && !option.unknown),
+    };
+  }).filter((question) => question.selected.length);
+}
+
+function situationPickedLabels(flow) {
+  const custom = selectedSituationFactors(flow).some((factor) => factor.source?.type === "custom_angle");
+  return joinCnList(situationQuestions(flow).map((question) => question.title).concat(custom ? ["补充角度"] : []));
+}
+
+function postSituationText(post) {
+  return compactText([post && post.title, post && post.headline, post && post.summary, post && post.excerpt].filter(Boolean).join(" "));
+}
+
+function factorHitsForPost(post, factors) {
+  const match = post && post.matching;
+  const hitIds = new Set((match?.matchedFactors || []).map((row) => row.factorId));
+  const dims = new Set((match?.matched_dimensions || []).map((value) => compactText(value)));
+  return (factors || []).filter((factor) => hitIds.has(factor.id) || dims.has(compactText(factor.value)));
+}
+
+function questionWasHit(post, question, factors) {
+  const labels = new Set(question.selected.map((option) => compactText(option.label)));
+  const related = (factors || []).filter((factor) => factor.source?.questionId === question.id || labels.has(compactText(factor.value)));
+  if (factorHitsForPost(post, related).length) return true;
+  const dims = (post?.matching?.matched_dimensions || []).map((value) => compactText(value));
+  return dims.some((value) => labels.has(value));
+}
+
+function otherOptionHits(post, question) {
+  const hay = postSituationText(post).toLocaleLowerCase();
+  if (!hay) return [];
+  return question.others.filter((option) => {
+    const label = compactText(option.label || "");
+    if ([...label].length < 2) return false;
+    return hay.includes(label.toLocaleLowerCase());
+  });
+}
+
+function preferredEvidenceQuote(post, keywords) {
+  const quotes = (post?.matching?.matchedFactors || []).map((row) => row.evidenceQuote).filter(Boolean);
+  const keys = (keywords || []).filter(Boolean);
+  if (keys.length) {
+    const hit = quotes.find((quote) => keys.some((word) => compactText(quote).toLocaleLowerCase().includes(String(word).toLocaleLowerCase())));
+    if (hit) return hit;
+  }
+  return quotes[0] || "";
+}
+
+function keywordRankChanged() {
+  const keys = state.rankKeywords || [];
+  const defaults = state.defaultRankKeywords || [];
+  if (!keys.length && !defaults.length) return false;
+  if (keys.length !== defaults.length) return true;
+  return keys.some((word, i) => word !== defaults[i]);
+}
+
+function contrastKeywordAxis() {
+  if (!keywordRankChanged()) return "";
+  return String((state.rankKeywords || [])[0] || "").trim();
+}
+
+function visiblePostNumber(post, list) {
+  const rows = list || visiblePosts();
+  const index = rows.findIndex((item) => item === post || (post && item.contentId === post.contentId));
+  return index >= 0 ? index + 1 : 0;
+}
+
 function makeContrastDim(id, label, reason, left, right) {
   if (!left || !right || !(left.sourceIds || []).length || !(right.sourceIds || []).length) return null;
   return { id, label, reason, sides: [left, right] };
 }
 
-function buildTimeContrast(posts) {
-  const timeOf = post => Date.parse(post.createTime || post.editTime || "") || 0;
-  const day = post => formatDate(new Date(timeOf(post)).toISOString());
-  const historical = posts.filter(p => p.is_historical_case);
-  const unknown = posts.filter(p => !p.is_historical_case && (p.event_relation === "unconfirmed" || !timeOf(p)));
-  const dated = posts.filter(p => !historical.includes(p) && !unknown.includes(p)).sort((a,b) => timeOf(b) - timeOf(a));
-  const days = [...new Set(dated.map(day))];
-  const newer = new Set(days.slice(0, Math.ceil(days.length / 2)));
-  const sides = [];
-  function add(label, rows, dateRange = false) {
-    if (!rows.length) return;
-    sides.push({ label, sourceIds: rows.map(p => p.contentId), cue: dateRange ? dateRangeLabel(rows) : "" });
+function postClaimText(post, sharedTitles) {
+  const titles = sharedTitles || new Set();
+  const parts = [post && post.summary_title, post && post.headline, post && post.summary, post && post.excerpt, ...((post && post.bullets) || [])];
+  const title = compactText(post && post.title ? post.title : "");
+  const sourceQuestion = compactText(post && post.source_question ? post.source_question : "");
+  if (title && !titles.has(title) && title !== sourceQuestion) parts.unshift(title);
+  return compactText(parts.filter(Boolean).join(" "));
+}
+
+function sharedPostTitles(posts) {
+  const counts = new Map();
+  for (const post of posts || []) {
+    const title = compactText(post && post.title ? post.title : "");
+    if (!title) continue;
+    counts.set(title, (counts.get(title) || 0) + 1);
   }
-  add("本话题近期发布", dated.filter(p => newer.has(day(p))), true);
-  add("本话题较早发布", dated.filter(p => !newer.has(day(p))), true);
-  add("历史同类事件参考", historical);
-  add("事件归属或日期待核对", unknown);
-  return { id: "timeline", label: "新旧对照", reason: "按帖子发布日期分组，历史同类事件单列。", sides };
+  return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([title]) => title));
+}
+
+const TIMELINE_FILLER_TERMS = new Set([
+  "也是", "只能", "尤其是", "尤其", "少", "尽快", "媒体", "就是", "不是", "还有", "可以", "应该",
+  "还是", "只是", "但是", "可是", "而是", "总是", "都是", "才是", "若是",
+  "然后", "而且", "并且", "所以", "因此", "于是", "因为", "如果", "虽然", "尽管",
+  "即使", "无论", "不管", "或者", "以及", "另外", "此外", "其中", "其实", "当然",
+  "总之", "例如", "比如", "包括", "通过", "对于", "关于", "作为", "根据",
+  "现在", "目前", "当时", "以后", "之前", "之后", "时候", "问题", "情况", "方面",
+  "东西", "大家", "自己", "我们", "他们", "这个", "那个", "这些", "那些",
+  "什么", "怎么", "如何", "可能", "也许", "大概", "真的", "非常", "比较", "特别",
+  "有点", "一些", "一种", "一样", "很多", "已经", "正在", "开始", "出现", "发生",
+  "存在", "进行", "成为", "觉得", "认为", "知道", "希望", "喜欢", "需要",
+  "不要", "不会", "不能", "没有", "只有", "只要", "更多", "更少", "更好", "更差",
+  "不同", "相关", "主要", "一般", "同样", "完全", "基本", "确实", "其实是",
+  "特别是", "的话", "这样", "那样", "这么", "那么", "还有就是", "也就是",
+  "等等", "而已", "就好", "看看", "想想", "说说", "走走", "试试", "一想", "先看",
+  "事情", "意见", "身边", "认真", "着急", "顾虑", "态度", "想法", "看法", "身边的",
+]);
+
+function timelineTokenLen(word) {
+  return [...compactText(word).replace(/[。！？!?；;，,、．.\s“”"'‘’]+/g, "")].length;
+}
+
+function isTimelineFillerTerm(word) {
+  const token = compactText(word);
+  const bare = token.replace(/[。！？!?；;，,、．.\s“”"'‘’]+/g, "");
+  if (!bare || timelineTokenLen(bare) < 2) return true;
+  if (isFunctionWord(bare) || isFunctionWord(token)) return true;
+  if (TIMELINE_FILLER_TERMS.has(bare) || TIMELINE_FILLER_TERMS.has(token)) return true;
+  if (KW_ADJECTIVES.has(bare) || KW_NON_NOUN.has(bare)) return true;
+  if (/^(也|都|还|就|却|但|并|又|再|才|挺|真|已|正|只|更|最|很|太)(是|能|会|要|有|在|可|可以)?$/.test(bare)) return true;
+  if (/(也是|就是|不是|只是|还是|但是|可是|而是|总是|尤其是|特别是)$/.test(bare)) return true;
+  if (/^(一|先|再|就|还|也|又|更|不|没|只)[一-鿿]$/.test(bare)) return true;
+  if ([...bare].length <= 3 && /(是|能|会)$/.test(bare) && !KW_TOPIC_VERBS.has(bare) && !isQuantity(bare)) return true;
+  return false;
+}
+
+function residualClaimText(sentence) {
+  let rest = compactText(sentence);
+  const phrases = [...TIMELINE_FILLER_TERMS, ...KW_FUNCTION, ...QUERY_STOP_WORDS].sort((a, b) => [...String(b)].length - [...String(a)].length);
+  for (const phrase of phrases) {
+    const token = String(phrase || "");
+    if (timelineTokenLen(token) < 1 || !rest.includes(token)) continue;
+    rest = rest.split(token).join(" ");
+  }
+  return rest.replace(/[。！？!?；;，,、．.\s“”"'‘’的了着过吗呢吧啊么]+/g, "");
+}
+
+function isTimelineContentTerm(word) {
+  const token = compactText(word);
+  if (isTimelineFillerTerm(token)) return false;
+  if (isQuantity(token) || KW_TOPIC_VERBS.has(token)) return true;
+  return isNounKeyword(token);
+}
+
+function postClaimTerms(text) {
+  const tokens = mergeKeywordTokens(segmentQueryWords(text));
+  const out = [];
+  const seen = new Set();
+  for (const token of tokens) {
+    const word = compactText(token);
+    if (!isTimelineContentTerm(word)) continue;
+    const id = word.toLocaleLowerCase();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(word);
+  }
+  return out;
+}
+
+function splitClaimClauses(text) {
+  const out = [];
+  const seen = new Set();
+  const add = (piece) => {
+    const value = compactText(piece);
+    if (!value || seen.has(value)) return;
+    seen.add(value);
+    out.push(value);
+  };
+  for (const sent of splitSentences(text)) {
+    add(sent);
+    if ([...compactText(sent)].length > 48) {
+      compactText(sent).split(/[，,]/u).forEach(add);
+    }
+  }
+  return out;
+}
+
+function claimSentenceScore(sentence, terms) {
+  const s = compactText(sentence);
+  const n = [...s].length;
+  if (n < 8) return 0;
+  const bare = s.replace(/[。！？!?；;，,、．.\s“”"'‘’]+/g, "");
+  if (isTimelineFillerTerm(bare)) return 0;
+  if (/^(也是|只能|尤其是|就是|不是|还有|可以|应该|少|尽快|媒体)[。！？!?；;，,、]*$/.test(s)) return 0;
+  if (timelineTokenLen(residualClaimText(s)) < 8) return 0;
+  let score = 0;
+  if (/因为|所以|如果|要是|除非|只要|只有|建议|主张|更适合|更稳妥|更实际|风险|条件|成本|必须|应该先|可以先|先.{1,10}再|而不是|不如|优先|关键/.test(s)) score += 3;
+  if (/\d|[一二三四五六七八九十百千万两]+[年月日天成倍个月万块元%人届级]/u.test(s)) score += 2;
+  if ((terms || []).some((row) => s.toLocaleLowerCase().includes(String(row.term || row || "").toLocaleLowerCase()))) score += 2;
+  if (n >= 12) score += 1;
+  return score;
+}
+
+function clipClaimQuote(text) {
+  const maxLen = 42;
+  const raw = compactText(text).replace(/^[「『“"'‘]+/, "").replace(/[」』”"'’]+$/, "");
+  if (!raw) return "";
+  const chars = [...raw];
+  let slice = raw;
+  let trimmed = false;
+  if (chars.length > maxLen) {
+    const cut = chars.slice(0, maxLen);
+    const punct = "，。！？；、,.!?";
+    let found = -1;
+    for (let i = cut.length - 1; i >= 10; i -= 1) {
+      if (punct.includes(cut[i])) { found = i; break; }
+    }
+    slice = (found >= 10 ? cut.slice(0, found) : cut).join("");
+    trimmed = true;
+  }
+  slice = compactText(slice).replace(/[，,、；;]+$/u, "");
+  slice = slice.replace(/(也是|只能|尤其是|就是|不是|还有|可以|应该|尽快|特别是)$/u, "");
+  slice = compactText(slice).replace(/[，,、；;]+$/u, "");
+  if (timelineTokenLen(slice) < 8) return "";
+  if (isTimelineFillerTerm(slice)) return "";
+  const endsWithPunct = /[。！？!?]$/.test(slice);
+  return slice + (trimmed && !endsWithPunct ? "…" : "");
+}
+
+function pickSideClaimQuote(sidePosts, terms, otherPosts, sharedTitles) {
+  const otherText = compactText((otherPosts || []).map((post) => postClaimText(post, sharedTitles)).join("\n")).toLocaleLowerCase();
+  const cands = [];
+  for (const post of sidePosts || []) {
+    for (const clause of splitClaimClauses(postClaimText(post, sharedTitles))) {
+      const score = claimSentenceScore(clause, terms);
+      if (!score) continue;
+      const key = compactText(clause).toLocaleLowerCase();
+      if (key.length >= 8 && otherText.includes(key)) continue;
+      const quote = clipClaimQuote(clause);
+      if (!quote) continue;
+      cands.push({ quote, score, n: [...quote].length });
+    }
+  }
+  cands.sort((a, b) => b.score - a.score || b.n - a.n);
+  return cands[0] ? cands[0].quote : "";
+}
+
+function claimTermCounts(posts, sharedTitles) {
+  const counts = new Map();
+  for (const post of posts || []) {
+    const seen = new Set();
+    for (const term of postClaimTerms(postClaimText(post, sharedTitles))) {
+      const id = term.toLocaleLowerCase();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const row = counts.get(id) || { term, count: 0 };
+      row.count += 1;
+      counts.set(id, row);
+    }
+  }
+  return counts;
+}
+
+function distinctiveClaimTerms(sidePosts, otherPosts, sharedTitles) {
+  const side = claimTermCounts(sidePosts, sharedTitles);
+  const other = claimTermCounts(otherPosts, sharedTitles);
+  const otherText = compactText((otherPosts || []).map((post) => postClaimText(post, sharedTitles)).join(" ")).toLocaleLowerCase();
+  const need = (sidePosts || []).length >= 4 ? 2 : 1;
+  const hits = [];
+  for (const [id, row] of side) {
+    if (other.has(id)) continue;
+    if (otherText.includes(id)) continue;
+    if (row.count < need) continue;
+    hits.push(row);
+  }
+  hits.sort((a, b) => b.count - a.count || b.term.length - a.term.length);
+  return hits.slice(0, 3);
+}
+
+function significantTimeGaps(dated) {
+  const DAY = 86400000;
+  const times = (dated || []).map((post) => Date.parse(post.createTime || post.editTime || "") || 0);
+  if (times.length < 2) return [];
+  const span = times[times.length - 1] - times[0];
+  const gaps = [];
+  for (let i = 0; i < dated.length - 1; i += 1) {
+    const gap = times[i + 1] - times[i];
+    const early = dated.slice(0, i + 1);
+    const late = dated.slice(i + 1);
+    if (!early.length || !late.length) continue;
+    // 不用固定截止日期，也不按名单对半砍。只有时间上出现明显断层时，才作为候选再核看法。
+    const meaningful = gap >= 60 * DAY || (gap >= 30 * DAY && span > 0 && gap >= span * 0.3);
+    if (!meaningful) continue;
+    gaps.push({ gap, early, late });
+  }
+  gaps.sort((a, b) => b.gap - a.gap);
+  return gaps;
+}
+
+function findTimeClaimSplit(posts) {
+  const timeOf = (post) => Date.parse(post.createTime || post.editTime || "") || 0;
+  const dated = (posts || []).filter((post) => timeOf(post)).sort((a, b) => timeOf(a) - timeOf(b));
+  if (dated.length < 2) return null;
+  const sharedTitles = sharedPostTitles(posts);
+  let best = null;
+  for (const cand of significantTimeGaps(dated)) {
+    const earlyTerms = distinctiveClaimTerms(cand.early, cand.late, sharedTitles);
+    const lateTerms = distinctiveClaimTerms(cand.late, cand.early, sharedTitles);
+    if (!earlyTerms.length || !lateTerms.length) continue;
+    const earlyQuote = pickSideClaimQuote(cand.early, earlyTerms, cand.late, sharedTitles);
+    const lateQuote = pickSideClaimQuote(cand.late, lateTerms, cand.early, sharedTitles);
+    if (!earlyQuote || !lateQuote || earlyQuote === lateQuote) continue;
+    const score = earlyTerms.reduce((sum, row) => sum + row.count, 0) + lateTerms.reduce((sum, row) => sum + row.count, 0) + [...earlyQuote].length + [...lateQuote].length;
+    if (!best || score > best.score || (score === best.score && cand.gap > best.gap)) {
+      best = { early: cand.early, late: cand.late, earlyTerms, lateTerms, earlyQuote, lateQuote, score, gap: cand.gap };
+    }
+  }
+  return best;
+}
+
+function noTimelineSplitReason(posts) {
+  const dated = (posts || []).filter((post) => Date.parse(post.createTime || post.editTime || "") || 0);
+  const span = dateRangeLabel(dated.length ? dated : posts) || yearSpan(dated.length ? dated : posts);
+  return span ? `这批看法没有明显的新旧之别。时间跨度：${span}。` : "这批看法没有明显的新旧之别。";
+}
+
+function buildTimeContrast(posts) {
+  const list = (posts || []).filter(Boolean);
+  const split = findTimeClaimSplit(list);
+  if (!split) {
+    const span = dateRangeLabel(list.filter((post) => Date.parse(post.createTime || post.editTime || "") || 0)) || yearSpan(list);
+    return {
+      id: "timeline",
+      label: "新旧对照",
+      reason: noTimelineSplitReason(list),
+      sides: list.length ? [{
+        id: "timeline-all",
+        label: "本话题相关发布",
+        sourceIds: list.map((post) => post.contentId),
+        cue: span || "",
+      }] : [],
+    };
+  }
+  const earlySpan = dateRangeLabel(split.early);
+  const lateSpan = dateRangeLabel(split.late);
+  const span = dateRangeLabel(split.early.concat(split.late)) || yearSpan(list);
+  return {
+    id: "timeline",
+    label: "新旧对照",
+    reason: `较早写到：「${split.earlyQuote}」。较晚写到：「${split.lateQuote}」。时间跨度：${span}。`,
+    sides: [
+      { id: "timeline-late", label: "较晚出现的说法", sourceIds: split.late.map((post) => post.contentId), cue: (lateSpan ? lateSpan + "。" : "") + "较晚写到：「" + split.lateQuote + "」" },
+      { id: "timeline-early", label: "较早出现的说法", sourceIds: split.early.map((post) => post.contentId), cue: (earlySpan ? earlySpan + "。" : "") + "较早写到：「" + split.earlyQuote + "」" },
+    ],
+  };
 }
 
 let stanceBatch = null;
@@ -2097,12 +2501,20 @@ async function requestStance() {
     if (stanceBatch === batch && state.contrastDim === "stance") renderContrast();
   }
 }
+function stanceEmptyReason(data, pending) {
+  if (pending) return "正在根据回答原文梳理争议点…";
+  if (data?.status === "unavailable") return "暂时无法从原文核验立场，未生成分组。这次是核验失败，不是已经比过、得出同向结论。";
+  return "从原文还看不出可核验的两组对立观点，未硬切两侧。接口没有分开说明这是看法同向，还是材料不够。";
+}
 function buildStanceContrast() {
   const data = stanceBatch?.data;
-  const reason = stanceBatch?.pending ? "正在根据回答原文梳理争议点…" : data?.status === "unavailable"
-    ? "暂时无法从原文核验立场，未生成分组。" : "当前回答以事实梳理为主，暂未形成明显观点对立";
-  return {id:"stance", label:"观点分歧", reason:data?.has_divergence ? data.conflict_axis : reason,
-    sides:data?.has_divergence ? data.sides.map(s => ({label:s.label, cue:s.summary, sourceIds:s.items.map(i => i.id), items:s.items})) : []};
+  if (data?.has_divergence) {
+    const axis = data.conflict_axis || "双方在同一议题上有不同主张";
+    const extra = data.sides?.length === 2 ? `他们差在：${data.sides[0].label}，对上${data.sides[1].label}。` : "";
+    return {id:"stance", label:"观点分歧", reason: extra ? axis.replace(/[。．.]+$/u, "") + "。" + extra : axis,
+      sides:data.sides.map(s => ({label:s.label, cue:s.summary, sourceIds:s.items.map(i => i.id), items:s.items}))};
+  }
+  return {id:"stance", label:"观点分歧", reason:stanceEmptyReason(data, stanceBatch?.pending), sides:[]};
 }
 
 function buildPlannedContrast(posts) {
@@ -2132,6 +2544,91 @@ function buildPlannedContrast(posts) {
   });
 }
 
+function buildSituationContrast(posts) {
+  const flow = questionnaireFlow;
+  if (!situationFlowActive(flow)) return null;
+  const list = (posts || []).filter((post) => post && !post.isSample);
+  const factors = selectedSituationFactors(flow);
+  const questions = situationQuestions(flow);
+  const leftMap = new Map();
+  const rightMap = new Map();
+  for (const post of list) {
+    const hitFactors = factorHitsForPost(post, factors);
+    if (hitFactors.length) {
+      const names = hitFactors.map((factor) => {
+        const question = questions.find((item) => item.id === factor.source?.questionId);
+        const title = question?.title || factor.question || "";
+        return title ? `${title}：${factor.value}` : String(factor.value || "");
+      }).filter(Boolean);
+      leftMap.set(post.contentId, {
+        id: post.contentId,
+        cue: "命中：" + (names.join(" · ") || hitFactors.map((factor) => factor.value).join(" · ")),
+        quote: preferredEvidenceQuote(post),
+      });
+    }
+    const diffs = [];
+    for (const question of questions) {
+      if (questionWasHit(post, question, factors)) continue;
+      const hits = otherOptionHits(post, question);
+      if (!hits.length) continue;
+      const selectedLabel = question.selected.map((option) => option.label).join("、");
+      const otherLabel = hits.map((option) => option.label).join("、");
+      diffs.push({
+        title: question.title || "这项条件",
+        cue: `差在${question.title || "这项条件"}：你选了${selectedLabel}，这篇在讲${otherLabel}`,
+      });
+    }
+    if (diffs.length) {
+      rightMap.set(post.contentId, {
+        id: post.contentId,
+        cue: diffs.map((item) => item.cue).join("；"),
+        quote: preferredEvidenceQuote(post),
+        diffTitles: diffs.map((item) => item.title),
+      });
+    }
+  }
+  for (const id of leftMap.keys()) {
+    if (rightMap.has(id)) {
+      leftMap.get(id).bothSides = true;
+      rightMap.get(id).bothSides = true;
+    }
+  }
+  const leftIds = [...leftMap.keys()];
+  const rightIds = [...rightMap.keys()];
+  const picked = situationPickedLabels(flow);
+  const diffNames = joinCnList([...rightMap.values()].flatMap((item) => item.diffTitles || []));
+  const sides = [];
+  if (leftIds.length) {
+    sides.push({
+      id: "situation-fit",
+      label: "贴合你的处境",
+      sourceIds: leftIds,
+      cue: "命中了你选的" + (picked || "条件"),
+      items: leftIds.map((id) => leftMap.get(id)),
+    });
+  }
+  if (rightIds.length) {
+    sides.push({
+      id: "situation-diff",
+      label: "条件不同的说法",
+      sourceIds: rightIds,
+      cue: diffNames ? "差在" + diffNames : "",
+      items: rightIds.map((id) => rightMap.get(id)),
+    });
+  }
+  let reason;
+  if (leftIds.length && rightIds.length) {
+    reason = `按你选的${picked || "条件"}来对照。左侧是贴合你处境的说法，右侧条件不同` + (diffNames ? `，差在${diffNames}` : "") + "。";
+  } else if (leftIds.length) {
+    reason = "这批帖子里还看不出和你处境不同的条件，所以没有硬切成两侧。下面只保留贴合你处境的说法，其余帖子仍在左侧列表里。";
+  } else if (rightIds.length) {
+    reason = "这批帖子里还没有对上你选的处境，但有的帖子写到了同一道题的其他选项。下面只列出条件不同的说法，没有硬切成两侧。其余帖子仍在左侧列表里。";
+  } else {
+    reason = "这批帖子里还看不出和你处境不同的条件，所以没有硬切成两侧。其余帖子仍在左侧列表里。";
+  }
+  return { id: "situation", label: "按你选的视角对照", reason, sides };
+}
+
 function availableContrastDims(posts) {
   const list = (posts || []).filter(Boolean);
   const comparisons = questionnaireFlow?.sourceComparisons;
@@ -2143,13 +2640,14 @@ function availableContrastDims(posts) {
     });
     sources = { id: "source", label: "信源对照", reason: "按所选角度的检索命中分组。同一篇帖子可能出现在多个角度，原文可供核对。", sides };
   }
-  return [buildTimeContrast(list), buildStanceContrast(), sources].filter(Boolean);
+  return [buildSituationContrast(list), buildTimeContrast(list), buildStanceContrast(), sources].filter(Boolean);
 }
 
 function selectedContrastDim(dims) {
   const found = (dims || []).find((dim) => dim.id === state.contrastDim);
   if (found) return found;
   const prefer = [];
+  if (situationFlowActive(questionnaireFlow) && !questionnaireFlow.manualTab) prefer.push("situation");
   /* 从卡带再探过来、且用户没手动切过档：优先用卡带第一关键词当对照轴。
      只是「优先」，找不到同名轴就退回原来的默认档。 */
   const axis = questionnaireFlow && !questionnaireFlow.manualTab ? String(state.cardSource?.keyword || "") : "";
@@ -2163,6 +2661,40 @@ function selectedContrastDim(dims) {
   const pick = prefer.map((id) => (dims || []).find((dim) => dim.id === id)).find(Boolean) || (dims || [])[0] || null;
   state.contrastDim = pick ? pick.id : "";
   return pick;
+}
+
+function applyKeywordAxis(dim) {
+  if (!dim) return dim;
+  const axis = contrastKeywordAxis();
+  if (!axis) return dim;
+  const postById = Object.fromEntries((state.posts || []).map((post) => [post.contentId, post]));
+  const sides = (dim.sides || []).map((side) => {
+    const mentioned = [];
+    const rest = [];
+    for (const id of side.sourceIds || []) {
+      const post = postById[id];
+      if (post && keywordPresence(post, axis).count > 0) mentioned.push(id);
+      else rest.push(id);
+    }
+    const next = { ...side, sourceIds: mentioned.concat(rest), hasKeyword: mentioned.length > 0 };
+    if ((side.sourceIds || []).length && !mentioned.length) {
+      next.cue = `这一侧还没有明确讲到「${axis}」的帖子`;
+    }
+    return next;
+  });
+  const mentionedSides = sides.filter((side) => side.hasKeyword).length;
+  let reason;
+  if (!mentionedSides) {
+    reason = `把「${axis}」拖到最前后，这批帖子里还看不出关于${axis}的两种说法。`;
+  } else if (sides.length >= 2) {
+    const prefix = dim.id === "situation"
+      ? `当前优先看「${axis}」。左侧是贴合你处境时怎么讲${axis}，右侧是条件不同时怎么讲${axis}。`
+      : `当前优先看「${axis}」。左侧是${sides[0].label || "这一侧"}里怎么讲${axis}，右侧是${sides[1].label || "另一侧"}里怎么讲${axis}。`;
+    reason = prefix + (dim.reason || "");
+  } else {
+    reason = `当前优先看「${axis}」。先看这一侧里怎么讲${axis}。` + (dim.reason || "");
+  }
+  return { ...dim, reason, sides, keywordAxis: axis };
 }
 
 function commitCurrentQuestion(raw) {
@@ -2571,13 +3103,14 @@ async function startQuestionnaire(raw, launch) {
     showView("questionnaire");
     return;
   }
+  const previousSort = questionnaireFlow?.query === query ? state.sort : "default";
   questionnaireFlow?.controller?.abort();
   const flow = { query, launch, controller: new AbortController() };
   questionnaireFlow = flow;
   workbenchSeq++;
   resetDebateSlot();
   state.posts = [];
-  state.sort = "default";
+  state.sort = previousSort;
   state.savedOnly = false;
   state.activePostId = "";
   state.selectedTags.clear();
@@ -2622,7 +3155,7 @@ async function showQuestionnaireResults(flow) {
   $("questionnaire-retry").hidden = true;
   setText($("questionnaire-status"), "正在根据问卷答案筛选知乎帖子…");
   try {
-    const matched = await questionnaireRequest("posts", "POST", { topicKey: result.topic.key, expectedRevision: saved.revision }, flow);
+    const matched = await questionnaireRequest("posts", "POST", { topicKey: result.topic.key, expectedRevision: saved.revision, sort: "default" }, flow);
     if (questionnaireFlow !== flow) return;
     if (matched.meta.status === "unavailable") throw new Error("知乎帖子检索暂时不可用，已保存答案，可以重试筛选。");
     state.posts = matched.items.flatMap(item => {
@@ -2630,12 +3163,13 @@ async function showQuestionnaireResults(flow) {
       return post && !post.isSample ? [{ ...decoratePostTags(post), ...resultFields(item), matching: item }] : [];
     });
     setStanceBatch(matched.stance_batch);
+    flow.plan = matched.plan || null;
     flow.sourceComparisons = matched.plan.sourceComparisons || [];
     flow.personalized = selectedAngles(flow).length > 0;
-    flow.defaultTab = matched.default_compare_tab || (flow.sourceComparisons.length ? "source" : "timeline");
+    flow.defaultTab = flow.personalized ? "situation" : "timeline";
     flow.manualTab = false;
     state.contrastDim = flow.defaultTab;
-    state.sort = flow.personalized ? "match" : "default";
+    if (!flow.personalized && state.sort === "match") state.sort = "default";
     flow.result.context = saved;
     state.selectedTags.clear();
     state.savedOnly = false;
@@ -2715,7 +3249,7 @@ async function skipQuestionnaire(note) {
     }
     flow.complete = true;
     renderEntry();
-    state.sort = "default";
+    if (state.sort === "match") state.sort = "default";
     state.contrastDim = "timeline";
     state.selectedTags.clear();
     state.savedOnly = false;
@@ -7415,18 +7949,18 @@ function normalizeTopics(data) {
   return [normalizeTopic(root)];
 }
 
-function visiblePosts() {
+function visiblePosts(sort = state.sort) {
   let list = state.posts.slice();
   if (state.selectedTags.size) {
     list = list.filter(post => state.selectedTags.has(postCategory(post)));
   }
   if (state.savedOnly) list = list.filter(post => savedComparisons.has(comparisonKey(post)));
-  if (state.sort === "time") {
+  if (sort === "time") {
     list.sort((a, b) => postTime(b) - postTime(a) || compareKeywordRank(a, b));
-  } else if (state.sort === "votes") {
+  } else if (sort === "votes") {
     list.sort((a, b) => (b.voteUpCount || 0) - (a.voteUpCount || 0) || compareKeywordRank(a, b));
   } else {
-    list.sort((a, b) => (state.sort === "match" ? (b.matching?.match_score ?? (b.matching?.rating || 0) * 20) - (a.matching?.match_score ?? (a.matching?.rating || 0) * 20) : 0)
+    list.sort((a, b) => (sort === "match" ? (b.matching?.match_score ?? (b.matching?.rating || 0) * 20) - (a.matching?.match_score ?? (a.matching?.rating || 0) * 20) : 0)
       || compareKeywordRank(a, b) || mixedScore(b) - mixedScore(a));
   }
   return list;
@@ -10249,10 +10783,10 @@ function selectedAngles(flow) {
   const choices = [];
   for (const q of flow?.result?.questionnaire?.questions || []) {
     for (const o of q.options) if (flow.selections?.[q.id]?.includes(o.id)) {
-      choices.push({ key: q.id, id: o.id, text: (q.title === "关注重点" ? "关注" : q.title || q.text) + "：" + o.label });
+      choices.push({ key: q.id, id: o.id, questionId: q.id, label: o.label, text: (q.title === "关注重点" ? "关注" : q.title || q.text) + "：" + o.label });
     }
   }
-  return [...choices, ...(flow?.custom_angles || []).map(text => ({ key: null, id: text, text: "补充：" + text }))];
+  return [...choices, ...(flow?.custom_angles || []).map((text, index) => ({ key: null, id: text, questionId: "custom:" + index, label: text, text: "补充：" + text }))];
 }
 
 function renderResultAngles() {
@@ -10376,10 +10910,69 @@ window.ZhitanCardBridge = {
   },
 };
 
+function matchedAngles(post) {
+  const match = post?.matching;
+  if (!match || !questionnaireFlow?.personalized || questionnaireFlow.query !== state.query) return [];
+  const angles = selectedAngles(questionnaireFlow);
+  const factors = match.matchedFactors || [];
+  return angles.flatMap(angle => {
+    const sameLabel = angles.filter(other => other.label === angle.label).length;
+    const candidates = factors.filter(f => f.value === angle.label);
+    const factor = candidates.find(f => {
+      if (f.questionId && f.questionId !== angle.questionId) return false;
+      if (f.factorId) return f.factorId === angle.questionId || f.factorId === angle.questionId + ":" + angle.id;
+      return f.questionId === angle.questionId || sameLabel === 1;
+    });
+    // Older responses may only carry labels. An ambiguous label cannot identify a dimension.
+    if (!factor && !(sameLabel === 1 && !candidates.length && match.matched_dimensions?.includes(angle.label))) return [];
+    return [{ ...angle, factor, displayLabel: sameLabel > 1 ? angle.text : angle.label }];
+  });
+}
+
+function appendAngleEvidence(container, post, promotion = 0) {
+  if (!post?.matching || !questionnaireFlow?.personalized || questionnaireFlow.query !== state.query) return;
+  const hits = matchedAngles(post);
+  const box = makeEl("div", "result-hit");
+  if (!hits.length) {
+    box.textContent = "现有摘要与所选关注点联系较弱，保留作背景参考。";
+  } else {
+    if (promotion > 0) box.append(setText(makeEl("strong"), "比综合排序提前 " + promotion + " 位"));
+    for (const angle of hits) {
+      const factor = angle.factor;
+      const line = makeEl("div");
+      line.append(setText(makeEl("strong"), angle.displayLabel));
+      if (factor?.evidenceQuote) {
+        const source = factor.evidenceField === "title" ? "标题" : factor.evidenceField === "summary" ? "摘要" : "来源";
+        line.append(document.createTextNode(" · " + source + (factor.method === "lexical" ? "提到" : "依据") + "「" + factor.evidenceQuote + "」"));
+      }
+      box.append(line);
+    }
+  }
+  container.append(box);
+}
+
 function renderCards() {
   clearArcadeBayerHovers();
   const list = $("result-list");
   const posts = visiblePosts();
+  const impact = $("angle-impact");
+  const personal = questionnaireFlow?.personalized && questionnaireFlow.query === state.query;
+  const byMatch = personal && state.sort === "match";
+  const baseline = byMatch ? visiblePosts("default") : [];
+  if (impact) {
+    impact.hidden = !personal;
+    if (personal) {
+      const labels = selectedAngles(questionnaireFlow).map(a => a.label);
+      const matched = posts.filter(p => matchedAngles(p).length);
+      const promoted = matched.filter(p => baseline.indexOf(p) > posts.indexOf(p)).length;
+      const sortLabel = SORTS.find(s => s.id === state.sort)?.label || "综合";
+      const effect = byMatch
+        ? (promoted ? "按匹配度查看时，" + promoted + " 篇比综合排序更靠前" : "按匹配度查看时，命中帖子的名次没有提前")
+        : "当前按「" + sortLabel + "」展示，可切换到「按视角匹配度」";
+      impact.textContent = "你关注" + labels.slice(0, 2).map(s => "「" + s + "」").join("、") +
+        (labels.length > 2 ? "等 " + labels.length + " 项" : "") + "，当前列表有 " + matched.length + " 篇命中。" + effect + "。";
+    }
+  }
   const empty = $("empty-filter");
   empty.classList.toggle("hidden", posts.length > 0);
   if (!state.posts.length) {
@@ -10389,13 +10982,13 @@ function renderCards() {
   }
   const warmMotion = captureWarmResultCards(list);
   list.replaceChildren();
-  posts.forEach((post) => {
+  posts.forEach((post, position) => {
     const article = makeEl("article", "post-preview");
     article.id = `post-${post.contentId}`;
     article.dataset.id = String(post.contentId);
     const hi = extractHighlights(state.query, post);
     const category = postCategory(post);
-    const index = state.posts.indexOf(post) + 1;
+    const index = visiblePostNumber(post, posts);
     const info = makeEl("div", "result-card-info");
     const meta = makeEl("span", "post-meta");
     const when = formatDate(post.createTime || post.editTime);
@@ -10435,13 +11028,7 @@ function renderCards() {
       listEl.append(li);
     }
     if (listEl.childElementCount) article.append(listEl);
-    const hits = match?.matched_dimensions ?? (match?.matchedFactors || []).map(f => f.value);
-    if (questionnaireFlow?.personalized && hits.length) {
-      const evidence = makeEl("p", "result-hit");
-      evidence.textContent = "命中你的关注：" + hits.join(" · ");
-      evidence.title = (match.matchedFactors || []).map(f => f.evidenceQuote).filter(Boolean).join("\n");
-      article.append(evidence);
-    }
+    appendAngleEvidence(article, post, byMatch ? baseline.indexOf(post) - position : 0);
     const foot = makeEl("div", "result-actions");
     const source = makeEl("span", "result-source");
     source.textContent = "来源：" + (post.source_question || post.title || "知乎");
@@ -10490,16 +11077,36 @@ function contrastSignature(box) {
 function fillWideContrast() {
   $("compare-dialog-title").textContent = "宽屏对照 · " + ($("contrast-dims").querySelector('[aria-pressed="true"]')?.textContent || "新旧对照");
   const body = $("compare-wide-sides");
-  body.replaceChildren(...Array.from($("contrast-sides").children, side => side.cloneNode(true)));
+  const source = $("contrast-sides");
+  body.replaceChildren(...Array.from(source.children, side => side.cloneNode(true)));
+  body.classList.toggle("is-single", source.classList.contains("is-single"));
   if (!body.childElementCount) body.textContent = $("contrast-reason").textContent;
+}
+function contrastSnippet(post, side, current) {
+  const argument = side.items?.find((item) => item.id === post.contentId);
+  if (argument?.stance_reason && argument?.quote) {
+    return argument.stance_reason + " · “" + argument.quote + "”";
+  }
+  const axis = current && current.keywordAxis;
+  const quote = argument?.quote || preferredEvidenceQuote(post, axis ? [axis] : []);
+  const hay = postSituationText(post) || compactText(post && post.summary);
+  let snippet = quote;
+  if (axis) {
+    const hasAxis = (text) => compactText(text).toLocaleLowerCase().includes(axis.toLocaleLowerCase());
+    if (!snippet || !hasAxis(snippet)) snippet = pickSnippet(hay, [axis]) || extractHighlights(state.query, post).snippet;
+  } else if (!snippet) {
+    snippet = extractHighlights(state.query, post).snippet;
+  }
+  if (argument?.cue) return argument.cue + (snippet ? " · “" + snippet + "”" : "");
+  return snippet || "";
 }
 function renderContrast() {
   const box = $("contrast-sides");
   const tags = $("contrast-dims");
   const reasonEl = $("contrast-reason");
-  const posts = state.posts || [];
-  const dims = availableContrastDims(posts);
-  const current = selectedContrastDim(dims);
+  const visible = visiblePosts();
+  const dims = availableContrastDims(visible);
+  const current = applyKeywordAxis(selectedContrastDim(dims));
   const byId = Object.fromEntries((state.posts || []).map((post) => [post.contentId, post]));
 
   if (tags) {
@@ -10526,9 +11133,25 @@ function renderContrast() {
     setText(reasonEl, current ? current.reason : "这批结果里还没有足够清楚的对照点，所以没有硬切成两侧。");
   }
 
-  $("compare-default").hidden = !(questionnaireFlow?.personalized && !questionnaireFlow.manualTab);
+  const lead = $("compare-default");
+  if (lead) {
+    const showLead = situationFlowActive(questionnaireFlow) && !questionnaireFlow.manualTab && current && current.id === "situation";
+    lead.hidden = !showLead;
+    if (showLead) {
+      const picked = situationPickedLabels(questionnaireFlow);
+      const sideIds = (current.sides || []).map((side) => side.id);
+      if ((current.sides || []).length >= 2) {
+        lead.textContent = `已按你选的${picked || "条件"}，对照贴合你处境的说法和条件不同的说法。`;
+      } else if (sideIds.includes("situation-diff") && !sideIds.includes("situation-fit")) {
+        lead.textContent = `已按你选的${picked || "条件"}默认展开。下面只列出条件不同的说法。`;
+      } else {
+        lead.textContent = `已按你选的${picked || "条件"}，先列出贴合你处境的说法。`;
+      }
+    }
+  }
   const prevSig = contrastSignature(box);
   box.replaceChildren();
+  box.classList.toggle("is-single", !current || (current.sides || []).length < 2);
   if (!current) return;
   current.sides.forEach((side) => {
     const col = makeEl("div", "contrast-side");
@@ -10543,12 +11166,18 @@ function renderContrast() {
     (side.sourceIds || []).forEach((id) => {
       const post = byId[id];
       if (!post) return;
-      const hi = extractHighlights(state.query, post);
       const btn = makeEl("button", "source-btn");
       btn.type = "button";
       btn.dataset.id = post.contentId;
+      const argument = side.items?.find(i => i.id === id);
+      if (argument?.bothSides) {
+        const badge = makeEl("span", "both-sides-badge");
+        badge.textContent = "两侧都有";
+        btn.append(badge);
+      }
       const name = makeEl("span", "source-name");
-      setText(name, (post.authorName || "知乎来源") + " · 定位 #" + (posts.indexOf(post) + 1) + " ↗");
+      const number = visiblePostNumber(post, visible);
+      setText(name, (post.authorName || "知乎来源") + (number ? " · 定位 #" + number + " ↗" : " ↗"));
       if (post.is_historical_case) { const badge = makeEl("span", "history-badge"); badge.textContent = "历史同类事件"; btn.append(badge); }
       btn.append(name);
       const when = formatDate(post.createTime || post.editTime);
@@ -10558,8 +11187,7 @@ function renderContrast() {
         btn.append(timeEl);
       }
       const small = makeEl("small");
-      const argument = side.items?.find(i => i.id === id);
-      small.textContent = argument ? argument.stance_reason + " · “" + argument.quote + "”" : hi.snippet;
+      small.textContent = contrastSnippet(post, side, current);
       btn.append(small);
       btn.addEventListener("click", () => highlightPost(post.contentId));
       col.append(btn);
@@ -10655,7 +11283,14 @@ function fillWorkbench(post) {
   const author = makeEl("strong");
   setText(author, post.authorName || "");
   if (post.authorName) authorWrap.append(author);
-  card.append(title, summaryLabel, summary);
+  card.append(title);
+  const resultPost = state.posts.find(item => item.contentId === post.contentId);
+  if (resultPost?.matching && questionnaireFlow?.personalized && questionnaireFlow.query === state.query) {
+    const focus = selectedAngles(questionnaireFlow).map(angle => angle.label).join("、");
+    card.append(setText(makeEl("p", "post-summary-label"), "按你的问卷读这篇 · " + focus));
+    appendAngleEvidence(card, resultPost);
+  }
+  card.append(summaryLabel, summary);
   if (post.authorName) card.append(authorWrap);
   const href = safeHttpUrl(post.url);
   if (href) {
@@ -11786,6 +12421,8 @@ async function requestDebateStart(seq) {
   debateCtl.debate = debate;
   debateCtl.nextIndex = 1;
   debateCtl.finished = false;
+  debateCtl.ownerAuto = false;
+  debateCtl.ownerSummary = null;
   debateCtl.total = debateRoundTotal(debate);
   debateCtl.sides = {};
   debateCtl.prefetch = null;
@@ -12327,6 +12964,35 @@ const ARCADE_DOT_STIFF = 0.22;
 const ARCADE_DOT_DAMP = 0.78;
 const ARCADE_DOT_REST = [90, 118, 168, 48];
 const ARCADE_DOT_HOT = [59, 139, 255, 230];
+
+/* t634: 简约 / 深色复用同一套粒子推开，只换颜色、疏密和圆点 */
+const DOT_FIELD_LOOK = {
+  arcade: {
+    gap: ARCADE_DOT_GAP,
+    size: ARCADE_DOT_SIZE,
+    rest: ARCADE_DOT_REST,
+    hot: ARCADE_DOT_HOT,
+    pixelated: true,
+    round: false,
+  },
+  dark: {
+    gap: 28,
+    size: 2.5,
+    rest: [154, 168, 171, 40],
+    hot: [226, 130, 92, 210],
+    pixelated: false,
+    round: true,
+  },
+  warm: {
+    gap: 32,
+    size: 2.5,
+    rest: [77, 100, 102, 36],
+    hot: [196, 92, 54, 200],
+    pixelated: false,
+    round: true,
+  },
+};
+
 let arcadeDotField = null;
 let arcadeShared = null;
 let arcadeResultsScroll = null;
@@ -12335,8 +13001,32 @@ function isArcadeSharedElementRunning() {
   return Boolean(arcadeShared);
 }
 
+function currentDotFieldTheme() {
+  const root = document.documentElement;
+  if (root.getAttribute("data-surface") !== "app") return "";
+  const theme = root.getAttribute("data-theme");
+  if (theme === "arcade" || theme === "dark" || theme === "warm") return theme;
+  return "";
+}
+
+function applyDotFieldLook(session) {
+  const theme = currentDotFieldTheme() || "warm";
+  const look = DOT_FIELD_LOOK[theme] || DOT_FIELD_LOOK.warm;
+  session.theme = theme;
+  session.gap = look.gap;
+  session.size = look.size;
+  session.rest = look.rest;
+  session.hot = look.hot;
+  session.round = Boolean(look.round);
+  if (session.canvas) {
+    session.canvas.dataset.dotsTheme = theme;
+    session.canvas.style.imageRendering = look.pixelated ? "pixelated" : "auto";
+  }
+  if (session.ctx) session.ctx.imageSmoothingEnabled = !look.pixelated;
+}
+
 function syncArcadeDotField() {
-  if (isArcadeAppTheme() && !prefersUiMotionReduce()) startArcadeDotField();
+  if (currentDotFieldTheme() && !prefersUiMotionReduce()) startArcadeDotField();
   else stopArcadeDotField();
 }
 
@@ -12376,11 +13066,7 @@ function onArcadeDotResize() {
 }
 
 function startArcadeDotField() {
-  if (prefersUiMotionReduce()) {
-    stopArcadeDotField();
-    return;
-  }
-  if (!isArcadeAppTheme()) {
+  if (prefersUiMotionReduce() || !currentDotFieldTheme()) {
     stopArcadeDotField();
     return;
   }
@@ -12405,6 +13091,12 @@ function startArcadeDotField() {
       hasPointer: false,
       raf: 0,
       last: 0,
+      theme: "",
+      gap: ARCADE_DOT_GAP,
+      size: ARCADE_DOT_SIZE,
+      rest: ARCADE_DOT_REST,
+      hot: ARCADE_DOT_HOT,
+      round: false,
     };
     arcadeDotField = session;
     const body = document.body;
@@ -12420,6 +13112,7 @@ function startArcadeDotField() {
     }
     if (session.canvas) session.canvas.style.display = "";
   }
+  applyDotFieldLook(session);
   document.documentElement.classList.add("has-arcade-dots");
   layoutArcadeDotField(session);
   paintArcadeDotField(session, true);
@@ -12457,15 +13150,16 @@ function layoutArcadeDotField(session) {
   }
   if (session.ctx) {
     session.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    session.ctx.imageSmoothingEnabled = false;
+    session.ctx.imageSmoothingEnabled = session.theme !== "arcade";
   }
-  const cols = Math.ceil(w / ARCADE_DOT_GAP) + 1;
-  const rows = Math.ceil(h / ARCADE_DOT_GAP) + 1;
+  const gap = session.gap || ARCADE_DOT_GAP;
+  const cols = Math.ceil(w / gap) + 1;
+  const rows = Math.ceil(h / gap) + 1;
   const dots = [];
   for (let row = 0; row < rows; row += 1) {
     for (let col = 0; col < cols; col += 1) {
-      const x0 = col * ARCADE_DOT_GAP + 12;
-      const y0 = row * ARCADE_DOT_GAP + 12;
+      const x0 = col * gap + 12;
+      const y0 = row * gap + 12;
       dots.push({
         x0: x0,
         y0: y0,
@@ -12565,9 +13259,9 @@ function paintArcadeDotField(session, force) {
   const w = session.w;
   const h = session.h;
   ctx.clearRect(0, 0, w, h);
-  const rest = ARCADE_DOT_REST;
-  const hot = ARCADE_DOT_HOT;
-  const size = ARCADE_DOT_SIZE;
+  const rest = session.rest || ARCADE_DOT_REST;
+  const hot = session.hot || ARCADE_DOT_HOT;
+  const size = session.size || ARCADE_DOT_SIZE;
   const dots = session.dots;
   for (let i = 0; i < dots.length; i += 1) {
     const dot = dots[i];
@@ -12583,9 +13277,15 @@ function paintArcadeDotField(session, force) {
       a = Math.round(rest[3] + (hot[3] - rest[3]) * t);
     }
     ctx.fillStyle = "rgba(" + r + "," + g + "," + b + "," + (a / 255) + ")";
-    const x = Math.round(dot.x - size / 2);
-    const y = Math.round(dot.y - size / 2);
-    ctx.fillRect(x, y, size, size);
+    if (session.round) {
+      ctx.beginPath();
+      ctx.arc(dot.x, dot.y, size / 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      const x = Math.round(dot.x - size / 2);
+      const y = Math.round(dot.y - size / 2);
+      ctx.fillRect(x, y, size, size);
+    }
   }
 }
 
@@ -15149,18 +15849,65 @@ init();
             && typeof mounted.stage.applyStamps === "function") {
             mounted.stage.applyStamps(round.retroStamps);
           }
-          // 终局：按住轮次控件、写一句结果，并把「AI 帖主总结」自动点一次
-          if (round.hpOver) {
+          // 终局：无论血条判负、打满 8 轮还是提前收束，都在辩驳舞台内直接端出「第四幕 · AI 思辨总结」
+          var totalRounds = Number(debateCtl.total || (debateCtl.debate && debateCtl.debate.roundTotal) || 8);
+          var isEnd = Boolean(round.hpOver || round.earlyConverged || (Number(round.index) >= totalRounds));
+          if (isEnd) {
+            if (typeof stopDebateAutoplay === "function") stopDebateAutoplay();
             debateCtl.finished = true;
-            const winner = round.hpWinner && debateCtl.debate
+            var winner = round.hpWinner && debateCtl.debate
               ? ((debateCtl.debate.stance?.camps || []).find((c) => c.campId === round.hpWinner) || {}).label
               : "";
-            setDebateStatus(winner ? `终局：${winner} 赢下这一局。` : "终局：场上只剩一派。");
+            var endReason = round.earlyConverged
+              ? "本场讨论因模型繁忙提前收束 · 正在整理最终结论"
+              : (winner ? `本场辩驳已结束（${winner} 占优）` : "本场深度辩驳已结束");
+            setDebateStatus(endReason + "，正在生成第四幕 AI 总结…");
             syncDebateControls();
-            if (!debateCtl.ownerAuto) {
+            if (!debateCtl.ownerAuto && mounted && mounted.stage && typeof mounted.stage.showConclusion === "function") {
               debateCtl.ownerAuto = true;
-              const ownerBtn = document.querySelector(".owner-answer-btn");
-              if (ownerBtn && !ownerBtn.disabled) ownerBtn.click();
+              var currentDebateId = debateCtl.debate && debateCtl.debate.debateId;
+              var stageRef = mounted.stage;
+              var loadAct4 = function () {
+                if (!debateCtl.debate || debateCtl.debate.debateId !== currentDebateId) return;
+                if (typeof stageRef.showConclusionLoading === "function") {
+                  stageRef.showConclusionLoading(endReason);
+                }
+                setDebateStatus("本场辩驳已结束，正在由 AI 生成第四幕思辨总结…");
+                gatewayPost("/api/debate/conclude", { debate: debateCtl.debate }).then(function (res) {
+                  if (!debateCtl.debate || debateCtl.debate.debateId !== currentDebateId) return;
+                  var saveCb = function () {
+                    var btn = document.querySelector(".dm-digest") || document.getElementById("tape-debate");
+                    if (window.ZhitanTapes && typeof window.ZhitanTapes.debate === "function" && btn) {
+                      window.ZhitanTapes.debate(btn);
+                    }
+                  };
+                  if (!res || !res.ok || !res.data) {
+                    setDebateStatus("本场辩驳已结束（终局 AI 总结请求失败，可点击卡片重试）。");
+                    stageRef.showConclusion(null, {
+                      reasonText: endReason,
+                      errorMessage: (res && res.message) || "终局 AI 总结暂时繁忙，请点击下方按钮重试。",
+                      onRetry: loadAct4,
+                      onSaveTape: saveCb,
+                    });
+                    return;
+                  }
+                  debateCtl.ownerSummary = res.data;
+                  if (res.data.generatedBy === "llm") {
+                    debateCtl.debate = { ...debateCtl.debate, act4Summary: res.data };
+                  }
+                  setDebateStatus(
+                    res.data.generatedBy === "llm"
+                      ? "本场辩驳已结束 · 第四幕 AI 思辨总结已生成。"
+                      : "本场辩驳已结束 · 已展示规则整理结论（可点击重试 AI 总结）。",
+                  );
+                  stageRef.showConclusion(res.data, {
+                    reasonText: endReason,
+                    onRetry: loadAct4,
+                    onSaveTape: saveCb,
+                  });
+                });
+              };
+              loadAct4();
             }
           }
         }

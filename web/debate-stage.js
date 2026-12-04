@@ -1128,17 +1128,22 @@
     var msg = el("article", "ds-msg is-chat");
     if (round.index) msg.dataset.round = String(round.index);
     msg.dataset.tone = String((meta.index % 4) + 1);
-    msg.dataset.side = (this.chatSide && this.chatSide[persona.campId]) || "left";
-    var side = msg.dataset.side;
-    // 右阵营镜像：头像放右边
-    if (side !== "right") msg.appendChild(avatarNode(persona, meta.index));
+    // 所有 AI 辩手统一靠左排列、用四种身份色区分；用户自己的发言靠右排列
+    msg.dataset.side = "left";
+    msg.appendChild(avatarNode(persona, meta.index));
 
     var main = el("div", "ds-chat-main");
     var who = el("div", "ds-chat-name");
     who.appendChild(text(el("b"), persona.name || meta.ch));
     if (persona.camp) who.appendChild(text(el("span", "ds-chat-camp"), persona.camp));
-    // 第一轮没人可回：明确写「开篇立论」，不要出现「回击」
-    if (this.firstRoundIndex === round.index) who.appendChild(text(el("span", "ds-chat-opening"), "开篇立论"));
+    // 明确区分真 AI 思辨发言与限流降级的原帖摘录，避免把限流摘录误当成 AI 照搬
+    if (round.utterance && round.utterance.generatedBy === "excerpt") {
+      who.appendChild(text(el("span", "ds-chat-opening"), "原帖摘录（模型繁忙）"));
+    } else if (round.utterance && round.utterance.mode === "deep" && round.utterance.tactic) {
+      who.appendChild(text(el("span", "ds-chat-opening"), round.utterance.tactic));
+    } else if (this.firstRoundIndex === round.index) {
+      who.appendChild(text(el("span", "ds-chat-opening"), "开篇立论"));
+    }
     main.appendChild(who);
 
     // 引用条：被反驳的那半句挂在上方，像微信的引用回复
@@ -1163,7 +1168,6 @@
     var stamp = (round.stamps || [])[0];
     paintChatBubble(bubble, utterance, stamp);
     main.appendChild(bubble);
-    if (side === "right") msg.appendChild(avatarNode(persona, meta.index));
     msg.appendChild(main);
 
     this.chatLog.appendChild(msg);
@@ -2152,17 +2156,20 @@ DebateStage.prototype.youPlaceholder = function () {
   // 用户那一来一回：自己说的 + 对方回击
   DebateStage.prototype.pushUserTurn = function (userRound, aiRound) {
     var self = this;
-    // 群聊：真人插话做成一张居中的「主持人」卡片（不再和自己/对手混在一列里）
+    // 群聊：用户自己的发言统一靠右排列，带独立「你」头像，与左侧四个 AI 清晰区分
     if (this.chat && this.chatLog && userRound) {
       var me = el("article", "ds-msg is-chat is-me");
+      me.dataset.side = "right";
+      var meAvatar = text(el("span", "ds-chat-avatar is-user"), "你");
       var main = el("div", "ds-chat-main");
       var who = el("div", "ds-chat-name");
+      who.appendChild(text(el("span", "ds-chat-camp"), "我方追问"));
       who.appendChild(text(el("b"), "你"));
-      who.appendChild(text(el("span", "ds-chat-camp"), "提问"));
       main.appendChild(who);
       var bubble = el("div", "ds-chat-bubble");
       bubble.textContent = String(userRound.utterance && userRound.utterance.text || "");
       main.appendChild(bubble);
+      me.appendChild(meAvatar);
       me.appendChild(main);
       this.chatLog.appendChild(me);
       stickToLatest(this.chatLog);
@@ -2191,6 +2198,214 @@ DebateStage.prototype.youPlaceholder = function () {
     if (fxOn()) this.crtOff(rebuild);
     else rebuild();
     return this;
+  };
+
+  function safeExternalUrl(value) {
+    var raw = String(value || "").trim();
+    return /^https?:\/\//i.test(raw) ? raw : "";
+  }
+
+  DebateStage.prototype.clearConclusion = function () {
+    var container = this.chat && this.chatLog ? this.chatLog : this.root;
+    if (!container) return;
+    container.querySelectorAll(".ds-act4-divider, .ds-act4-card, .ds-act4-overlay").forEach(function (node) {
+      if (node.parentNode) node.parentNode.removeChild(node);
+    });
+  };
+
+  DebateStage.prototype.mountConclusionNode = function (divider, card) {
+    this.clearConclusion();
+    if (this.chat && this.chatLog) {
+      if (divider) this.chatLog.appendChild(divider);
+      this.chatLog.appendChild(card);
+      stickToLatest(this.chatLog);
+      return this;
+    }
+    var overlay = el("div", "ds-act4-overlay");
+    var closeBtn = text(el("button", "ds-act4-close"), "收起结论");
+    closeBtn.type = "button";
+    closeBtn.addEventListener("click", function () {
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    });
+    card.appendChild(closeBtn);
+    overlay.appendChild(card);
+    this.root.appendChild(overlay);
+    return this;
+  };
+
+  // 第四幕加载态：明确告诉用户「辩论已结束」，正在由 AI 整理全场结论
+  DebateStage.prototype.showConclusionLoading = function (reasonText) {
+    var divider = el("div", "ds-act4-divider");
+    divider.appendChild(text(el("span"), reasonText || "本场深度辩驳已结束"));
+
+    var card = el("section", "ds-act4-card is-loading");
+    card.setAttribute("aria-live", "polite");
+    var head = el("header", "ds-act4-head");
+    head.appendChild(text(el("span", "ds-act4-kicker"), "第四幕 · 终局收束"));
+    head.appendChild(text(el("span", "ds-act4-badge"), "已结束"));
+    card.appendChild(head);
+    card.appendChild(text(el("h3", "ds-act4-title"), "正在由 AI 通读全场交锋，提炼最终结论…"));
+    card.appendChild(text(el("p", "ds-act4-lead"), "将汇总各方最终观点、共同底线、核心分歧与分处境决策分界线，每条结论可追溯至原帖。"));
+    return this.mountConclusionNode(divider, card);
+  };
+
+  // 第四幕终局卡片：直接端在辩驳舞台底部（含核心结论、各方最终观点、共同底线、核心分歧、决策分界线、待核实盲区）
+  DebateStage.prototype.showConclusion = function (summary, options) {
+    var opts = options || {};
+    var divider = el("div", "ds-act4-divider");
+    divider.appendChild(text(el("span"), opts.reasonText || "本场深度辩驳已结束 · 第四幕结论"));
+
+    var card = el("section", "ds-act4-card");
+    if (!summary || typeof summary !== "object") {
+      var errHead = el("header", "ds-act4-head");
+      errHead.appendChild(text(el("span", "ds-act4-kicker"), "第四幕 · AI 思辨总结"));
+      errHead.appendChild(text(el("span", "ds-act4-badge is-warn"), "暂未生成"));
+      card.appendChild(errHead);
+      card.appendChild(text(el("p", "ds-act4-lead"), opts.errorMessage || "本场辩论已结束，但终局 AI 总结请求超时或限流，可点击下方按钮重新生成。"));
+      var errActions = el("div", "ds-act4-actions");
+      if (typeof opts.onRetry === "function") {
+        var retryBtn = text(el("button", "ds-btn ds-act4-btn"), "重新生成 AI 总结");
+        retryBtn.type = "button";
+        retryBtn.addEventListener("click", function () { opts.onRetry(); });
+        errActions.appendChild(retryBtn);
+      }
+      if (typeof opts.onSaveTape === "function") {
+        var saveBtn0 = text(el("button", "ds-act4-btn-ghost"), "勾选保存为收藏卡带");
+        saveBtn0.type = "button";
+        saveBtn0.addEventListener("click", function () { opts.onSaveTape(); });
+        errActions.appendChild(saveBtn0);
+      }
+      card.appendChild(errActions);
+      return this.mountConclusionNode(divider, card);
+    }
+
+    var isAi = summary.generatedBy === "llm";
+    var act4 = summary.act4 || {};
+    var head = el("header", "ds-act4-head");
+    head.appendChild(text(el("span", "ds-act4-kicker"), "第四幕 · AI 思辨总结"));
+    var badge = text(
+      el("span", "ds-act4-badge" + (isAi ? " is-ai" : " is-rule")),
+      isAi ? "AI 深度总结" : "规则兜底 · 可重试 AI",
+    );
+    head.appendChild(badge);
+    card.appendChild(head);
+
+    var leadText = String(act4.lead || summary.lead || "").trim();
+    if (leadText) {
+      card.appendChild(text(el("p", "ds-act4-lead"), leadText));
+    }
+
+    function addBlock(titleText, listEl) {
+      var sec = el("div", "ds-act4-sec");
+      sec.appendChild(text(el("h4", "ds-act4-sec-title"), titleText));
+      sec.appendChild(listEl);
+      card.appendChild(sec);
+    }
+
+    // 1. 各方最终观点（带原帖溯源链接）
+    var kept = Array.isArray(summary.kept) ? summary.kept : [];
+    if (kept.length) {
+      var stanceList = el("ul", "ds-act4-list");
+      kept.forEach(function (row) {
+        var li = el("li", "ds-act4-item");
+        var top = el("div", "ds-act4-item-head");
+        top.appendChild(text(el("b"), row.name || row.personaId || "辩手"));
+        if (row.stance) top.appendChild(text(el("span", "ds-act4-tag"), row.stance));
+        var href = safeExternalUrl(row.sourceUrl);
+        if (href) {
+          var a = el("a", "ds-act4-link");
+          a.href = href;
+          a.target = "_blank";
+          a.rel = "noreferrer";
+          text(a, "原帖 ↗");
+          top.appendChild(a);
+        }
+        li.appendChild(top);
+        li.appendChild(text(el("p", "ds-act4-item-body"), row.claim || row.belief || ""));
+        stanceList.appendChild(li);
+      });
+      addBlock("各方最终观点", stanceList);
+    }
+
+    // 2. 共同底线
+    var consensus = Array.isArray(act4.consensus) && act4.consensus.length
+      ? act4.consensus : (Array.isArray(summary.consensus) ? summary.consensus : []);
+    if (consensus.length) {
+      var consList = el("ul", "ds-act4-list is-compact");
+      consensus.forEach(function (row) {
+        var li = el("li", "ds-act4-item");
+        li.appendChild(text(el("p", "ds-act4-item-body"), row.text || ""));
+        consList.appendChild(li);
+      });
+      addBlock("共同底线", consList);
+    }
+
+    // 3. 真正没谈拢的核心分歧
+    var disagreements = Array.isArray(act4.coreDisagreements) ? act4.coreDisagreements : [];
+    if (disagreements.length) {
+      var disList = el("ul", "ds-act4-list");
+      disagreements.forEach(function (row) {
+        var li = el("li", "ds-act4-item");
+        if (row.topic) li.appendChild(text(el("b", "ds-act4-subhead"), row.topic));
+        li.appendChild(text(el("p", "ds-act4-item-body"), row.essence || ""));
+        disList.appendChild(li);
+      });
+      addBlock("真正没谈拢的核心分歧", disList);
+    }
+
+    // 4. 分处境决策分界线（最核心的决策参考，带原帖链接）
+    var boundaries = Array.isArray(act4.decisionBoundaries) ? act4.decisionBoundaries : [];
+    if (boundaries.length) {
+      var bList = el("ul", "ds-act4-list");
+      boundaries.forEach(function (row) {
+        var li = el("li", "ds-act4-item is-boundary");
+        var top = el("div", "ds-act4-item-head");
+        top.appendChild(text(el("b"), "若：" + (row.condition || "")));
+        var href = safeExternalUrl(row.sourceUrl);
+        if (href) {
+          var a = el("a", "ds-act4-link");
+          a.href = href;
+          a.target = "_blank";
+          a.rel = "noreferrer";
+          text(a, (row.name ? "参考 " + row.name : "原帖") + " ↗");
+          top.appendChild(a);
+        }
+        li.appendChild(top);
+        li.appendChild(text(el("p", "ds-act4-item-body"), "→ " + (row.recommendation || "")));
+        bList.appendChild(li);
+      });
+      addBlock("给你的决策分界线", bList);
+    }
+
+    // 5. 待核实盲区
+    var openQs = Array.isArray(act4.openQuestions) ? act4.openQuestions : [];
+    if (openQs.length) {
+      var qList = el("ul", "ds-act4-list is-compact");
+      openQs.forEach(function (row) {
+        var li = el("li", "ds-act4-item");
+        var body = row.question + (row.why ? "（" + row.why + "）" : "");
+        li.appendChild(text(el("p", "ds-act4-item-body"), body));
+        qList.appendChild(li);
+      });
+      addBlock("建议下一步核实的问题", qList);
+    }
+
+    var actions = el("div", "ds-act4-actions");
+    if (typeof opts.onSaveTape === "function") {
+      var saveBtn = text(el("button", "ds-btn ds-act4-btn"), "勾选保存为收藏卡带");
+      saveBtn.type = "button";
+      saveBtn.addEventListener("click", function () { opts.onSaveTape(); });
+      actions.appendChild(saveBtn);
+    }
+    if (typeof opts.onRetry === "function") {
+      var regenBtn = text(el("button", "ds-act4-btn-ghost"), isAi ? "重新生成总结" : "重试 AI 总结");
+      regenBtn.type = "button";
+      regenBtn.addEventListener("click", function () { opts.onRetry(); });
+      actions.appendChild(regenBtn);
+    }
+    if (actions.children.length) card.appendChild(actions);
+
+    return this.mountConclusionNode(divider, card);
   };
 
 
