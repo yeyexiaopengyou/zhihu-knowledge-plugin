@@ -815,3 +815,88 @@
   left: 14px;
   right: auto;
 }
+
+/* ---------- 第四幕 AI 思辨总结卡片（简约温馨 / 深色阅读主题） ---------- */
+[data-theme="warm"] .ds-stage .ds-act4-divider,
+[data-theme="dark"] .ds-stage .ds-act4-divider {
+  color: var(--muted);
+}
+[data-theme="warm"] .ds-stage .ds-act4-divider::before,
+[data-theme="warm"] .ds-stage .ds-act4-divider::after,
+[data-theme="dark"] .ds-stage .ds-act4-divider::before,
+[data-theme="dark"] .ds-stage .ds-act4-divider::after {
+  background: var(--line);
+}
+[data-theme="warm"] .ds-stage .ds-act4-card,
+[data-theme="dark"] .ds-stage .ds-act4-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+[data-theme="warm"] .ds-stage .ds-act4-kicker,
+[data-theme="dark"] .ds-stage .ds-act4-kicker {
+  color: var(--accent);
+}
+[data-theme="warm"] .ds-stage .ds-act4-badge,
+[data-theme="dark"] .ds-stage .ds-act4-badge {
+  border-radius: 999px;
+  border-color: var(--line);
+  color: var(--muted);
+  background: var(--cream);
+}
+[data-theme="warm"] .ds-stage .ds-act4-badge.is-ai,
+[data-theme="dark"] .ds-stage .ds-act4-badge.is-ai {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+[data-theme="warm"] .ds-stage .ds-act4-lead,
+[data-theme="dark"] .ds-stage .ds-act4-lead {
+  background: var(--cream);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  color: var(--text);
+}
+[data-theme="warm"] .ds-stage .ds-act4-sec-title,
+[data-theme="dark"] .ds-stage .ds-act4-sec-title {
+  color: var(--muted);
+}
+[data-theme="warm"] .ds-stage .ds-act4-item,
+[data-theme="dark"] .ds-stage .ds-act4-item {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+[data-theme="warm"] .ds-stage .ds-act4-item.is-boundary,
+[data-theme="dark"] .ds-stage .ds-act4-item.is-boundary {
+  border-left: 3px solid var(--accent);
+}
+[data-theme="warm"] .ds-stage .ds-act4-tag,
+[data-theme="dark"] .ds-stage .ds-act4-tag {
+  border-radius: 999px;
+  background: var(--cream);
+  border-color: var(--line);
+  color: var(--muted);
+}
+[data-theme="warm"] .ds-stage .ds-act4-link,
+[data-theme="dark"] .ds-stage .ds-act4-link {
+  color: var(--accent);
+}
+[data-theme="warm"] .ds-stage .ds-act4-item-body,
+[data-theme="dark"] .ds-stage .ds-act4-item-body {
+  color: var(--text);
+}
+[data-theme="warm"] .ds-stage .ds-act4-btn-ghost,
+[data-theme="dark"] .ds-stage .ds-act4-btn-ghost {
+  border-radius: 8px;
+  border-color: var(--line);
+  color: var(--text);
+  background: var(--cream);
+}
+[data-theme="warm"] .ds-stage .ds-act4-btn-ghost:hover,
+[data-theme="dark"] .ds-stage .ds-act4-btn-ghost:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}

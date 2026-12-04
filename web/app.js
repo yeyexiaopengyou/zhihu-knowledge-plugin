@@ -11691,6 +11691,8 @@ async function requestDebateStart(seq) {
   debateCtl.debate = debate;
   debateCtl.nextIndex = 1;
   debateCtl.finished = false;
+  debateCtl.ownerAuto = false;
+  debateCtl.ownerSummary = null;
   debateCtl.total = debateRoundTotal(debate);
   debateCtl.sides = {};
   debateCtl.prefetch = null;
@@ -14999,18 +15001,65 @@ init();
             && typeof mounted.stage.applyStamps === "function") {
             mounted.stage.applyStamps(round.retroStamps);
           }
-          // 终局：按住轮次控件、写一句结果，并把「AI 帖主总结」自动点一次
-          if (round.hpOver) {
+          // 终局：无论血条判负、打满 8 轮还是提前收束，都在辩驳舞台内直接端出「第四幕 · AI 思辨总结」
+          var totalRounds = Number(debateCtl.total || (debateCtl.debate && debateCtl.debate.roundTotal) || 8);
+          var isEnd = Boolean(round.hpOver || round.earlyConverged || (Number(round.index) >= totalRounds));
+          if (isEnd) {
+            if (typeof stopDebateAutoplay === "function") stopDebateAutoplay();
             debateCtl.finished = true;
-            const winner = round.hpWinner && debateCtl.debate
+            var winner = round.hpWinner && debateCtl.debate
               ? ((debateCtl.debate.stance?.camps || []).find((c) => c.campId === round.hpWinner) || {}).label
               : "";
-            setDebateStatus(winner ? `终局：${winner} 赢下这一局。` : "终局：场上只剩一派。");
+            var endReason = round.earlyConverged
+              ? "本场讨论因模型繁忙提前收束 · 正在整理最终结论"
+              : (winner ? `本场辩驳已结束（${winner} 占优）` : "本场深度辩驳已结束");
+            setDebateStatus(endReason + "，正在生成第四幕 AI 总结…");
             syncDebateControls();
-            if (!debateCtl.ownerAuto) {
+            if (!debateCtl.ownerAuto && mounted && mounted.stage && typeof mounted.stage.showConclusion === "function") {
               debateCtl.ownerAuto = true;
-              const ownerBtn = document.querySelector(".owner-answer-btn");
-              if (ownerBtn && !ownerBtn.disabled) ownerBtn.click();
+              var currentDebateId = debateCtl.debate && debateCtl.debate.debateId;
+              var stageRef = mounted.stage;
+              var loadAct4 = function () {
+                if (!debateCtl.debate || debateCtl.debate.debateId !== currentDebateId) return;
+                if (typeof stageRef.showConclusionLoading === "function") {
+                  stageRef.showConclusionLoading(endReason);
+                }
+                setDebateStatus("本场辩驳已结束，正在由 AI 生成第四幕思辨总结…");
+                gatewayPost("/api/debate/conclude", { debate: debateCtl.debate }).then(function (res) {
+                  if (!debateCtl.debate || debateCtl.debate.debateId !== currentDebateId) return;
+                  var saveCb = function () {
+                    var btn = document.querySelector(".dm-digest") || document.getElementById("tape-debate");
+                    if (window.ZhitanTapes && typeof window.ZhitanTapes.debate === "function" && btn) {
+                      window.ZhitanTapes.debate(btn);
+                    }
+                  };
+                  if (!res || !res.ok || !res.data) {
+                    setDebateStatus("本场辩驳已结束（终局 AI 总结请求失败，可点击卡片重试）。");
+                    stageRef.showConclusion(null, {
+                      reasonText: endReason,
+                      errorMessage: (res && res.message) || "终局 AI 总结暂时繁忙，请点击下方按钮重试。",
+                      onRetry: loadAct4,
+                      onSaveTape: saveCb,
+                    });
+                    return;
+                  }
+                  debateCtl.ownerSummary = res.data;
+                  if (res.data.generatedBy === "llm") {
+                    debateCtl.debate = { ...debateCtl.debate, act4Summary: res.data };
+                  }
+                  setDebateStatus(
+                    res.data.generatedBy === "llm"
+                      ? "本场辩驳已结束 · 第四幕 AI 思辨总结已生成。"
+                      : "本场辩驳已结束 · 已展示规则整理结论（可点击重试 AI 总结）。",
+                  );
+                  stageRef.showConclusion(res.data, {
+                    reasonText: endReason,
+                    onRetry: loadAct4,
+                    onSaveTape: saveCb,
+                  });
+                });
+              };
+              loadAct4();
             }
           }
         }
