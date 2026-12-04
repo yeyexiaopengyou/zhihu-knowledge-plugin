@@ -876,21 +876,21 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.69";
+const PET_BUILD = "0.1.70";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
 /* 跟随鼠标时每一步走的像素（每 64ms 的基准步长）。
    实际速率 = 这个基准 × 坐骑倍数，见 PET_RIDE_SPEED。 */
 const PET_FOLLOW_SPEED = 5.6;
-/* 坐骑的跟随速度倍数：不佩戴 1、滑板车 / 自行车 1.5、敞篷车 / 飞机 2、飞碟 3。
+/* 坐骑的跟随速度倍数：不佩戴 : 滑板车 : 自行车 : 敞篷车 : 飞机 : 飞碟 = 1 : 2 : 2 : 2.5 : 3 : 4。
    只按 id 查表 —— 不能用「有没有坐骑」一刀切，用户量的是每一档。 */
 const PET_RIDE_SPEED = {
-  "kick-scooter": 1.5,
-  "bicycle": 1.5,
-  "convertible": 2,
-  "airplane": 2,
-  "ufo": 3,
+  "kick-scooter": 2,
+  "bicycle": 2,
+  "convertible": 2.5,
+  "airplane": 3,
+  "ufo": 4,
 };
 /* 会飞的坐骑：拖拽松手后不摔，直接飞回右下角并生气。
    其余坐骑照旧掉落 → 落地摔疼 → 揉一揉 → 回家。 */
@@ -3659,9 +3659,10 @@ function syncAccountBackLabel() {
   const dest = accountReturnView();
   const label = dest === "workbench" ? "返回帖子" : dest === "results" ? "返回结果页" : "返回";
   document.querySelectorAll("#view-account .js-back-results").forEach((btn) => {
-    const span = btn.querySelector("span");
+    /* 键帽也是 span，得排掉，否则「返回帖子」会被写到 Esc 那格上 */
+    const span = btn.querySelector("span:not(.page-back-key)");
     if (span) setText(span, label);
-    btn.setAttribute("aria-label", label);
+    btn.setAttribute("aria-label", label + "，快捷键 Esc");
   });
 }
 
@@ -13908,7 +13909,7 @@ function tickPet(ts) {
     facePetTowardPointer();
     const t = followTarget();
     if (t) {
-      /* 跟随速率按坐骑分档：不佩戴 1、滑板车 / 自行车 1.5、敞篷车 / 飞机 2、飞碟 3。
+      /* 跟随速率按坐骑分档：不佩戴 1、滑板车 / 自行车 2、敞篷车 2.5、飞机 3、飞碟 4。
          基准仍是 PET_FOLLOW_SPEED（每 64ms 的步长），这里按帧时间 dt 摊平，
          所以倍数只是「同样的步长更频繁」，不会变成一格一格地跳。
          以前这里是 `hutWorn.ride ? 11.2 : 5.6`，一戴就变 2 倍、车越大越离谱。 */
@@ -14458,7 +14459,11 @@ function bindChrome() {
       const target = event.target;
       const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
       if (!typing) showView("results");
+      return;
     }
+    /* 账户页 Esc = 左上角那颗返回（目标页可能是结果页，也可能是帖子/工作台，
+       和按钮共用 accountReturnView()，别在这里另写一套判定） */
+    if (state.view === "account") showView(accountReturnView());
   });
   const arcadeRead = $("arcade-read");
   if (arcadeRead) arcadeRead.addEventListener("click", skipArcadeRead);
