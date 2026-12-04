@@ -499,3 +499,91 @@ export async function buildOwnerAnswerAsync(debate, { llm = null, budgetMs = 120
     },
   };
 }
+
+// ===================== 收藏卡带：基于用户勾选内容的 AI 精华总结 =====================
+const TAPE_SUMMARY_SYSTEM = [
+  "你是知探的「收藏卡带」知识卡片提炼助手。用户从刚才的辩驳/讨论里自己勾选了几条想留下的内容，请你**只基于用户选中的这些内容**，提炼成一张高信息密度的知识小卡。",
+  "",
+  "硬原则：",
+  "1. 严格只总结用户勾选的内容，绝不编造新事实、新数据或未勾选的观点。",
+  "2. 去掉「第几轮」「甲方回复乙方」「共交锋几轮」等聊天流水账和系统统计，直接提炼可复用的观点、依据和决策条件。",
+  "3. 语言精炼、像高质量读书笔记，每条 20–75 字，产出 2–5 条彼此不重复的精华要点。",
+  "",
+  "只输出一个 JSON 对象，不要 markdown 代码块：",
+  '{"summary":["精华要点1","精华要点2","精华要点3"],"clash":"一句话概括核心冲突点（≤30字，无明显冲突可空）","note":"一句话给读者的决策提醒或下一步核实方向（≤50字）"}',
+].join("\n");
+
+function stripChatterPrefix(text) {
+  return String(text || "")
+    .replace(/^(?:第\s*\d+\s*轮\s*[·:：]?\s*)?(?:甲方|乙方|丙方|丁方|你|读者|AI\s*帖主|答主)(?:\s*[→>-]+\s*(?:甲方|乙方|丙方|丁方|你|读者))?(?:\s*[·:：]\s*(?:直击核心矛盾|拆解隐含假设|划清取舍边界|亮牌定调|处境压力测试|开篇立论|立场|原话|结论))?\s*[：:·]?\s*/u, "")
+    .trim();
+}
+
+function ruleSummarizeSelection({ selected }) {
+  const seen = new Set();
+  const points = [];
+  for (const item of selected) {
+    const cleaned = stripChatterPrefix(item.text);
+    if (cleaned.length < 8) continue;
+    const key = cleaned.slice(0, 24);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    points.push(cleaned.length > 100 ? `${cleaned.slice(0, 99)}…` : cleaned);
+    if (points.length >= 5) break;
+  }
+  return {
+    summary: points.length ? points : selected.slice(0, 3).map((item) => String(item.text || "").slice(0, 100)),
+    clash: "",
+    note: `基于你自选的 ${selected.length} 条记录整理`,
+  };
+}
+
+export async function summarizeSelectedEntries({
+  topicQuery = "", selected = [], scenario = "", llm = null, budgetMs = 10000,
+} = {}) {
+  const list = (Array.isArray(selected) ? selected : [])
+    .filter((item) => item && typeof item.text === "string" && item.text.trim())
+    .slice(0, 24)
+    .map((item) => ({
+      label: textOf(item.label).slice(0, 40),
+      text: textOf(item.text).slice(0, 300),
+      url: textOf(item.url),
+    }));
+  if (list.length === 0) throw new TypeError("请至少勾选一条要总结的内容");
+
+  const fallback = ruleSummarizeSelection({ selected: list });
+  if (typeof llm !== "function") {
+    return { ...fallback, generatedBy: "rule", fallbackReason: "llm_unavailable" };
+  }
+
+  const lines = [
+    topicQuery ? `讨论主题：${textOf(topicQuery).slice(0, 100)}` : "",
+    scenario ? `读者情景：${textOf(scenario).slice(0, 200)}` : "",
+    "【用户勾选留下的内容】",
+    ...list.map((item, i) => `${i + 1}. ${item.label ? `[${item.label}] ` : ""}${item.text}`),
+    "",
+    "请只基于以上勾选内容提炼收藏卡带 JSON。",
+  ].filter(Boolean);
+
+  const outcome = await raceTimeout(
+    llm({ system: TAPE_SUMMARY_SYSTEM, user: lines.join("\n"), temperature: 0.3, maxTokens: 450 }),
+    Math.max(1500, Number(budgetMs) || 10000),
+  );
+  if (outcome.timedOut) {
+    return { ...fallback, generatedBy: "rule", fallbackReason: "timeout" };
+  }
+  const parsed = parseJsonObject(outcome.value);
+  const summary = Array.isArray(parsed?.summary)
+    ? parsed.summary.map((s) => textOf(s).slice(0, 140)).filter((s) => s.length >= 6).slice(0, 6)
+    : [];
+  if (!summary.length) {
+    return { ...fallback, generatedBy: "rule", fallbackReason: outcome.value ? "invalid_response" : "llm_unavailable" };
+  }
+  return {
+    summary,
+    clash: textOf(parsed.clash).slice(0, 60),
+    note: textOf(parsed.note).slice(0, 90),
+    generatedBy: "llm",
+    fallbackReason: null,
+  };
+}

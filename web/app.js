@@ -11452,13 +11452,13 @@ function scheduleDebateAutoplay(seq) {
 
 function maybeRefineCamps(debate, seq) {
   const stance = debate && debate.stance;
-  if (!stance || !stance.ok || stance.refined) return;
-  if ((stance.camps || []).length < 2) return;
-  if (debate.refineTried) return;
+  if (!stance || !stance.ok || stance.refined) return null;
+  if ((stance.camps || []).length < 2) return null;
+  if (debate.refineTried) return debateCtl.refinePromise || null;
   debate.refineTried = true;
-  // 异步打磨：模型给每派起一句人类一眼看懂的口号（「趁早辞职搏一把」这种）。
-  // 失败/超时就保持规则标签，绝不阻塞开局。
-  gatewayPost("/api/debate/refine", { debate }).then((res) => {
+  // 异步打磨：模型读正文抽真实观点替换规则阵营名；挂到 debateCtl.refinePromise，
+  // 这样如果用户在打磨完成前就点第一轮，第一轮会先短等它落地，避免并发抢额度和丢弃提炼结果。
+  const task = gatewayPost("/api/debate/refine", { debate }).then((res) => {
     if (!res || !res.ok || !res.data || !res.data.refined) return;
     if (!debateIsCurrent(seq) || !debateCtl.debate) return;
     if ((debateCtl.debate.rounds || []).length > 0) return; // 已经开打就别换名字
@@ -11473,10 +11473,15 @@ function maybeRefineCamps(debate, seq) {
       roundTotal: fresh.roundTotal || debateCtl.debate.roundTotal,
     });
     debateCtl.total = debateRoundTotal(debateCtl.debate);
+    assignDebateSides(debateCtl.debate);
     renderDebatePersonas(debateCtl.debate); // 舞台 key 会因 refined 变化而重建
     updateDebateChrome();
     syncDebateControls();
-  }).catch(() => { /* 打磨失败不影响任何东西 */ });
+  }).catch(() => { /* 打磨失败不影响任何东西 */ }).finally(() => {
+    if (debateCtl.refinePromise === task) debateCtl.refinePromise = null;
+  });
+  debateCtl.refinePromise = task;
+  return task;
 }
 
 function syncDebateControls() {
@@ -11696,6 +11701,7 @@ async function requestDebateStart(seq) {
   debateCtl.total = debateRoundTotal(debate);
   debateCtl.sides = {};
   debateCtl.prefetch = null;
+  debateCtl.refinePromise = null;
   assignDebateSides(debate);
   if (debate.hint) console.log("[debate hint]", debate.hint);
   // 散场：数据没形成对立面 → 舞台会渲染散场卡，这里同步把轮次控件按住并说明原因
@@ -11819,6 +11825,17 @@ async function playDebateRound(seq, startIndex) {
   setDebateBusy(true, "推理中");
   setDebateStatus("");
   try {
+    // 第 1 轮开打前，若开局观点提炼仍在飞，先短等（上限 7 秒）让真实观点标签落地，
+    // 既避免和第 1 轮并发撞 429，也让第一轮辩手直接围绕真实观点交锋。
+    if (index === 1 && debateCtl.refinePromise && ((debateCtl.debate && debateCtl.debate.rounds) || []).length === 0) {
+      setDebateStatus("正在提炼各方核心观点…");
+      await Promise.race([
+        debateCtl.refinePromise,
+        new Promise((resolve) => window.setTimeout(resolve, 7000)),
+      ]);
+      if (!debateIsCurrent(seq)) return;
+      setDebateStatus("");
+    }
     const cached = takeDebatePrefetch(index);
     let result = cached ? await cached.request : await requestDebateRound(seq, index);
     if (!debateIsCurrent(seq)) return;
@@ -15029,7 +15046,9 @@ init();
                   if (!debateCtl.debate || debateCtl.debate.debateId !== currentDebateId) return;
                   var saveCb = function () {
                     var btn = document.querySelector(".dm-digest") || document.getElementById("tape-debate");
-                    if (window.ZhitanTapes && typeof window.ZhitanTapes.debate === "function" && btn) {
+                    if (window.DebateCollect && typeof window.DebateCollect.open === "function") {
+                      window.DebateCollect.open(btn);
+                    } else if (window.ZhitanTapes && typeof window.ZhitanTapes.debate === "function" && btn) {
                       window.ZhitanTapes.debate(btn);
                     }
                   };

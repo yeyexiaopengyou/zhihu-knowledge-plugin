@@ -266,3 +266,21 @@ test("stanceClause 与 debate.js 同源实现保持一致", () => {
   assert.equal(stanceClause("我觉得应该先考研，学历是门槛"), "我觉得应该先考研");
   assert.equal(stanceClause(""), "");
 });
+
+test("非决策/因果题（如「为什么戴拿奥特曼人气不如迪迦」）：绝不出「觉得该干/觉得别干」，不被正文偶发「出国/上班」劫持", () => {
+  const q = "为什么戴拿奥特曼的人气远远不如迪迦奥特曼";
+  const posts = [
+    post("u0", "我觉得迪迦在国内引进得早，电视台轮播很多年，国民度天然高一截。", 500, { title: q }),
+    post("u1", "迪迦的人气高非常值得肯定，当年黄金档覆盖全国，戴拿播映渠道明显少了太多。", 320, { title: q }),
+    post("u2", "不建议单看画质，很多人没看过戴拿是因为当年引进少，而且演员后来出国风波也劝退了一批粉丝。", 260, { title: "为什么大家更喜欢迪迦而不是戴拿" }),
+    post("u3", "戴拿前期偏搞笑、结局又很悲壮，很多小朋友根本看不进去，没必要硬和迪迦比国民度。", 210, { title: q }),
+    post("u4", "其实戴拿的剧情立意很重要，应该多看几遍后期回味，比纯爽剧更有深度。", 180, { title: q }),
+  ];
+  const plan = planStance({ posts, sourceContentId: "u0" });
+  assert.equal(plan.ok, true, `应正常开辩，实际 fuse: ${JSON.stringify(plan.fuse)}`);
+  assert.equal(plan.proposition.mode, "causal");
+  const allLabels = plan.camps.map((c) => c.label).join("|");
+  assert.ok(!/觉得该干|觉得别干/u.test(allLabels), `不能再出现觉得该干/觉得别干：${allLabels}`);
+  assert.ok(!/出国|上班|考研|买房/u.test(allLabels), `不能被正文偶发词劫持成离题阵营：${allLabels}`);
+  assert.ok(!/觉得该干|觉得别干|出国/u.test(plan.axis), `顶部轴条不能脏：${plan.axis}`);
+});

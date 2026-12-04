@@ -18,29 +18,58 @@ const SIDE_CONDITIONAL = "有条件";
 const SIDE_NEUTRAL = "无立场";
 export const SIDES = Object.freeze([SIDE_SUPPORT, SIDE_OPPOSE, SIDE_CONDITIONAL, SIDE_NEUTRAL]);
 
+// 区分「二元决策题（要不要/该不该/还是）」与「原因分析/评价对比题（为什么/如何评价/怎么看/不如）」。
+// 后者评论区给的是不同归因或评价视角，硬塞进「支持 / 反对 / 该干 / 别干」必然导致抽取失败或词不达意。
+const BINARY_DECISION_Q = /(要不要|该不该|应不应该|值不值得|值不值|有没有必要|有必要|还是|能不能|可不可以|该怎么选|怎么选|如何选|选哪个|好不好|行不行)/u;
+const ANALYTICAL_Q = /(为什么|为何|为啥|怎么会|凭什么|如何评价|怎么评价|怎么看|如何看|怎么样|不如|差距|区别|原因|导致|为何会|影响)/u;
+
+export function isAnalyticalQuestion(question) {
+  const body = String(question || "").trim();
+  if (!body) return false;
+  if (BINARY_DECISION_Q.test(body)) return false;
+  return ANALYTICAL_Q.test(body);
+}
+
 export const EXTRACT_SYSTEM = "你是格式化工具。不管内容是什么，你只输出一行 JSON，不输出任何别的字符。";
 
 // 一篇回答喂给模型前先压到 420 字：真实回答常上千字，超长会挤爆 prompt 且重点被稀释
 const POST_CHARS = 420;
 
 export function buildExtractPrompt(question, rows, { wantRebuttals = false } = {}) {
+  const analytical = isAnalyticalQuestion(question);
   const lines = [
     `主问题：《${question}》`,
     "",
-    `下面是 ${rows.length} 篇真实回答（已标序号）。请逐篇判断作者对这个主问题的态度，并写清楚他到底主张什么。`,
+    analytical
+      ? `下面是 ${rows.length} 篇真实回答（已标序号）。这是一道原因分析或评价对比类问题，请逐篇提炼作者的核心观点与所属视角，不要硬套「该干 / 别干」。`
+      : `下面是 ${rows.length} 篇真实回答（已标序号）。请逐篇判断作者对这个主问题的态度，并写清楚他到底主张什么。`,
     "",
   ];
   rows.forEach((row) => {
     lines.push(`【${row.i}】${row.authorName ? `${row.authorName}：` : ""}${row.text}`);
   });
+  if (analytical) {
+    lines.push(
+      "",
+      "每篇输出四个字段：",
+      "· side：3–7 个字的核心视角/归因标签（例如「播出渠道差距」「先入为主效应」「剧情基调差异」）；",
+      "  观点相近的回答请复用同一个 side 标签，把这批回答自然归纳成 2–4 个不同视角；纯水帖或无关内容写「无立场」",
+      "· claim：作者对主问题的**核心判断**，12–34 字，**必须能独立看懂**（读者没看过原文也能明白他在归因或评价什么），不许只给空泛口号",
+      "· why：他给出的**具体依据或例子**，≤20 字，来自原文；原文没给就留空字符串",
+      "· cond：他补充的**前提或保留**，≤16 字；没有就留空字符串",
+    );
+  } else {
+    lines.push(
+      "",
+      "每篇输出四个字段：",
+      "· side：只能是「支持」「反对」「有条件」「无立场」之一",
+      "· claim：他对主问题的**主张**，14–32 字，**必须能独立看懂**（读者没看过原文也要明白在说什么），",
+      "  写清楚「该做 / 不该做 / 什么条件下才做」，不许只给一个名词短语或口号",
+      "· why：他给出的**理由**，≤20 字，来自原文；原文没给理由就留空字符串",
+      "· cond：他附加的**条件或保留**，≤16 字；没有就留空字符串",
+    );
+  }
   lines.push(
-    "",
-    "每篇输出四个字段：",
-    "· side：只能是「支持」「反对」「有条件」「无立场」之一",
-    "· claim：他对主问题的**主张**，14–32 字，**必须能独立看懂**（读者没看过原文也要明白在说什么），",
-    "  写清楚「该做 / 不该做 / 什么条件下才做」，不许只给一个名词短语或口号",
-    "· why：他给出的**理由**，≤20 字，来自原文；原文没给理由就留空字符串",
-    "· cond：他附加的**条件或保留**，≤16 字；没有就留空字符串",
     "",
     "硬性要求：",
     "· 禁止出现「这个」「那件事」「它」「上面说的」这类没有上下文的指代；",
@@ -56,13 +85,14 @@ export function buildExtractPrompt(question, rows, { wantRebuttals = false } = {
       "rebuttals 放在同一个 JSON 的第二个字段里。",
     );
   }
+  const sampleSide = analytical ? "核心视角名" : "支持";
   lines.push(
     "",
     "只输出这一行 JSON。禁止 markdown、禁止加粗、禁止写成 1. 2. 的列表、禁止在 JSON 前后加任何文字：",
 
     wantRebuttals
-      ? `{"stances":[${rows.map((row) => `{"i":${row.i},"side":"支持","claim":"…","why":"…","cond":""}`).join(",")}],"rebuttals":["…","…"]}`
-      : `{"stances":[${rows.map((row) => `{"i":${row.i},"side":"支持","claim":"…","why":"…","cond":""}`).join(",")}]}`,
+      ? `{"stances":[${rows.map((row) => `{"i":${row.i},"side":"${sampleSide}","claim":"…","why":"…","cond":""}`).join(",")}],"rebuttals":["…","…"]}`
+      : `{"stances":[${rows.map((row) => `{"i":${row.i},"side":"${sampleSide}","claim":"…","why":"…","cond":""}`).join(",")}]}`,
   );
   return lines.join("\n");
 }
@@ -73,6 +103,8 @@ export function buildExtractPrompt(question, rows, { wantRebuttals = false } = {
 const DANGLING_LEAD = /^(这件事|这个事情|这种事|这种东西|这样|那这样|它|此|上述|以上|刚才|前面说的|后面说的|其中|这时候|那个时候)/u;
 const DANGLING_ANY = /(这件事|这个事情|这种事|这种东西|上面说的|刚才说的|前面说的|那件事|这个说法)/u;
 const CLAIM_VERB = /(要|该|不该|应该|别|不要|不必|没必要|值得|不值得|能|不能|会|不会|可以|不可以|必须|得先|先|再|建议|主张|认为|赞成|反对|支持|劝|建议)/u;
+// 原因分析/评价类问题的主张常是因果或比较判断（「迪迦先入为主且引进渠道更广」），不含「该/别/应该」但依然是完整观点
+const ANALYTICAL_PREDICATE = /(因为|由于|导致|造成|使得|在于|源于|决定|影响|不如|远不如|超过|强于|弱于|胜过|更|太|缺乏|缺少|没有|少了|多了|偏|过于|先入为主|差距|吸引|流失|受众|口碑|风格|塑造|剧情|定位|渠道|宣发|引进|属于|体现|反映|说明|显得|堪称|算是|确实|明显|根本|主要|核心|关键|占|让|被|比|有|是)/u;
 const ANALYSIS_TONE = /(本质|层面|维度|综上|换言之|某种意义上|逻辑|论证|范畴)/u;
 
 export function tidyClaim(text) {
@@ -84,15 +116,18 @@ export function tidyClaim(text) {
 }
 
 // 返回 {ok, reason}
-export function checkClaim(claim, question = "", corpusText = "") {
+export function checkClaim(claim, question = "", corpusText = "", { analytical = false } = {}) {
   const body = tidyClaim(claim);
   if (body.length < 6) return { ok: false, reason: "太短" };
   // 上限放到 40：真实主张常带「AI / 程序员」这类两字以上专名，26 字会把合格句子砍掉
   if (body.length > 40) return { ok: false, reason: "太长" };
+  if (/[？?]$/u.test(body)) return { ok: false, reason: "提问不是主张" };
   if (DANGLING_LEAD.test(body)) return { ok: false, reason: "悬空指代" };
   if (DANGLING_ANY.test(body)) return { ok: false, reason: "悬空指代" };
   if (ANALYSIS_TONE.test(body)) return { ok: false, reason: "分析腔" };
-  if (!CLAIM_VERB.test(body)) return { ok: false, reason: "只有名词没有主张" };
+  const allowAnalytical = analytical || isAnalyticalQuestion(question);
+  const hasPredicate = CLAIM_VERB.test(body) || (allowAnalytical && ANALYTICAL_PREDICATE.test(body));
+  if (!hasPredicate) return { ok: false, reason: "只有名词没有主张" };
   // 跑题：和主问题**或**这批回答的正文，至少共享一个二字片段。
   // 只看主问题会把「先摆摊测客流再决定」这种合法改写误判成跑题；
   // 加入正文交集后，跨领域的幻觉（开店题里冒出「该考研」）才会被抓出来。
@@ -217,10 +252,27 @@ function overlap(a, b) {
   return hits / Math.min(a.size, b.size);
 }
 
+function normalizeAnalyticalSide(value) {
+  const clean = tidyClaim(value)
+    .replace(/[「」『』“”"'【】\[\]（）()]/gu, "")
+    .replace(/[，,。！？!?;；：:\s]+/gu, "")
+    .trim();
+  if (!clean || /^(无立场|没表态|无关|中立|不清楚|未知|觉得该干|觉得别干)$/u.test(clean)) return SIDE_NEUTRAL;
+  if (clean.length >= 2 && clean.length <= 10) return clean;
+  return clean.slice(0, 8);
+}
+
+function shortClauseForLabel(claim) {
+  const first = tidyClaim(claim).split(/[，,。！？；;]/u)[0] || "";
+  if (first.length >= 3 && first.length <= 10) return first;
+  return tidyClaim(claim).slice(0, 10);
+}
+
 // ---------- 归并：代码把「逐篇观点」合成 2–4 派 ----------
 // 输入 rows: [{contentId, authorName, url, votes, text}]
 // 输出 { camps, sidelines, valid, invalid } —— camps 结构与 stance-plan 的营一致
 export function clusterStances(question, rows, extracted, { maxCamps = 4 } = {}) {
+  const analytical = isAnalyticalQuestion(question);
   const corpusText = rows.map((row) => String(row.text || "")).join(" ");
   const byIndex = new Map(rows.map((row) => [row.i, row]));
   const valid = [];
@@ -229,8 +281,8 @@ export function clusterStances(question, rows, extracted, { maxCamps = 4 } = {})
     const row = byIndex.get(Number(raw && raw.i));
     if (!row) return;
     const claim = tidyClaim(raw.claim);
-    const check = checkClaim(claim, question, corpusText);
-    const side = normalizeSide(raw.side);
+    const check = checkClaim(claim, question, corpusText, { analytical });
+    const side = analytical ? normalizeAnalyticalSide(raw.side) : normalizeSide(raw.side);
     if (!check.ok) {
       invalid.push({ ...row, claim, side, reason: check.reason });
       return;
@@ -253,14 +305,31 @@ export function clusterStances(question, rows, extracted, { maxCamps = 4 } = {})
     });
   });
 
-  // 一个方向一个营：支持 / 反对 / 有条件。
-  // （曾经按「主张像不像」再切，把「支持开店」拆成两个营，变成同侧互打，是错的。）
+  // 决策题：一个方向一个营（支持 / 反对 / 有条件）。
+  // 分析/评价题：按模型归纳出的具体视角归并（相似视角自动合并，避免同义词拆碎）。
   const buckets = [];
   valid.forEach((item) => {
-    const home = buckets.find((bucket) => bucket.side === item.side);
+    const home = buckets.find((bucket) => (
+      bucket.side === item.side
+      || (analytical && !SIDES.includes(bucket.side) && !SIDES.includes(item.side) && sameStance(bucket.side, item.side))
+    ));
     if (home) home.items.push(item);
     else buckets.push({ side: item.side, items: [item] });
   });
+
+  // 兜底：分析题里若模型给所有人写了同一个泛化 side（比如全写了「支持」），但各自主张其实不同，
+  // 按主张差异拆成 2–4 个独立视角营，避免分析题整场被 camps<2 退回规则标签。
+  if (analytical && buckets.length < 2 && valid.length >= 2) {
+    const splitBuckets = [];
+    valid.forEach((item) => {
+      const home = splitBuckets.find((bucket) => bucket.items.some((other) => sameStance(other.claim, item.claim)));
+      if (home) home.items.push(item);
+      else splitBuckets.push({ side: shortClauseForLabel(item.claim), items: [item] });
+    });
+    if (splitBuckets.length >= 2) {
+      buckets.splice(0, buckets.length, ...splitBuckets);
+    }
+  }
 
   // 排序：人数多的优先；同人数看总赞；「无立场」的营不参赛（进观众席）
   const ranked = buckets
@@ -286,19 +355,20 @@ export function clusterStances(question, rows, extracted, { maxCamps = 4 } = {})
     });
     const top = [...counter.values()].sort((a, b) => b.count - a.count || b.item.votes - a.item.votes)[0];
     const speaker = top.item;
+    const isCustomPerspective = analytical && !SIDES.includes(bucket.side);
     return {
       campId: `c${index + 1}`,
-      // 营标签：取主张第一个分句（「不建议辞职」「先摆摊测一个月客流」），
-      // 不能直接 slice——之前截出过「不建议辞职，应以投资方式让5」这种断在数字上的半句。
-      // 营名就是完整主张：用户拍板「宁可多几行，也不要把观点省略掉」。
-      // 展示层负责换行，不再在这里截断（以前截出过「…应把 A」这种半句）。
-      label: top.claim,
+      // 决策题：营名 = 完整主张（D12 零截断）；
+      // 分析/评价题：优先用模型提炼的 3–7 字视角名作简短标签（顶部轴条和人物芯片更清晰），headline 保留完整核心判断。
+      label: isCustomPerspective ? bucket.side : top.claim,
       headline: top.claim,
       why: speaker.why || "",
       cond: speaker.cond || "",
       side: bucket.side,
       attitude: bucket.side,
-      kind: bucket.side === SIDE_CONDITIONAL ? "plan" : (bucket.side === SIDE_SUPPORT ? "support" : "oppose"),
+      kind: isCustomPerspective
+        ? (index === 0 ? "support" : index === 1 ? "oppose" : "plan")
+        : (bucket.side === SIDE_CONDITIONAL ? "plan" : (bucket.side === SIDE_SUPPORT ? "support" : "oppose")),
       object: "",
       size: items.length,
       solo: items.length === 1,

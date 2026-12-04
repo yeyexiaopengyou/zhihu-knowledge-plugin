@@ -278,11 +278,14 @@ function uniqueById(list) {
   return out;
 }
 
-function analyzePost(post, order, fallbackObject, forceObject = "") {
+function analyzePost(post, order, fallbackObject, forceObject = "", { allowPlan = true, anchorGeneric = false } = {}) {
   const raw = String(post.summary || "").replace(/\r?\n+/gu, "。");
-  // 对象只看正文，不看标题：标题是那道问题本身（「考研还是直接工作？」），
-  // 拿标题算对象会把「买房」的回答也算成考研——真实数据里这是必然踩到的坑。
-  const own = objectOf(raw);
+  const postTitle = String(post.title || "").trim();
+  // 防止离题词劫持：当主问题本身不属于预设生活决策词表（如「为什么戴拿奥特曼人气不如迪迦」）时，
+  // 绝不能因为某条回答正文顺嘴提到「出国 / 上班 / 买房」就把这条归成「出国」，造出「反对出国」阵营。
+  const own = anchorGeneric
+    ? (postTitle.length >= 4 ? objectOf(postTitle) : "这件事")
+    : objectOf(raw);
   // 正文没提到任何对象（常见于「我觉得应该这么做」）→ 归到命题的对象上
   const object = forceObject || (own === "这件事" ? (fallbackObject || own) : own);
   return {
@@ -299,7 +302,8 @@ function analyzePost(post, order, fallbackObject, forceObject = "") {
     quote: quoteOf(raw),
     object,
     attitude: attitudeOf(raw, object),
-    plan: planSignature(raw),
+    // 非决策题（如「为什么…」「如何评价…」）不套「先上班攒底 / 边干边准备」等求职考研方案标签
+    plan: allowPlan ? planSignature(raw) : "",
     raw,
   };
 }
@@ -316,7 +320,8 @@ function buildProposition(ownerPost) {
     .trim()
     .replace(/[?？\s]+$/u, "");
   const raw = String(ownerPost?.summary || "").replace(/\r?\n+/gu, "。");
-  const object = objectOf(`${title} ${raw}`);
+  // 主对象优先只看问题标题；只有无标题或标题过短时才扫正文，防止帖主正文顺嘴提到「出国/上班」劫持主题
+  const object = title.length >= 4 ? objectOf(title) : objectOf(`${title} ${raw}`);
   // 命题优先用原问题标题（它就是用户看到的那个问题）；只有标题空/太长才退回兜底，
   // 否则会出现「这件事该不该这么干」这种读不出所以然的句子（用户实测截图里就是它）。
   const question = title
@@ -377,16 +382,40 @@ function campKeyOf(item) {
   return "";
 }
 
-function campLabelOf(bucket, speaker) {
+const DECISION_MODE_HINT = /(要不要|该不该|应不应该|值不值得|值不值|有没有必要|有必要|还是|能不能|可不可以|该怎么选|怎么选|如何选|选哪个|好不好|行不行)/u;
+const CAUSAL_MODE_HINT = /(为什么|为何|为啥|怎么会|凭什么|不如|差距|区别|原因|导致|为何会)/u;
+
+export function questionModeOf(question, { object = "这件事", topic = "" } = {}) {
+  if (topic && topic !== "这件事") return "decision";
+  if (object && object !== "这件事") return "decision";
+  const body = String(question || "").trim();
+  if (DECISION_MODE_HINT.test(body)) return "decision";
+  if (CAUSAL_MODE_HINT.test(body)) return "causal";
+  return "evaluative";
+}
+
+function campLabelOf(bucket, speaker, { mode = "decision" } = {}) {
   if (bucket.kind === "plan") return bucket.plan;
-  // 「支持X / 反对X」里的 X 优先用**主问题的动词短语**（「辞职去开店」），
-  // 而不是抽象对象名（「创业」「工作」）。主问题里抽不出动词短语时宁可写
-  // 「觉得该干 / 觉得别干」，也不要端出「反对工作」这种跟主问题对不上的阵营名。
+  // 「支持X / 反对X」里的 X 优先用主问题的动词短语（「辞职去开店」）。
+  // 抽不出明确动作话题时（例如「为什么戴拿奥特曼人气不如迪迦」），
+  // 绝不再兜底成「觉得该干 / 觉得别干」，而是按问题类型给中性视角标签（随后由 AI 抽取替换为具体观点）。
   const topic = bucket.topic || "";
   const usable = topic && topic !== "这件事";
-  if (bucket.kind === "support") return usable ? `支持${topic}` : "觉得该干";
-  if (bucket.kind === "oppose") return usable ? `反对${topic}` : "觉得别干";
-  return clampText(speaker?.clause || "", LABEL_MAX) || "没站队";
+  if (usable) {
+    if (bucket.kind === "support") return `支持${topic}`;
+    if (bucket.kind === "oppose") return `反对${topic}`;
+  }
+  if (mode === "causal") {
+    if (bucket.kind === "support") return "归因视角A";
+    if (bucket.kind === "oppose") return "归因视角B";
+  }
+  if (mode === "evaluative") {
+    if (bucket.kind === "support") return "偏肯定看法";
+    if (bucket.kind === "oppose") return "偏质疑看法";
+  }
+  if (bucket.kind === "support") return "倾向赞成";
+  if (bucket.kind === "oppose") return "倾向反对";
+  return clampText(speaker?.clause || "", LABEL_MAX) || "不同视角";
 }
 
 // 从正文里挑一句**完整原话**（给成员卡和模型看，不参与起名）。
@@ -407,7 +436,7 @@ function quoteOf(raw) {
   return clampText(body, 40);
 }
 
-function buildCamps(items, { maxCamps = MAX_CAMPS, topic = "" } = {}) {
+function buildCamps(items, { maxCamps = MAX_CAMPS, topic = "", mode = "decision", anchorGeneric = false } = {}) {
   const buckets = new Map();
   const sidelines = [];
   for (const item of items) {
@@ -419,7 +448,14 @@ function buildCamps(items, { maxCamps = MAX_CAMPS, topic = "" } = {}) {
     if (!buckets.has(key)) {
       const kind = key.startsWith("p|") ? "plan" : key.startsWith("s|") ? "support" : "oppose";
       buckets.set(key, {
-        key, kind, plan: kind === "plan" ? key.slice(2) : "", object: item.object, topic: topic || item.object, attitude: item.attitude, members: [],
+        key,
+        kind,
+        plan: kind === "plan" ? key.slice(2) : "",
+        object: anchorGeneric ? "这件事" : item.object,
+        // 主问题不在预设决策词表时，禁止回退到单篇正文撞出来的 item.object（防止冒出「反对出国」）
+        topic: topic || (anchorGeneric ? "" : item.object),
+        attitude: item.attitude,
+        members: [],
       });
     }
     buckets.get(key).members.push(item);
@@ -459,19 +495,12 @@ function buildCamps(items, { maxCamps = MAX_CAMPS, topic = "" } = {}) {
     // 这类既不回答主问题、也不成句的碎片（用户反复点名要清掉）。
     // claimOf 只保留给「AI 帖主引用自己原话」用，不进阵营名。
     const quote = String(speaker.quote || speaker.clause || "").trim();
-    let label = bucket.kind === "plan" ? bucket.plan : campLabelOf(bucket, speaker);
-    label = clampText(label, LABEL_MAX) || "没站队";
-    // 兜底标签本身也要「回答得了主问题」：连对象都说不清（object = 这件事）就不要硬凑这一派，
-    // 宁可把这些人放进观众席，也别造一派出「支持这件事」这种谁也读不懂的阵营。
-    // 方案营的标签是「先工作再考 / 先小规模试试」这种动作短语，本来就不带判断词，
-    // 不能拿 isClaimLike 去卡它（卡了就整派消失）。
-    if (bucket.kind !== "plan" && !isClaimLike(label)) {
-      const fallback = bucket.object === "这件事" ? "" : campLabelOf(bucket, speaker);
-      if (!fallback || !isClaimLike(fallback)) {
-        members.forEach((member) => sidelines.push({ ...member, reason: "没有明确主张" }));
-        return null;
-      }
-      label = clampText(fallback, LABEL_MAX);
+    const rawLabel = bucket.kind === "plan" ? bucket.plan : campLabelOf(bucket, speaker, { mode });
+    let label = clampText(rawLabel, LABEL_MAX) || "不同视角";
+    // 禁止输出「支持这件事 / 反对这件事」这种空泛词；结构化视角标签（归因视角A / 偏肯定看法 / 倾向赞成 / 支持考研 / 方案名）直接放行
+    if (/^(支持|反对)这件事$/u.test(label) || label === "没站队") {
+      members.forEach((member) => sidelines.push({ ...member, reason: "没有明确主张" }));
+      return null;
     }
     // 两个营撞标签时加「派」再撞就加序号，保证 N 张营卡读起来能区分
     if (usedLabels.has(label)) label = `${label}派`.slice(0, LABEL_MAX);
@@ -631,11 +660,19 @@ export function planStance({ posts, sourceContentId, maxCamps = MAX_CAMPS } = {}
   }
   const titleTotal = [...titleKeys.values()].reduce((sum, n) => sum + n, 0);
   const sameQuestion = titleTotal > 0 && (Math.max(...titleKeys.values()) / titleTotal) >= 0.7;
+  const topic = topicPhrase(proposition.question, proposition.object);
+  proposition.topic = topic;
+  const questionMode = questionModeOf(proposition.question, { object: proposition.object, topic });
+  proposition.mode = questionMode;
+  const anchorGeneric = proposition.object === "这件事";
   // 只有确认「这就是同一道题」时，才把帖主那边的对象词当成缺省值。
   // 以前这个 fallback 是无条件套的：帖主正文里出现「创业」，于是「你都干过什么龌龊的事情」
   // 底下 8 篇讲故事的回答全被归成「创业」，界面上冒出「支持创业 / 反对创业 / 反对考研」。
   const fallbackObject = sameQuestion ? proposition.object : "";
-  const usable = usableRaw.map((post, index) => analyzePost(post, index, fallbackObject, fallbackObject));
+  const usable = usableRaw.map((post, index) => analyzePost(post, index, fallbackObject, fallbackObject, {
+    allowPlan: questionMode === "decision",
+    anchorGeneric,
+  }));
 
   const topics = new Map();
   for (const item of usable) topics.set(item.object, (topics.get(item.object) || 0) + 1);
@@ -697,9 +734,7 @@ export function planStance({ posts, sourceContentId, maxCamps = MAX_CAMPS } = {}
   }
 
   const limit = Math.min(Math.max(Number(maxCamps) || MAX_CAMPS, 2), MAX_CAMPS);
-  const topic = topicPhrase(proposition.question, proposition.object);
-  proposition.topic = topic;
-  const { camps, sidelines } = buildCamps(usable, { maxCamps: limit, topic });
+  const { camps, sidelines } = buildCamps(usable, { maxCamps: limit, topic, mode: questionMode, anchorGeneric });
   if (camps.length < 2) {
     // 只剩一边（或全进观众席）：按一边倒处理，不为了凑两派硬拆。
     // 这种情况的真实原因值得说清楚——「大家其实是一个意思」比「数据不足」有信息量。

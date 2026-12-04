@@ -151,7 +151,7 @@ export { stanceClause } from "./stance-plan.js";
 import { createLlmFromEnv, llmStats, getSharedLlm } from "./llm.js";
 // 交接给「收藏卡带」的那份总结在 ./digest.js：它属于对方的输入，不属于辩驳引擎
 import { buildDigest } from "./digest.js";
-import { buildOwnerAnswer, buildOwnerAnswerAsync } from "./owner.js";
+import { buildOwnerAnswer, buildOwnerAnswerAsync, summarizeSelectedEntries } from "./owner.js";
 import { buildAuthorPersona, chatWithAuthor } from "./author.js";
 
 const DEEP_ROUND_TOTAL = 8;
@@ -2652,7 +2652,7 @@ export { createLlmFromEnv, llmStats };
 // 「收藏卡带」要的那份总结（来源 / 印章 / takeaways）已拆到 ./digest.js。
 // 本文件只留辩驳引擎；这里转出，既有调用方与测试不用改。
 export { buildDigest };
-export { buildOwnerAnswer, buildOwnerAnswerAsync };
+export { buildOwnerAnswer, buildOwnerAnswerAsync, summarizeSelectedEntries };
 export { buildAuthorPersona, chatWithAuthor };
 
 export async function handleDebate(req, res, route) {
@@ -2845,7 +2845,21 @@ async function dispatch(route, payload) {
       llm: ruleOnly ? null : getSharedLlm(),
       budgetMs: 12000,
     });
-  }  if (route === "/api/debate/digest") {
+  }  if (route === "/api/debate/summarize-selection") {
+    // 收藏卡带：先由用户自行勾选片段，再调用 AI 只基于选中内容提炼小卡精华
+    const { topicQuery = "", selected = [], scenario = "", ruleOnly = false } = payload || {};
+    if (!Array.isArray(selected) || selected.length === 0) {
+      throw new HttpError(400, "invalid_params", "请至少勾选一条要总结的内容");
+    }
+    return summarizeSelectedEntries({
+      topicQuery: String(topicQuery || ""),
+      selected,
+      scenario: String(scenario || ""),
+      llm: ruleOnly ? null : getSharedLlm(),
+      budgetMs: 10000,
+    });
+  }
+  if (route === "/api/debate/digest") {
     const { debate, ownerSummary = null, useAi = false } = payload || {};
     if (!debate || !Array.isArray(debate.personas)) {
       throw new HttpError(400, "invalid_params", "缺少 debate，或 debate.personas 不是数组");
