@@ -876,7 +876,7 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.62";
+const PET_BUILD = "0.1.63";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
@@ -4065,12 +4065,17 @@ let hutIntimacy = 0;
 let hutGear = { skin: {}, ride: {} };
 let hutWorn = { skin: "", ride: "" };
 let hutLastFedAt = 0;
+/* 一次投喂最多夸几句、两句之间至少隔多久。投喂后 15 分钟窗口里如果每 45s 的
+   情绪轮询都命中，会连着冒十几次「胡萝卜真好吃」，所以加个上限和间隔。 */
+let hutFedHappySpoke = 0;
+let hutMoodSpokeAt = 0;
 let hutMoodTimer = 0;
 let hutEquipGranted = { skin: {}, ride: {} };
 let hutIdleTimer = 0;
 let hutIdleOn = false;
 let hutIdleLocked = false;
 let hutFeedTimer = 0;
+let hutFedPraiseTimer = 0;
 let hutShopCloseWait = null;
 let hutPackCloseWait = null;
 let hutShopNoticeTimer = 0;
@@ -4238,6 +4243,8 @@ function loadHutFedAt() {
 
 function markHutFed(item) {
   hutLastFedAt = Date.now();
+  /* 新的一口 = 重新给 15 分钟的「真好吃」窗口和夸人次数 */
+  hutFedHappySpoke = 0;
   try {
     localStorage.setItem(HUT_FED_KEY, String(hutLastFedAt));
     if (item && item.name) localStorage.setItem(HUT_FED_KEY + "-name", item.name);
@@ -5222,6 +5229,11 @@ function startHutIdle() {
   hutIdleSchedule(true);
 }
 
+/* ⚠️ 死代码：没有任何地方调用它，它依赖的 #hut-feed / #hut-feed-food 层在
+   index.html 里也已经不存在了。真正的投喂走 feedHutFood → dropHutFloorFood →
+   eatHutFloorFood（markHutFed 就在那里调）。**别再把投喂相关的记账加到这个函数里**，
+   加了不会生效 —— 「投喂后 2 小时不喊饿」这条规则就是因为只有这里调 markHutFed，
+   一直没生效过。留着只是为了不删掉那段跳跃动画的参考实现。 */
 function playHutFeed(item) {
   const layer = $("hut-feed");
   const img = $("hut-feed-food");
@@ -5361,7 +5373,7 @@ function hideHutSpeech() {
 function showHutSpeech(text, ms) {
   const box = $("hut-speech");
   const span = $("hut-speech-text");
-  if (!box || !span || !text) return;
+  if (!box || !span || !text) return false;
   span.textContent = text;
   box.hidden = false;
   box.setAttribute("aria-hidden", "false");
@@ -5371,6 +5383,7 @@ function showHutSpeech(text, ms) {
     box.hidden = true;
     box.setAttribute("aria-hidden", "true");
   }, ms || 2800);
+  return true;
 }
 
 function playHutFoxAct(act) {
@@ -5575,11 +5588,11 @@ function maybeSpeakHutWeather(reason) {
 }
 
 function speakPetTemporarily(text, ms) {
-  if (!text) return;
-  if (document.documentElement.dataset.surface !== "app") return;
-  if (state.view === "hut" || state.view === "questionnaire") return;
-  if (pet.mode === "goHome" || pet.mode === "held" || pet.mode === "falling") return;
-  if (typeof isPetPanelOpen === "function" && isPetPanelOpen()) return;
+  if (!text) return false;
+  if (document.documentElement.dataset.surface !== "app") return false;
+  if (state.view === "hut" || state.view === "questionnaire") return false;
+  if (pet.mode === "goHome" || pet.mode === "held" || pet.mode === "falling") return false;
+  if (typeof isPetPanelOpen === "function" && isPetPanelOpen()) return false;
   setBubble(text);
   if (hutPetBubbleTimer) window.clearTimeout(hutPetBubbleTimer);
   hutPetBubbleTimer = window.setTimeout(function () {
@@ -5589,23 +5602,42 @@ function speakPetTemporarily(text, ms) {
     if (typeof isPetPanelOpen === "function" && isPetPanelOpen()) return;
     if (pet.mode === "idle" || pet.mode === "stare") setBubble(bubbleForView(state.view));
   }, ms || 5000);
+  return true;
 }
 
 /* ===== 投喂后 / 饿了 的头顶弹窗 =====
-   投喂后 2 小时内不定时冒「刚吃完…」，4 小时没投喂冒「好饿啊…」。
+   时间线（按用户口径）：
+     · 投喂后 0 ~ 15 分钟：不定时冒「X 真好吃 / 吃饱了」这类，最多 3 句
+     · 15 分钟 ~ 2 小时：安静，什么都不冒
+     · 超过 2 小时没投喂：才开始「好饿啊… / 要饿晕了…」
    小屋走 .hut-speech，桌宠走 pet-bubble，文案跟着主题走（样式由 CSS 接管）。 */
-const HUT_FED_HAPPY_MS = 2 * 60 * 60 * 1000;
-const HUT_HUNGRY_MS = 4 * 60 * 60 * 1000;
+const HUT_FED_HAPPY_MS = 15 * 60 * 1000;
+const HUT_HUNGRY_MS = 2 * 60 * 60 * 1000;
+/* 两句之间至少隔 100s：情绪轮询是 45s 一轮、45% 命中，不设间隔会连着刷屏 */
+const HUT_MOOD_GAP_MS = 100 * 1000;
+const HUT_FED_HAPPY_MAX = 3;
+
+/* %s 会替换成食物名（胡萝卜 / 拉面 / 生日蛋糕…），没有名字时退回「这顿」 */
+const HUT_FED_HAPPY_LINES = [
+  "%s真好吃",
+  "%s太好吃了，谢谢你",
+  "刚吃完%s，吃饱了",
+  "吃饱了，好满足",
+  "还想再来一份%s",
+];
+const HUT_HUNGRY_LINES = ["好饿啊…", "要饿晕了…", "肚子在叫了…"];
+
+function hutPickLine(lines) {
+  return lines[Math.floor(Math.random() * lines.length)];
+}
 
 function hutMoodLine() {
   const since = hutLastFedAt ? Date.now() - hutLastFedAt : Infinity;
-  if (since > HUT_HUNGRY_MS) {
-    return Math.random() < 0.5 ? "好饿啊…" : "要饿晕了…";
-  }
+  if (since > HUT_HUNGRY_MS) return hutPickLine(HUT_HUNGRY_LINES);
   if (hutLastFedAt && since < HUT_FED_HAPPY_MS) {
-    const food = hutFedName();
-    if (!food) return "吃得好饱啊";
-    return Math.random() < 0.5 ? "刚吃完" + food + "，吃得好饱啊" : food + "很好吃，谢谢";
+    if (hutFedHappySpoke >= HUT_FED_HAPPY_MAX) return "";
+    const food = hutFedName() || "这顿";
+    return hutPickLine(HUT_FED_HAPPY_LINES).replace("%s", food);
   }
   return "";
 }
@@ -5613,14 +5645,42 @@ function hutMoodLine() {
 function hutMoodTick() {
   if (document.documentElement.dataset.surface !== "app") return;
   if (state.view === "questionnaire") return;
+  const now = Date.now();
+  if (now - hutMoodSpokeAt < HUT_MOOD_GAP_MS) return;
   const line = hutMoodLine();
   if (!line) return;
+  let shown = false;
   if (state.view === "hut") {
     if (hutShopOpen || hutPackOpen || hutShopBusy || hutPackBusy || hutIdleLocked || hutEating) return;
-    showHutSpeech(line, 3400);
-    return;
+    shown = showHutSpeech(line, 3400);
+  } else {
+    shown = speakPetTemporarily(line, 4200);
   }
-  speakPetTemporarily(line, 4200);
+  if (!shown) return;
+  hutMoodSpokeAt = now;
+  if (hutLastFedAt && now - hutLastFedAt < HUT_FED_HAPPY_MS) hutFedHappySpoke += 1;
+}
+
+/* 吃完立刻夸一句，剩下的两句交给 15 分钟窗口里的随机轮询。
+   不然纯靠 45s 轮询，用户刚喂完半天没反应，会以为没做这个功能。 */
+function scheduleHutFedPraise() {
+  if (hutFedPraiseTimer) {
+    window.clearTimeout(hutFedPraiseTimer);
+    hutFedPraiseTimer = 0;
+  }
+  hutFedPraiseTimer = window.setTimeout(function () {
+    hutFedPraiseTimer = 0;
+    if (state.view !== "hut") return;
+    if (!hutLastFedAt) return;
+    if (Date.now() - hutLastFedAt >= HUT_FED_HAPPY_MS) return;
+    if (hutFedHappySpoke >= HUT_FED_HAPPY_MAX) return;
+    if (hutIdleLocked || hutEating) return;
+    const line = hutMoodLine();
+    if (!line) return;
+    if (!showHutSpeech(line, 3200)) return;
+    hutFedHappySpoke += 1;
+    hutMoodSpokeAt = Date.now();
+  }, 1600 + Math.floor(Math.random() * 900));
 }
 
 function startHutMoodLoop() {
@@ -6275,12 +6335,17 @@ function finishHutEat(item) {
   } else {
     setHutFoxSheet(hutAnimName("rest"), 0);
   }
+  scheduleHutFedPraise();
 }
 
 function eatHutFloorFood(item) {
   if (!item || item.eating || hutEating) return;
   item.eating = true;
   hutEating = true;
+  /* ★ 真正的投喂时刻在这里记。以前只有 playHutFeed 里调 markHutFed，而 playHutFeed
+     早就是死代码（它依赖的 #hut-feed 层早就没了），于是 hutLastFedAt 永远是 0，
+     「投喂后 N 小时不喊饿」这条规则从来没生效过，看山一直在喊「好饿啊」。 */
+  markHutFed(item);
   clearHutFloorFoodTimer(item);
   stopHutWander();
   clearHutWanderResume();
