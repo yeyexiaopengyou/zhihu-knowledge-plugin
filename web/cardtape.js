@@ -156,6 +156,8 @@
   let editEl;
   let searchInput;
   let goBtn;
+  /* 「鼠标离开卡片 → 0.5s 后恢复自转」的定时器句柄，0 表示没有待恢复的 */
+  let hoverResumeTimer = 0;
 
   const state = {
     open: false,
@@ -181,6 +183,9 @@
     spin: 0,
     spinLast: 0,
     spinAllowed: false,
+    /* hoverPaused：这次停下是「鼠标压在卡片上」造成的，鼠标一离开卡片就要
+       0.5s 后接着转；箭头 / 拖拽 / 聚焦造成的停不算。 */
+    hoverPaused: false,
     hoverX: 0,
     hoverY: 0,
     hoverSet: false,
@@ -229,9 +234,11 @@
 
   /* ---------------- 自动旋转 ---------------- */
   /* 进卡带后转盘绕圆心慢慢转：6°/s，一圈 60 秒，慢到能看清卡面。
-     鼠标落到某张卡上 → 跳到那张卡 + 暂停；鼠标离开舞台 → 继续转。
+     鼠标压在卡片上 → 跳到那张卡 + 停住；鼠标离开卡片（往上往下都算）→ 0.5s 后接着转。
      搜索跳转之后 spinAllowed 置 false，这一场就不再自转了。 */
   const SPIN_DEG_PER_SEC = 6;
+  /* 离开卡片多久恢复自转。太短会抖，太长就是用户说的「停顿时间太久」 */
+  const HOVER_RESUME_MS = 500;
 
   function canSpin() {
     if (!state.open) return false;
@@ -246,15 +253,34 @@
   function startSpin() {
     if (state.spin) return;
     if (!canSpin()) return;
+    cancelSpinResume();
+    state.hoverPaused = false;
     state.spinLast = 0;
     state.spin = window.requestAnimationFrame(tickSpin);
   }
 
   function stopSpin() {
-    if (!state.spin) return;
-    window.cancelAnimationFrame(state.spin);
-    state.spin = 0;
-    state.spinLast = 0;
+    if (state.spin) {
+      window.cancelAnimationFrame(state.spin);
+      state.spin = 0;
+      state.spinLast = 0;
+    }
+    state.hoverPaused = false;
+    cancelSpinResume();
+  }
+
+  function cancelSpinResume() {
+    if (!hoverResumeTimer) return;
+    window.clearTimeout(hoverResumeTimer);
+    hoverResumeTimer = 0;
+  }
+
+  function scheduleSpinResume() {
+    if (hoverResumeTimer) return;
+    hoverResumeTimer = window.setTimeout(function () {
+      hoverResumeTimer = 0;
+      startSpin();
+    }, HOVER_RESUME_MS);
   }
 
   function tickSpin(now) {
@@ -285,28 +311,41 @@
     return best;
   }
 
-  /* 鼠标落到某张卡上：跳到那张卡 + 暂停自转。
-     只在「允许自转 + 没有聚焦」时生效，且要求指针真的移动过 28px ——
+  /* 鼠标落到某张卡上：跳到那张卡 + 暂停自转；离开卡片 0.5s 后接着转。
+     只在「正在自转」或「刚被鼠标压停」时接管，且跳转要求指针真的移动过 28px ——
      跳转会把卡片挪走，光标底下可能瞬间换成另一张，不加阈值会连锁跳个不停。 */
   const HOVER_JUMP_MIN_MOVE = 28;
 
   function hoverJump(event) {
-    /* 只在「正在自转」的时候接管。已经停下来（拖过、点过、搜过）就不再跟着
-       鼠标跳 —— 否则用户想点卡面按钮，鼠标一挪转盘就跟着转，按钮永远点不到。 */
-    if (!state.spin) return;
+    /* 已经停下来（拖过、点过、搜过、聚焦）就不再跟着鼠标跳 ——
+       否则用户想点卡面按钮，鼠标一挪转盘就跟着转，按钮永远点不到。 */
+    if (!state.spin && !state.hoverPaused) return;
     if (!state.spinAllowed) return;
     if (state.focus >= 0 || state.flipped) return;
     if (editEl && editEl.classList.contains("is-on")) return;
+    const index = seatAtPoint(event.clientX, event.clientY);
+    if (index < 0) {
+      /* 光标已经不在任何卡片上了（从上边、下边、侧面离开都算）→ 0.5s 后接着转。
+         这里就是「停顿时间太久」的修复点：以前只有离开整个舞台才恢复。 */
+      if (state.hoverPaused) scheduleSpinResume();
+      return;
+    }
+    /* 还压在卡片上：保持停住，撤掉待恢复的定时器 */
+    if (state.hoverPaused) {
+      cancelSpinResume();
+      return;
+    }
     if (state.hoverSet) {
       const moved = Math.hypot(event.clientX - state.hoverX, event.clientY - state.hoverY);
       if (moved < HOVER_JUMP_MIN_MOVE) return;
     }
-    const index = seatAtPoint(event.clientX, event.clientY);
-    if (index < 0) return;
     stopSpin();
     clearFocus();
     rotateTo(index);
     paintSeats();
+    /* stopSpin 会把 hoverPaused 清掉，这里重新标上：这次的停是「鼠标压着卡」造成的，
+       鼠标一离开就该接着转 */
+    state.hoverPaused = true;
     state.hoverX = event.clientX;
     state.hoverY = event.clientY;
     state.hoverSet = true;
@@ -1132,6 +1171,9 @@
       const snapped = Math.round(state.angle / STEP) * STEP;
       state.angle = snapped;
       applyAngle();
+      /* 单击（不是拖拽）也会把自转停掉；松手后 0.5s 接着转。
+         如果这一下把卡片聚焦了，canSpin() 会拦住，不会误转。 */
+      if (state.moved <= DRAG_THRESHOLD && state.spinAllowed) scheduleSpinResume();
       window.setTimeout(() => { state.moved = 0; }, 40);
     };
     /* ★ 卡面按钮的点，必须在这里自己按坐标判，不能指望 DOM 冒泡。
@@ -1154,9 +1196,11 @@
     stage.addEventListener("pointercancel", endDrag);
     stage.addEventListener("pointerleave", () => {
       endDrag();
-      /* 鼠标离开舞台 = 不在看某张卡了，自转接着走（搜索跳转后 spinAllowed
+      /* 鼠标离开舞台 = 不在看某张卡了，自转立刻接着走（搜索跳转后 spinAllowed
          已经是 false，这里自然不会再转）。hoverSet 也清掉，下次进来重新判位置。 */
       state.hoverSet = false;
+      state.hoverPaused = false;
+      cancelSpinResume();
       startSpin();
     });
 

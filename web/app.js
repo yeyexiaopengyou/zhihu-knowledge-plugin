@@ -876,7 +876,7 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.64";
+const PET_BUILD = "0.1.65";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
@@ -1069,6 +1069,7 @@ const KW_GENERIC = KW_FUNCTION;
 const KW_NOUNS = new Set([
   "跨境通勤", "亲身经历", "事实与进展", "风险与代价", "不同看法", "原因分析", "方法建议",
   "转专业", "小笼包", "茶餐厅", "回乡证", "深港", "尖沙咀", "深圳", "香港",
+  "深圳湾", "早茶",
   "口岸", "时间", "美食", "教程", "方法", "原因", "进展", "新闻", "通报",
   "合同", "实习", "证件", "签注", "医保", "暴雨", "地铁", "海关", "宵夜", "外卖",
   "关口", "早餐", "广告", "房子", "买房", "开店", "租房", "通车", "延误",
@@ -1264,58 +1265,131 @@ function mergeKeywordTokens(tokens) {
   return out;
 }
 
+/* ===== 结果页关键词：按「主谓宾定状补」切分 =====
+   没有模型可用，用规则近似中文句子成分：
+     · 谓：动词性成分（含「辞职 / 考研」这类动宾式），后面跟「得/到/成/完/好/起来」
+       这类补语时并成一个词 —— 谓 + 补
+     · 主 / 宾 / 定：名词性成分。第一个名词算主语，谓语之后的名词算宾语，
+       其余并列名词算定语（不硬拼，避免拼出「香港年轻人」这种过窄的词）
+     · 状：程度 / 时间副词（很、都、已经、现在、可能…）和疑问词不单独成词，直接丢
+     · 虚词：的 / 了 / 吗 / 呢 等丢掉
+   最后按句子顺序输出，最多 4 个；超了先砍定语，再砍靠后的谓语。 */
+const KW_ROLE_MAX = 4;
+const KW_ROLE_DROP = new Set([
+  "很", "太", "更", "最", "都", "就", "才", "也", "还", "又", "再", "已经", "正在", "马上",
+  "一直", "总是", "经常", "常常", "偶尔", "特别", "非常", "比较", "相当", "有点", "稍微",
+  "十分", "大概", "也许", "可能", "其实", "当然", "确实", "真的", "到底", "究竟", "仍然",
+  "依然", "逐渐", "终于", "立刻", "刚刚", "快要", "赶紧", "顺便", "反而", "居然", "竟然",
+]);
+/* 补语标记：跟在前面的谓语后面，合成一个词 */
+const KW_COMPLEMENT = new Set(["得", "到", "成", "完", "好", "住", "掉", "起来", "下去", "出来", "过来", "回来"]);
+
+/* 成分权重：主 > 宾 > 谓 > 定。超过 4 个时按这个顺序砍 */
+function kwRoleWeight(role) {
+  if (role === "subj") return 4;
+  if (role === "obj") return 3;
+  if (role === "pred") return 2;
+  return 1;
+}
+
+function kwClauseUnits(clause, clauseIndex) {
+  const tokens = mergeKeywordTokens(segmentQueryWords(clause));
+  const units = [];
+  let seenPred = false;
+  let seenNoun = false;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = String(tokens[i] || "").trim();
+    if (!token) continue;
+    if (KW_ROLE_DROP.has(token) || isFunctionWord(token)) continue;
+
+    if (isQuantity(token)) {
+      units.push({ text: token, role: "obj", clause: clauseIndex, at: i });
+      seenNoun = true;
+      continue;
+    }
+
+    if (isVerbWord(token) || KW_TOPIC_VERBS.has(token)) {
+      /* 「推荐 / 建议 / 影响」这类泛动词当关键词没信息量，扔掉；
+         「探店 / 买房 / 辞职」这种动宾式留着（用户就是拿它当话题搜的）。 */
+      if (KW_NON_NOUN.has(token) && !KW_TOPIC_VERBS.has(token)) continue;
+      /* 谓 + 补：「开店」「说得通」这类把补语并进谓语 */
+      let merged = token;
+      let end = i;
+      while (end + 1 < tokens.length && KW_COMPLEMENT.has(tokens[end + 1])) {
+        merged += tokens[end + 1];
+        end += 1;
+      }
+      units.push({ text: merged, role: "pred", clause: clauseIndex, at: i });
+      i = end;
+      seenPred = true;
+      continue;
+    }
+
+    if (isNounKeyword(token)) {
+      const role = seenPred ? "obj" : (seenNoun ? "attr" : "subj");
+      units.push({ text: token, role, clause: clauseIndex, at: i });
+      seenNoun = true;
+      continue;
+    }
+
+    /* 分词器 / 合并规则会把「吃早茶」拼成一个整词，整词既不是名词也不是动词，
+       整条就被丢了。这里把尾巴上的名词性成分捞回来（→「早茶」）。 */
+    if (token.length >= 3) {
+      for (let cut = 1; cut <= token.length - 2; cut += 1) {
+        const tail = token.slice(cut);
+        if (!isNounKeyword(tail)) continue;
+        units.push({ text: tail, role: seenPred ? "obj" : (seenNoun ? "attr" : "subj"), clause: clauseIndex, at: i });
+        seenNoun = true;
+        break;
+      }
+    }
+  }
+  return units;
+}
+
+function extractRoleKeywords(q) {
+  const clauses = String(q).split(/[，。！？；、,.!?;:：\n\r]+/).filter(Boolean);
+  let units = [];
+  clauses.forEach((clause, index) => {
+    units = units.concat(kwClauseUnits(clause, index));
+  });
+
+  /* 去重 + 去掉被更长词包含的碎片（「深圳」和「深圳湾」只留长的那个） */
+  const seen = new Set();
+  const dedup = [];
+  units.forEach((unit) => {
+    const id = unit.text.toLocaleLowerCase();
+    if (seen.has(id)) return;
+    seen.add(id);
+    dedup.push(unit);
+  });
+  const kept = dedup.filter((unit) => !dedup.some((other) => other !== unit
+    && other.text.length > unit.text.length && other.text.includes(unit.text)));
+  if (kept.length <= KW_ROLE_MAX) return kept.map((unit) => unit.text);
+
+  const ranked = kept.slice().sort((a, b) => kwRoleWeight(b.role) - kwRoleWeight(a.role)
+    || a.clause - b.clause || a.at - b.at);
+  const keep = new Set(ranked.slice(0, KW_ROLE_MAX));
+  /* 砍完仍按句子顺序输出，不能按权重顺序 —— 关键词栏是从左到右排重要度的 */
+  return kept.filter((unit) => keep.has(unit)).map((unit) => unit.text);
+}
+
 function extractRankKeywords(query) {
   const q = compactText(query);
   if (q.length < 2) return [];
-  const found = [];
-  const seen = new Set();
-  const add = (word) => {
+  const units = extractRoleKeywords(q);
+  if (units.length) return units;
+
+  /* 兜底：整句都被判成虚词时，退回正则提词，至少别让关键词栏空着 */
+  const fallback = [];
+  queryKeywords(q).forEach((word) => {
     const token = String(word || "").trim();
     if (!token || token.length < 2 || isFunctionWord(token)) return;
     if (!isNounKeyword(token)) return;
-    const id = token.toLocaleLowerCase();
-    if (seen.has(id)) return;
-    seen.add(id);
-    found.push(token);
-  };
-
-  const used = new Array(q.length).fill(false);
-  keywordDictTerms()
-    .sort((a, b) => b.length - a.length)
-    .forEach((term) => {
-      let from = 0;
-      while (from <= q.length - term.length) {
-        const at = q.indexOf(term, from);
-        if (at < 0) break;
-        let overlap = false;
-        for (let k = 0; k < term.length; k += 1) {
-          if (used[at + k]) { overlap = true; break; }
-        }
-        if (!overlap) {
-          add(term);
-          for (let k = 0; k < term.length; k += 1) used[at + k] = true;
-        }
-        from = at + 1;
-      }
-    });
-
-  mergeKeywordTokens(segmentQueryWords(q)).forEach((word) => {
-    if (word.startsWith("如果") && word.length > 2) return;
-    add(word);
+    if (fallback.some((item) => item.toLocaleLowerCase() === token.toLocaleLowerCase())) return;
+    fallback.push(token);
   });
-  if (!found.length) {
-    queryKeywords(q).forEach((word) => add(word));
-  }
-  const covered = found.filter((word) => !found.some((other) => other !== word && other.includes(word) && other.length > word.length));
-  covered.sort((a, b) => {
-    const ia = q.indexOf(a);
-    const ib = q.indexOf(b);
-    const posA = ia < 0 ? 999 : ia;
-    const posB = ib < 0 ? 999 : ib;
-    if (b.length !== a.length) return b.length - a.length;
-    return posA - posB;
-  });
-  return covered.slice(0, 8);
+  return fallback.slice(0, KW_ROLE_MAX);
 }
 
 /* ---------------- 卡带 → 用这张的关键词再探一次 ---------------- */
