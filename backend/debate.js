@@ -1765,9 +1765,17 @@ export function buildDiscussionMessages({
   replyToUser = false, scenario = null, question = "",
 } = {}) {
   const activeStage = stage || stageForDeepRound(1, debate?.roundTotal || DEEP_ROUND_TOTAL);
-  const system = buildDeepDebaterSystem({ persona: attacker, question, scenario, stage: activeStage });
-  const messages = [{ role: "system", content: system }];
   const personas = Array.isArray(debate?.personas) ? debate.personas : [];
+  const contradictionAxis = String(debate?.stance?.axis || "").trim();
+  const allStances = personas.map((p) => {
+    const label = p.camp || p.stanceLabel || "";
+    const claim = p.headline || p.claim || p.belief || "";
+    return `${p.name}（${label || claim.slice(0, 18)}）`;
+  });
+  const system = buildDeepDebaterSystem({
+    persona: attacker, question, scenario, stage: activeStage, contradictionAxis, allStances,
+  });
+  const messages = [{ role: "system", content: system }];
   const byId = new Map(personas.map((p) => [p.personaId, p]));
   const priorRounds = (Array.isArray(debate?.rounds) ? debate.rounds : [])
     .filter((item) => item && item.utterance && typeof item.utterance.text === "string" && item.utterance.text.trim())
@@ -1800,13 +1808,14 @@ export function buildDiscussionMessages({
 
   const targetName = target?.name || "对方";
   const targetPoint = String(targetFull || "").trim().slice(0, 260);
+  const axisHint = contradictionAxis ? `紧扣核心矛盾「${contradictionAxis}」，` : "";
   let turnPrompt;
   if (replyToUser) {
-    turnPrompt = `读者刚刚直接向你追问：「${targetPoint}」。请立足你原帖的框架和经验正面回答他（可帮他拆解关键账目或风险），70–150 字自然口语，直接输出发言纯文本。`;
+    turnPrompt = `读者刚刚直接向你追问：「${targetPoint}」。请${axisHint}站在你的独立视角正面回答他的核心顾虑，结合现实逻辑帮他把账算透，75–150 字自然口语，直接输出发言纯文本。`;
   } else if (activeStage.act === 1 && priorRounds.length === 0) {
-    turnPrompt = `现在开始第一轮讨论。对手 ${targetName} 的核心观点是：「${targetPoint}」。请你围绕主问题亮明自己的核心判断和原帖里最硬的依据，并初步点出为什么你不认同对方的出发点。70–150 字自然口语，直接输出发言纯文本。`;
+    turnPrompt = `现在开始第一轮讨论。对手 ${targetName} 倾向的观点是：「${targetPoint}」。请你${axisHint}跳出原帖字面，直接点出这个问题最根本的矛盾在哪，用你自己的视角亮明核心判断和底层逻辑，并正面回应为什么你不认同对方的看法。75–150 字自然口语，直接输出发言纯文本。`;
   } else {
-    turnPrompt = `现在轮到你回应 ${targetName}。对方刚刚表达的核心观点是：「${targetPoint}」。请按本轮阶段【${activeStage.name}】推进：${activeStage.goal} 要求 70–150 字自然口语，禁止照抄原帖整句，直接输出发言纯文本。`;
+    turnPrompt = `现在轮到你回应 ${targetName}。对方刚刚的论点是：「${targetPoint}」。请${axisHint}按本轮阶段【${activeStage.name}】推进：${activeStage.goal} 要求：跳出原帖字面用你自己的视角深度推理，不要复述原帖或前面说过的话，75–150 字自然口语，直接输出发言纯文本。`;
   }
   pushRole("user", turnPrompt);
   return messages;
