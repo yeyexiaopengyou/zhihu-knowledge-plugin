@@ -305,12 +305,28 @@
         });
       });
     }
+    /* 内容总结：把用户勾选的聊天记录尽量都收进来。
+       以前只取前 3 条、每条 26 字，勾了十项也只剩三行碎片，等于没总结。
+       现在单条上限 200 字、条数上限 12 条，卡面文本框内可以滚着看。
+       顺序按「你自己说的 → 分身说的 → 结论 → 立场 → 原话 → 判据」，
+       读起来是一份纪要而不是一堆碎片。 */
+    var SUMMARY_ORDER = ["mine", "say", "take", "stance", "source", "stamp"];
+    var SUMMARY_LINES = 12;
+    var SUMMARY_CHARS = 200;
     var summary = [];
-    (state.groups || []).forEach(function (group) {
-      if (group.key !== "take" && group.key !== "stance") return;
-      group.items.forEach(function (item, i) {
-        if (!state.picked[group.key + ":" + i]) return;
-        if (summary.length < 3) summary.push(clip(item.text, 26));
+    SUMMARY_ORDER.forEach(function (key) {
+      if (summary.length >= SUMMARY_LINES) return;
+      (state.groups || []).forEach(function (group) {
+        if (group.key !== key) return;
+        group.items.forEach(function (item, i) {
+          if (summary.length >= SUMMARY_LINES) return;
+          if (!state.picked[key + ":" + i]) return;
+          var body = String(item.text || "").trim();
+          if (!body) return;
+          // 结论本身就是完整句子，不再加「结论：」前缀；其余带上是谁说的
+          var line = key === "take" ? body : (item.label ? item.label + "：" + body : body);
+          summary.push(clip(line, SUMMARY_CHARS));
+        });
       });
     });
     api.save({
@@ -451,7 +467,8 @@
         date: today(),
         clash: clip(opts.clash, 60),
         note: clip(opts.note, 70),
-        summary: (opts.summary || []).slice(0, 3).map(function (line) { return clip(line, 26); }),
+        // 上限和 commit() 保持一致：单条 200 字、最多 12 条
+        summary: (opts.summary || []).slice(0, 12).map(function (line) { return clip(line, 200); }),
         entries: (opts.entries || []).slice(0, 24),
       });
     },

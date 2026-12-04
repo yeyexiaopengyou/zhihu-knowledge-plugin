@@ -351,3 +351,9 @@
   padding: 0 1px;
   scroll-margin-top: 40px;
 }
+/* 你的约束视角：结算时一次性汇总，比「剔除谬误」轻一档，不抢主线 */
+.owner-constraint { margin: 0; }
+.owner-constraint .owner-meta { margin: 0 0 5px; }
+.owner-constraint-group { margin: 0 0 6px; }
+.owner-constraint-miss .owner-item-name { color: var(--ow-muted); }
+.owner-constraint .owner-lead { margin-top: 2px; }

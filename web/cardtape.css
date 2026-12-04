@@ -487,6 +487,11 @@ body.ct-locked {
 .ct-back {
   transform: rotateY(180deg);
   background: var(--ct-back);
+  /* ★ 背面必须不参与命中测试：它和正面是同一个平面，只是 rotateY(180deg)，
+     backface-visibility:hidden 只挡「画」不挡「点」。转盘上相邻座位的背面
+     会盖在正面卡片的按钮上，于是卡面按钮看得见、点不到（用户实测）。
+     翻到背面时点击会落到（此时不可见的）正面，仍然冒泡到 .ct-card 翻回来。 */
+  pointer-events: none;
 }
 
 .ct-meta {
@@ -579,6 +584,146 @@ body.ct-locked {
 
 .ct-note span {
   color: var(--ct-ink);
+}
+
+/* 卡面只有 300×300，内容要先算预算再排版：
+   标题 2 行、冲突点 1 行、备注 1 行、按钮 2 条，剩下的留给内容总结。
+   以前只靠 -webkit-line-clamp 收，实测标题实际占到 3 行、备注占到 2 行，
+   把总结挤到只剩 1 行。这里用 max-height 卡死，并把按钮/冲突点的内边距收一点，
+   让总结框回到原来那两行的高度 —— 用户要求「文本框大小不要改变」。 */
+.ct-front.has-retry .ct-title {
+  font-size: 18px;
+  max-height: 2.8em;   /* line-height 1.4 × 2 行 */
+  overflow: hidden;
+}
+
+.ct-front.has-retry .ct-clash {
+  -webkit-line-clamp: 1;
+  padding: 5px 9px;
+  margin-bottom: 6px;
+}
+
+.ct-front.has-retry .ct-note {
+  -webkit-line-clamp: 1;
+  padding-top: 5px;
+}
+
+/* 「用这张的关键词再探一次」：卡面最下面一条窄按钮。
+   加了它以后总结让出固定位置，按钮永远可见。 */
+.ct-front.has-retry .ct-meta,
+.ct-front.has-retry .ct-title,
+.ct-front.has-retry .ct-clash,
+.ct-front.has-retry .ct-note,
+.ct-front.has-retry .ct-actions {
+  flex: 0 0 auto;
+}
+
+/* 内容总结框：**尺寸不变，内容超出就在框内滚**。
+   辩论卡会把用户勾选的聊天记录尽量都收进来（单条 200 字、最多 12 条），
+   以前用 -webkit-line-clamp: 2 硬裁，后面的行永远看不到。
+   现在改成可收缩的滚动容器：高度仍由卡面剩余空间决定（和原来那两行差不多），
+   内容多了用滚轮在框里上下翻，滚轮事件不外泄给舞台（舞台的 wheel 是转盘旋转）。 */
+.ct-front.has-retry .ct-summary {
+  display: block;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: unset;
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-bottom: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ct-edge) transparent;
+  padding-right: 3px;
+}
+
+.ct-summary::-webkit-scrollbar {
+  width: 4px;
+}
+
+.ct-summary::-webkit-scrollbar-thumb {
+  background: var(--ct-edge);
+  border-radius: 2px;
+}
+
+.ct-summary::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 卡面底部按钮区（只放「用这张的关键词再探一次」一条） */
+.ct-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.ct-actions .ct-retry {
+  margin-top: 0;
+  padding: 4px 8px;
+  line-height: 1.25;
+}
+
+.ct-retry {
+  flex: 0 0 auto;
+  position: relative;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--ct-edge);
+  border-radius: var(--ct-radius-sm);
+  background: transparent;
+  color: var(--ct-ink);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.ct-retry:hover:not(:disabled) {
+  background: var(--ct-accent-soft);
+  border-color: var(--ct-accent);
+  color: var(--ct-accent);
+}
+
+.ct-retry:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.ct-retry.is-off {
+  cursor: not-allowed;
+  border-style: dashed;
+  color: var(--ct-dim);
+}
+
+.ct-retry-hint {
+  font-size: 10px;
+  line-height: 1.25;
+  letter-spacing: 0;
+  color: var(--ct-dim);
+}
+
+[data-theme="arcade"] .ct-retry {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+}
+
+[data-theme="arcade"] .ct-retry-hint {
+  font-family: var(--font-ui);
+  font-size: 10px;
+}
+
+[data-theme="arcade"] .ct-retry:hover:not(:disabled) {
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.35);
 }
 
 /* 背面 */

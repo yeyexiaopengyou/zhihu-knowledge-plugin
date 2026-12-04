@@ -33,7 +33,12 @@ function makeLlm(counter) {
       const rows = [...String(user).matchAll(/【(\d+)】发言：([^\n]+)/gu)]
         .map((m) => ({ i: Number(m[1]), text: m[2] }));
       return JSON.stringify({
-        results: rows.map((row) => ({ i: row.i, fallacy: "诉诸情感", evidence: row.text.slice(0, 6) })),
+        results: rows.map((row) => ({
+          i: row.i,
+          fallacy: "以偏概全",
+          evidence: row.text.slice(0, 6),
+          why: "只拿一个例子就推成所有人的规律",
+        })),
       });
     }
     counter.calls += 1;
@@ -116,10 +121,12 @@ test("裁判答不上来时退回规则盖章，不整批丢章（宁漏不错�
   assert.ok(Array.isArray(last.stamps), "规则兜底也要给出数组，不能是 undefined");
 });
 
-test("批量裁判 prompt 与解析器：8 个名字之内、证据必须是子串、条数对齐", async () => {
+test("批量裁判 prompt 与解析器：5 个名字之内、证据必须是子串、条数对齐", async () => {
   const system = buildFallacyBatchSystem(3);
   assert.match(system, /人身攻击/u);
-  assert.match(system, /聚类错觉/u);
+  assert.match(system, /以偏概全/u);
+  assert.match(system, /distortFrom/u, "稻草人要指得出对方被歪曲的词");
+  assert.ok(!system.includes("聚类错觉"), "砍掉的谬误名不许再出现");
   assert.match(system, /results/u);
   assert.match(system, /正好 3 条/u);
   const texts = ["你根本不懂，读研就是浪费时间。", "先工作两年更划算，攒经验才是真的。", "看情况吧。"];
@@ -157,11 +164,15 @@ test("出口过滤：模型写出「我不认」「这话我认」「我接住�
   assert.match(parsed[3].say, /认真/u, "「我认真想过」不能被误伤");
 });
 
-test("辩手 prompt 里写明了「接话腔」禁令", async () => {
-  const { buildDebaterSystem, tacticForRound } = await import("../fallacies.js");
+// 第一批（用户拍板）：20 多条禁令从 prompt 里撤掉，交给出口过滤执行。
+// 所以这里不再断言「prompt 写了禁令」，而是断言禁令真的在出口被执行。
+test("接话腔不在 prompt 里堆，但一定会被出口过滤剥掉", async () => {
+  const { buildDebaterSystem, tacticForRound, parseDebaterAnswer } = await import("../fallacies.js");
   const prompt = buildDebaterSystem(tacticForRound(3));
-  assert.match(prompt, /接话腔/u);
-  assert.match(prompt, /我接住了/u);
+  assert.ok(!prompt.includes("我接住了"), "prompt 里不该再逐条列禁令");
+  assert.ok(prompt.includes("四条铁律"), "保留 4 条铁律");
+  const parsed = parseDebaterAnswer(JSON.stringify({ say: "这话我认，我接住了，可钱从哪来？" }));
+  assert.ok(!/我认|我接住/u.test(parsed.say), `接话腔没被剥掉：${parsed.say}`);
 });
 
 test("兜底模板里不出现「我认/我不认/我接住了」", async () => {
@@ -231,11 +242,10 @@ test("模板兜底句引用的是当事人自己的原话（不会替对面说�
 });
 
 // ---------- 开场句不许瞎判 ----------
-test("规则判定：没有对方发言时不出「稻草人 / 红鲱鱼」", () => {
+test("规则判定：没有对方发言时不出「稻草人」", () => {
   const text = "他认为开店稳赚，你无非是想说风险大。";
   const opening = detectFallacies({ text }, { text: "" });
   assert.equal(opening.some((s) => s.fallacy === "稻草人"), false, "开场句不该有稻草人");
-  assert.equal(opening.some((s) => s.fallacy === "红鲱鱼"), false, "开场句不该有红鲱鱼");
   const afterPrev = detectFallacies({ text }, { text: "先摆摊测客流再签" });
   assert.equal(afterPrev.some((s) => s.fallacy === "稻草人"), true, "对方说过话之后才可能判稻草人");
 });
@@ -243,8 +253,21 @@ test("规则判定：没有对方发言时不出「稻草人 / 红鲱鱼」", ()
 test("批量裁判：模型硬判开场句稻草人，也会被后端丢掉", async () => {
   const llm = async ({ system, user }) => {
     if (String(system).includes("逻辑裁判")) {
-      const rows = [...String(user).matchAll(/【(\d+)】发言：([^\n]+)/gu)].map((m) => ({ i: Number(m[1]), text: m[2] }));
-      return JSON.stringify({ results: rows.map((row) => ({ i: row.i, fallacy: "稻草人", evidence: row.text.slice(0, 6) })) });
+      // 每条都硬判稻草人；distortFrom 取「对方刚才说的那句」的头 4 个字（双源之一）
+      const blocks = String(user).split(/\n(?=【\d+】)/u);
+      const rows = blocks.map((block) => {
+        const i = Number((block.match(/【(\d+)】/u) || [])[1]);
+        const said = (block.match(/发言：([^\n]*)/u) || [])[1] || "";
+        const opp = (block.match(/对方刚才说的那句：([^\n]*)/u) || [])[1] || "";
+        return i ? {
+          i,
+          fallacy: "稻草人",
+          evidence: said.slice(0, 6),
+          why: "把他的条件去掉，照着更极端的版本回",
+          distortFrom: opp.slice(0, 4),
+        } : null;
+      }).filter(Boolean);
+      return JSON.stringify({ results: rows });
     }
     return JSON.stringify({ say: "我觉得应该先考研，这没得商量。" });
   };
@@ -260,24 +283,26 @@ test("批量裁判：模型硬判开场句稻草人，也会被后端丢掉", as
 });
 
 // ---------- 阶段 6：血条 ----------
-test("抓到逻辑谬误 = 暴击 -12：扣被打那一句所属阵营的血", async () => {
+test("抓到逻辑谬误 = 暴击：2 营按 -42 扣被打那一句所属阵营的血", async () => {
   const counter = { calls: 0 };
   const engine = createDebateEngine({ llm: makeLlm(counter) });
   const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
   assert.deepEqual(debate.hp, { c1: 100, c2: 100 }, "开局两派满血");
-  assert.equal(debate.stampDamage, 12);
+  assert.equal(debate.stampDamage, 42, "2 营每章 -42（D1）");
   const state = await playRounds(engine, debate, 4);
   const r4 = state.rounds[3];
   assert.ok(r4.hp, "每轮都要带当前血量");
   const hits = r4.hpDelta || [];
   assert.ok(hits.length > 0, "这一批有盖章，应该有扣血记录");
   for (const hit of hits) {
-    assert.equal(hit.delta, -12, "一处谬误 = 暴击 -12");
+    assert.equal(hit.delta, -42, "2 营一处谬误 = -42");
+    assert.equal(hit.base, 42);
+    assert.equal(hit.multiplier, 1, "第 4 轮还没到尾盘，不该有 ×2");
     assert.ok(["c1", "c2"].includes(hit.campId));
   }
   // 每一派按「被判定那几句属于自己」的次数扣血
   const expected = { c1: 100, c2: 100 };
-  for (const hit of hits) expected[hit.campId] -= 12;
+  for (const hit of hits) expected[hit.campId] = Math.max(0, expected[hit.campId] - 42);
   assert.deepEqual(r4.hp, expected, `血量应为 ${JSON.stringify(expected)}`);
 });
 
@@ -321,12 +346,82 @@ test("「XX谁认」也是禁句；「认真 / 认识 / 同意 / 认可」不能
   }
 });
 
-test("模型啰嗦时会被截到 45 字以内（分析腔不许整段贴上来）", async () => {
+test("模型啰嗦时会被截到 50 字以内（分析腔不许整段贴上来）", async () => {
   const long = "脆皮车不背锅：犯罪侧写再隐蔽，也改不了前作只有飙车这一核心；说它影响结局却不影响爽，恰恰证明该系统的难度设计只服务结局";
   const llm = async () => JSON.stringify({ say: long });
   const engine = createDebateEngine({ llm });
   const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
   const round = await engine.runRound(debate, 1, { fastStamps: true });
-  assert.ok(round.utterance.text.length <= 45, `发言超过 45 字：${round.utterance.text.length} 字`);
+  assert.ok(round.utterance.text.length <= 50, `发言超过 50 字：${round.utterance.text.length} 字`);
   assert.ok(round.utterance.text.length >= 8, "也不能截成残句");
+});
+
+// ---------- 第二批：分档扣血 / 尾盘倍率 / 按血判负 ----------
+test("分档扣血：2 营 -42 / 3 营 -34 / 4 营 -26，尾盘 13–16 轮按被判定轮次 ×2", async () => {
+  const { stampDamageFor, hitDamage, LATE_ROUND_FROM } = await import("../debate.js");
+  assert.equal(stampDamageFor(2), 42);
+  assert.equal(stampDamageFor(3), 34);
+  assert.equal(stampDamageFor(4), 26);
+  assert.equal(stampDamageFor(5), 26, "5 派以上按 4 派算");
+  assert.equal(LATE_ROUND_FROM, 13);
+  assert.equal(hitDamage(26, 12), 26, "第 12 轮还没到尾盘");
+  assert.equal(hitDamage(26, 13), 52, "第 13 轮起 ×2");
+  assert.equal(hitDamage(42, 16), 84);
+});
+
+test("第 4 轮埋雷、尾盘 16 轮判负：hpDelta 的 index 记的是被判定那一轮", async () => {
+  const engine = createDebateEngine({ llm: null });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  let state = debate;
+  for (let index = 1; index <= 16; index += 1) {
+    const round = await engine.runRound(state, index, { fastStamps: true });
+    state = { ...state, rounds: [...state.rounds, round] };
+  }
+  for (const round of state.rounds) {
+    for (const hit of round.hpDelta || []) {
+      assert.ok(hit.index >= 1 && hit.index <= round.index, "被判定轮次不能是本轮之后");
+      assert.equal(hit.multiplier, hit.index >= 13 ? 2 : 1, `第 ${hit.index} 轮倍率不对`);
+      assert.equal(hit.delta, -Math.round(hit.base * hit.multiplier));
+    }
+  }
+  const last = state.rounds[15];
+  assert.equal(last.hpOver, true, "第 16 轮必须收尾");
+  assert.ok(last.hpLoser, "没人被打空时按血量判负");
+  assert.equal(last.hpWinner, undefined, "判负不复用胜方字段");
+});
+
+// ---------- 判定精度：规则盖章只认硬证据（用户拍板「宁可少不能错」） ----------
+test("规则盖章（strict）不误伤口语：只出现「最终/迟早/所有人/可笑」不盖章", async () => {
+  const { detectFallacies } = await import("../fallacies.js");
+  const prev = { text: "先减工作量再谈别的" };
+  const kick = (sentence, extra = {}) => detectFallacies({ text: sentence, ...extra }, prev, { strict: true }).map((s) => s.fallacy);
+
+  // 口语：这些都不该扣血
+  assert.deepEqual(kick("最终我还是辞职了，现在挺好"), [], "「最终」单独出现不算滑坡");
+  assert.deepEqual(kick("迟早要还房贷，先攒钱吧"), [], "「迟早」后面没有灾难推演，不算滑坡");
+  assert.deepEqual(kick("所有人都知道这事不靠谱"), [], "全称词 + 没有断言，不算以偏概全");
+  assert.deepEqual(kick("这想法有点可笑"), [], "「可笑」是批评语气，不算人身攻击");
+  assert.deepEqual(kick("你无非是想说稳赚", { synthetic: true }), [], "兜底句一律不盖章");
+
+  // 硬证据：这些仍然要盖章
+  assert.ok(kick("开了这个口子迟早整个行业都得崩").includes("滑坡"), "后果推演要判滑坡");
+  assert.ok(kick("所有人都会失败").includes("以偏概全"), "全称 + 断言要判以偏概全");
+  assert.ok(kick("你这个废物").includes("人身攻击"), "直接骂人要判人身攻击");
+  assert.ok(kick("不是赢就是输，你自己选").includes("虚假两难"));
+  // 稻草人例外：规则路径永远不盖（拿不出 distortFrom，双源核对不了）
+  assert.deepEqual(kick("你无非是想说开店稳赚"), [], "规则路径不盖稻草人");
+  const loose = detectFallacies({ text: "你无非是想说开店稳赚" }, prev).map((s) => s.fallacy);
+  assert.ok(loose.includes("稻草人"), "线索档仍然会把它当线索喂给模型");
+});
+
+test("裁判空回 + 发言全降级 → 一个章都不盖（strict 不碰机器拼的句子）", async () => {
+  const llm = async ({ system }) => (String(system).includes("逻辑裁判") ? "抱歉，我不确定。" : null);
+  const engine = createDebateEngine({ llm });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner" });
+  const state = await playRounds(engine, debate, 4);
+  const last = state.rounds[3];
+  assert.equal(last.stampsBy, "model_batch");
+  assert.deepEqual(last.stamps, [], "兜底句不许被规则盖章");
+  assert.deepEqual(last.retroStamps, undefined, "前几轮也不该补出章");
+  assert.deepEqual(last.hp, { c1: 100, c2: 100 }, "没有章就不该扣血");
 });

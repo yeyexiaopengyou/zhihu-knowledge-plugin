@@ -6,12 +6,30 @@
 //
 // 三条设计底线：
 //   1. 碎片是对方原文的「子序列」——只许删字符（可跳删、不可新增/替换/换序），绝不改写措辞。
-//   2. completeness（残缺度）必须 ≤ 0.4，这是「人类吵架根本没在听」的产品内核。
+//   2. completeness（残缺度）≤ 0.6（第一批 0.4 → 0.6：只喂 2 片时模型没语料可接，见 D10）。
 //   3. llm = null 时必须能跑出完整结果；模板只从 persona.quotes 取句，绝不编造事实。
 
 // ===================== 常量区（集中管理，禁止散落在函数里） =====================
 const PERSONA_NAMES = Object.freeze(["甲方", "乙方", "丙方", "丁方", "戊方"]); // 分身中文显示名
 const NEVER_YIELD_SIGNALS = Object.freeze(["不要", "别", "必须", "只有"]); // 绝不退让信号词
+
+// 第一批（发言质量）的几个总闸：碎片片数/占比、一句脸上限、完整句喂到第几轮
+const FRAGMENT_MAX = 3;         // 第 4–16 轮只喂碎片：3 片（D10，原 2 片）
+const FRAGMENT_LIMIT = 0.6;     // 碎片字数占比上限（D10，原 0.4）
+const UTTERANCE_MAX = 50;       // 一句发言的硬上限（原 45；用户要「一句话顶回去」）
+const FULL_SENTENCE_ROUNDS = 3; // 第 1–3 轮喂对方的完整上句，之后才切碎片（D10）
+const SAY_MIN = 15;             // 一句发言的下限：短于这个数就是口令，读不懂在说哪件事
+
+// 快速重试（第二批拍板）：429 是「2.5 秒内快速返回的空回」，不是 6 秒超时。
+// 三个闸门同时满足才重打一次：
+//   ① 本局已用调用 < 24（留 2 次给帖主总结 + 约束结算，严守一局 ≤ 26 次红线）；
+//   ② 本局重试次数 < 3；
+//   ③ 已用 ≥ 21 的紧张区只给埋雷轮（第 4/8/12 轮）重打——章比发言更值钱。
+const RETRY_FAST_MS = 2500;
+const RETRY_MAX_PER_GAME = 3;
+const RETRY_CALL_GATE = 24;
+const RETRY_TIGHT_GATE = 21;
+const RETRY_MAX_BUDGET_MS = 3000;
 
 // cutFragments 三种截断正则，按优先级尝试（核心机制，禁止简化）
 const CUT_TURN = /不是(.{1,30}?)[，,；]?\s*而是/; // 转折截断：丢掉「而是…」之后
@@ -72,8 +90,23 @@ import {
   detectFallacies,
   parseFallacyAnswer,
   parseDebaterAnswer,
+  stripVerdictTalk,
   stripListMarkers,
+  gateStamp,
+  evidenceScore,
+  MINE_ROUNDS,
 } from "./fallacies.js";
+
+// 弹药库：规则切「这位答主原帖里的真话」，零模型调用（不占一局 26 次预算）。
+// 弹药必须是原帖真子串，空池就退到「靶词 + 碎片」，绝不退回 campaign（D14）。
+import {
+  bigramJaccard,
+  extractExclusiveNgrams,
+  extractCampAmmoFromPosts,
+  rankAmmo,
+  isStanceAmmo,
+  longestCommonRun,
+} from "./ammo.js";
 
 export { detectFallacies } from "./fallacies.js";
 export { parseDebaterAnswer } from "./fallacies.js";
@@ -90,7 +123,10 @@ import {
   parseUserStance,
   fallbackUserStance,
   checkClaim,
+  sanitizeReason,
 } from "./stance-extract.js";
+import { verifyConstraints } from "./fit.js";
+import { buildConstraintReportPrompt, parseConstraintReport } from "./constraint-report.js";
 
 // 立场判定与「动态 N 派」都在 ./stance-plan.js：纯规则、零模型调用。
 // 这里 import 它的判定函数，保证「营卡」和「分身卡」用的是同一套词表（曾出现两处各判一次、
@@ -177,10 +213,10 @@ function groupBySummaryPrefix(posts) {
   }));
 }
 
-// 分身标签：优先整句立场（≤16 字不切），没有就退回「其他看法」
+// 分身标签：整句立场，一句都不切（第三批 D12：营名零截断，放不下交给 CSS 折行）
 function labelOf(post) {
   const clause = stanceClause(post?.summary);
-  return clause ? clause.slice(0, 16) : "";
+  return clause || "";
 }
 
 // 规则 3：按 voteUpCount 从高到低切等量块（兜底，保证至少能出 3 组）
@@ -235,11 +271,9 @@ function mergeSmallGroups(groups, maxGroups, labelForId = null) {
 function makeLabel(tag, post) {
   const label = tag || "各执一词";
   const gist = stanceClause(post?.summary);
-  if (!gist) return label.replace(TAIL_JUNK, "").slice(0, 16);
-  const combined = `${label}·${gist}`;
-  if (combined.length <= 16) return combined;
-  const alone = gist.slice(0, 16);
-  return alone.length >= label.length + 4 ? alone : combined.slice(0, 16);
+  if (!gist) return label.replace(TAIL_JUNK, "");
+  // 零截断（D12）：标签 + 立场原句完整给出，展示层负责折行
+  return `${label}·${gist}`;
 }
 
 // ===================== 4.2 buildPersona =====================
@@ -341,8 +375,8 @@ function pickQuotes(sentences) {
 }
 
 // ===================== 4.3 cutFragments =====================// 它解决的问题：模拟「人类吵架根本没在听」——把对方发言切成残缺碎片。碎片是原文的「子序列」
-// （只靠删字符得到，可跳删，绝不改写），且要能独立读出「误读方向」。completeness ≤ 0.4。
-export function cutFragments(text, { maxFragments = 2, completeness = 0.08 } = {}) {
+// （只靠删字符得到，可跳删，绝不改写），且要能独立读出「误读方向」。completeness ≤ 0.6（D10）。
+export function cutFragments(text, { maxFragments = FRAGMENT_MAX, limit = FRAGMENT_LIMIT } = {}) {
   const source = typeof text === "string" ? text : "";
   if (!source) return { fragments: [], completeness: 0 };
   let fragments = (cutByTurn(source) || cutByQualifier(source) || cutByCondition(source) || cutByShortest(source))
@@ -350,9 +384,8 @@ export function cutFragments(text, { maxFragments = 2, completeness = 0.08 } = {
     .filter((fragment) => fragment.length >= 2 && isSubsequence(fragment, source)) // 子序列 + 长度 ≥ 2
     .slice(0, maxFragments);
 
-  // completeness = 碎片字数和 ÷ 原文长度，上限 0.4（契约与返工单已同步）；丢弃时保留第一条
+  // completeness = 碎片字数和 ÷ 原文长度，上限 0.6（D10）；丢弃时保留第一条
   // （它承载「误读方向」）。这样既能切出「我反对创业」这种能成句的片段，又不至于把整句搬过来。
-  const limit = 0.4;
   let ratio = sumLength(fragments) / source.length;
   while (ratio > limit && fragments.length > 1) {
     const tail = fragments.slice(1);
@@ -423,6 +456,9 @@ function cutByShortest(text) {
 // ===================== 4.4 polishUtterance =====================
 // 它解决的问题：吵到后面语气会变硬——删掉软化词让发言更冲，但只删不加，用子序列校验
 // 确保没有偷偷改写，防止「润色」滑向「编造」。
+// 一句话里有没有「立场」的字眼：判词被剥掉之后，残句必须至少沾一个，否则等于没观点。
+const STANCE_MARKER = /(应该|不该|别|不必|没必要|得先|必须|不能|没法|同意|不同意|反对|支持|坚持|不如|才是|根本不|就是)/u;
+
 export function polishUtterance(text) {
   const source = typeof text === "string" ? text : "";
   if (!source) return { text: "", removed: [], ok: false };
@@ -449,6 +485,18 @@ export function polishUtterance(text) {
       result = result.split(from).join(to);
       removed.push(from);
     }
+  }
+  // 下判词（「…这条撑不起来」）：剥掉之后如果只剩半截、也没有任何立场，就别拿它糊弄用户，
+  // 交给上层改用「主张 + 理由」的句子（用户实测点名过这句读不通、也没有观点）。
+  const verdict = stripVerdictTalk(result);
+  if (verdict.hit) {
+    removed.push("(verdict)");
+    const rest = verdict.text.trim();
+    // 残句要能独立成立：沾立场词，或者至少是「主张 + 理由」两个分句。
+    // 只有「面对现实生活的重重压力」这种半句必须作废——它读得通，但没观点。
+    const restOk = STANCE_MARKER.test(rest) || (/[，,]/u.test(rest) && rest.length >= 12);
+    if (!restOk) return { text: "", removed, ok: false, reason: "meta_talk" };
+    result = rest;
   }
   result = result.trim();
   // 删完为空 → 回退原文
@@ -573,7 +621,8 @@ export function createDebateEngine({ llm = null } = {}) {
       // 血条初始值：每个阵营满血（前端直接拿这个画槽，不用自己猜）
       hp: Object.fromEntries((stance.camps || []).map((camp) => [camp.campId, CAMP_HP_MAX])),
       hpMax: CAMP_HP_MAX,
-      stampDamage: STAMP_DAMAGE,
+      // 本局每章的基础伤害（按营数分档）；尾盘 ×2 由 hit.multiplier 标出来
+      stampDamage: stampDamageFor((stance.camps || []).length),
       // 抽取语料：前端原样带回来（/api/debate/refine 要用），界面不显示
       corpus,
     };
@@ -643,8 +692,11 @@ export function createDebateEngine({ llm = null } = {}) {
     // 并用 receivedFrom 标注来源类型（utterance=真实发言 / quote=引用原回答），供 UI 区分「引用 ≠ 发言」。
     const realText = answerUser ? userText : lastRealUtteranceText(debate, target.personaId);
     const receivedFrom = answerUser ? "user" : (realText ? "utterance" : "quote");
-    const received = cutFragments(realText || firstQuote(target), { maxFragments: 2 });
+    const opponentSource = realText || firstQuote(target);
+    const received = cutFragments(opponentSource);
     received.from = receivedFrom;
+    // 记下「这几片是从哪句切的」：裁判判稻草人时要能核对 distortFrom 是否真的出自对方原话
+    received.source = String(opponentSource || "").slice(0, 200);
     const pseudoUser = {
       personaId: "user", name: "你", stanceLabel: "用户",
       belief: userText, neverYield: userText, quotes: [{ text: userText, from: "user" }],
@@ -654,7 +706,9 @@ export function createDebateEngine({ llm = null } = {}) {
     const startedAt = Date.now();
     const total = Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : ROUND_BUDGET_MS;
     const utterance = await makeUtterance({
-      attacker, target: speakerTarget, received, index, llm,
+      attacker, target: speakerTarget, received, index, llm, debate,
+      // 碎片就是从这一句切的：同一句既用来喂料，也用来判「有没有复述对方」
+      opponentText: realText || firstQuote(target),
       scenario: debate.scenario || null,
       budgetMs: Math.max(200, Math.round(total * 0.7)),
       question: (debate.stance && debate.stance.proposition && debate.stance.proposition.question) || debate.topicQuery || "",
@@ -670,20 +724,27 @@ export function createDebateEngine({ llm = null } = {}) {
       received, utterance,
       stamps: [], stampsBy: "none",
     };
+    // 降级账写回 round：下一轮要据此避开「用过的壳 / 用过的弹药」。
+    // 后端无状态（每轮整个 debate 原样 POST 回来），所以只能从 rounds 反推，绝不挂 Set/Map。
+    if (utterance.ammoUsed) round.ammoUsed = utterance.ammoUsed;
+    if (utterance.fallbackKey) round.fallbackKey = utterance.fallbackKey;
+    // 快速重试的账也写回 round：下一轮算「本局已用调用」时要用
+    if (utterance.retried) round.retries = 1;
     if (answerUser) round.replyToUser = true;
     // 盖章分三种情况：
     //   fastStamps 或 DEBATE_STAMPS=rule → 规则直接盖（裁判 0 次调用）
     //   第 4/8/12/16 轮 → 打包审最近这一批（含本轮），顺便把前 3 句的章补回去（retroStamps）
     //   其余轮次      → 先不盖，等下一批一起审（stampsBy="queued"，前端不要显示成「没谬误」）
     if (ruleOnly) {
-      round.stamps = detectFallacies(utterance, { text: received.fragments.join("") });
+      // strict：只认硬证据、不盖兜底句、不盖稻草人（没有 distortFrom 就双源核对不了）
+      round.stamps = detectFallacies(utterance, { text: received.fragments.join("") }, { strict: true });
       round.stampsBy = "rule";
     } else if (typeof judge === "function") {
       const batchBudget = Math.max(0, Math.min(6000, total - (Date.now() - startedAt) - 200));
       if (index % STAMP_BATCH_EVERY !== 0) {
         round.stampsBy = "queued";
       } else if (batchBudget < 800) {
-        round.stamps = detectFallacies(utterance, { text: received.fragments.join("") });
+        round.stamps = detectFallacies(utterance, { text: received.fragments.join("") }, { strict: true });
         round.stampsBy = "rule";
         round.degraded = ["stamps_budget"];
       } else {
@@ -695,11 +756,14 @@ export function createDebateEngine({ llm = null } = {}) {
             index: item.index,
             text: String(item.utterance?.text || ""),
             heard: (item.received?.fragments || []).join(""),
+            oppText: String(item.received?.source || ""),
+            synthetic: Boolean(item.utterance?.synthetic),
             // 本轮之前有没有人说过话：没有就不许判「稻草人/红鲱鱼」
             hasPrevious: (debate.rounds || []).some((prev) => prev && prev.index < item.index
               && prev.utterance && prev.utterance.text),
           })),
           judge, batchBudget,
+          Array.isArray(debate.constraints) ? debate.constraints : [],
         );
         const retro = [];
         history.forEach((item, i) => {
@@ -726,39 +790,57 @@ export function createDebateEngine({ llm = null } = {}) {
     // ===== 血条：抓到逻辑谬误 = 暴击扣血（按「说话人所属阵营」扣） =====
     // 批量裁判会让某一轮的章晚 1–3 轮才到，所以扣血跟「章落下的那一刻」走，
     // hpDelta 里带上被判定那轮的下标，前端就能把飘字飘到对应的人身上。
+    const camps = (debate.stance && debate.stance.camps) || [];
+    // 单局盖章上限 4（D6）：超限先保埋雷轮，再按证据吸附力排
+    enforceStampCap(debate, { round });
     const hits = [];
     const collect = (roundIndex, personaId, stamps) => {
       const first = (stamps || [])[0];
       if (!first) return;
       const who = debate.personas.find((p) => p.personaId === personaId);
       if (!who || !who.campId) return;
-      hits.push({ campId: who.campId, personaId, index: roundIndex, fallacy: first.fallacy });
+      hits.push({
+        campId: who.campId, personaId, index: roundIndex, fallacy: first.fallacy,
+        evidenceText: String(first.evidenceText || ""),
+      });
     };
     collect(round.index, round.attacker, round.stamps);
     (round.retroStamps || []).forEach((item) => collect(item.index, item.attacker, item.stamps));
     const hp = { ...hpNow };
-    for (const camp of (debate.stance && debate.stance.camps) || []) {
+    for (const camp of camps) {
       if (!Number.isFinite(hp[camp.campId])) hp[camp.campId] = CAMP_HP_MAX;
     }
+    const baseDamage = stampDamageFor(camps.length);
     for (const hit of hits) {
       const before = Number.isFinite(hp[hit.campId]) ? hp[hit.campId] : CAMP_HP_MAX;
-      hp[hit.campId] = Math.max(0, before - STAMP_DAMAGE);
+      // 倍率按「被判定那一轮」的 index 算（D2）：章晚到 1–3 轮，也不能把 ×2 挪到到达那一轮
+      const damage = hitDamage(baseDamage, hit.index);
+      hp[hit.campId] = Math.max(0, before - damage);
+      hit.base = baseDamage;
+      hit.multiplier = damage / baseDamage;
       hit.delta = hp[hit.campId] - before;
     }
     round.hp = hp;
     if (hits.length > 0) round.hpDelta = hits;
-    const out = ((debate.stance && debate.stance.camps) || [])
+    const out = camps
       .filter((camp) => Number.isFinite(hp[camp.campId]) && hp[camp.campId] <= 0)
       .map((camp) => camp.campId);
     if (out.length > 0) round.hpOut = out;
     // 只剩一个阵营还活着：这一局可以收尾了
-    const aliveCamps = ((debate.stance && debate.stance.camps) || [])
-      .filter((camp) => !out.includes(camp.campId));
-    if (aliveCamps.length <= 1 && ((debate.stance && debate.stance.camps) || []).length >= 2) {
+    const aliveCamps = camps.filter((camp) => !out.includes(camp.campId));
+    if (aliveCamps.length <= 1 && camps.length >= 2) {
       round.hpWinner = aliveCamps[0] ? aliveCamps[0].campId : null;
     }
-    // 只剩一派还活着：这局该收尾了，前端据此显示终局而不是继续刷
-    if (over || round.hpWinner) round.hpOver = true;
+    // 第 16 轮打满、没人 ≤0 → 按血量最低判负（D3）：不搞无限加时，也不复用「X 赢」那句话
+    if (!round.hpWinner && round.index >= ROUND_TOTAL && camps.length >= 2) {
+      const verdict = judgeByHp(hp, camps, debate);
+      if (verdict) {
+        round.hpLoser = verdict.loser;
+        round.hpVerdict = verdict.reason;
+      }
+    }
+    // 只剩一派还活着 / 打满判负：这局该收尾了，前端据此显示终局而不是继续刷
+    if (over || round.hpWinner || round.hpLoser) round.hpOver = true;
 
     // 只在真的降级时才带这个字段，正常轮次与改造前逐字段一致
     const degraded = Array.isArray(round.degraded) ? round.degraded : [];
@@ -789,11 +871,14 @@ export function createDebateEngine({ llm = null } = {}) {
       utterance: { tactic: "用户发言", text: body, guessedClaim: "", restatement: body },
       stamps: [], stampsBy: "none", byUser: true,
     };
-    const received = cutFragments(body, { maxFragments: 2 });
+    const received = cutFragments(body);
     received.from = "user";
     const utterance = await makeUtterance({
-      attacker: target, target: userPersona, received, index: index + 1, llm,
+      attacker: target, target: userPersona, received, index: index + 1, llm, debate,
+      opponentText: body,
       scenario: debate.scenario || null,
+      // 真人提问时无条件给完整原话（D10）：碎片状态下去回一句，用户一眼看出没在回答他
+      replyToUser: true,
       budgetMs: Math.max(200, Math.round(total * 0.7)),
     });
     const left = total - (Date.now() - startedAt);
@@ -813,11 +898,13 @@ export function createDebateEngine({ llm = null } = {}) {
       const budgetLeft = total - (Date.now() - startedAt);
       if (budgetLeft < 1500) break;
       try {
-        const extraReceived = cutFragments(body, { maxFragments: 2 });
+        const extraReceived = cutFragments(body);
         extraReceived.from = "user";
         const extraUtter = await makeUtterance({
-          attacker: speaker, target: userPersona, received: extraReceived, index: index + 1, llm,
+          attacker: speaker, target: userPersona, received: extraReceived, index: index + 1, llm, debate,
+          opponentText: body,
           scenario: debate.scenario || null,
+          replyToUser: true,
           budgetMs: Math.max(1200, Math.min(4000, budgetLeft - 400)),
         });
         const extraStamps = await stampFallacies(extraUtter, debate, "user", judge, extraReceived, 1200).catch(() => []);
@@ -856,6 +943,9 @@ export function createDebateEngine({ llm = null } = {}) {
     if (!stance || !stance.ok) return debate;
     const question = (stance.proposition && stance.proposition.question) || debate.topicQuery || "";
     const rows = Array.isArray(debate.corpus) ? debate.corpus.filter((row) => row && row.text) : [];
+    // 分身卡上的 summary 是「主张（理由）」的拼接（模型归纳出来的），不是原帖正文。
+    // 弹药必须是原帖真子串（D14），所以把真实正文单独带一份到 source.postText 上。
+    const postTextById = new Map(rows.map((row) => [String(row.contentId), String(row.text || "")]));
     if (rows.length < 2) return debate;
     const user = buildExtractPrompt(question, rows, { wantRebuttals: true });
     const outcome = await withDeadline(llm({ system: EXTRACT_SYSTEM, user, temperature: 0.1 }), budgetMs);
@@ -900,6 +990,7 @@ export function createDebateEngine({ llm = null } = {}) {
           title: question,
           summary: member.text || ownClaim,
           url: member.url || "",
+          postText: postTextById.get(String(member.contentId || "")) || "",
         },
       };
     });
@@ -914,9 +1005,8 @@ export function createDebateEngine({ llm = null } = {}) {
       ...stance,
       ok: true,
       mode: "camps",
-      // 轴条只拼**主张**（不再拼派名标签），读起来就是两个人的观点对着干
-      // 轴条用短标签，整句主张留给卡面（一行塞不下两句 20 字的话）
-      axis: result.camps.map((camp) => camp.label).slice(0, 2).join(" vs ").slice(0, 40),
+      // 轴条只拼**两句主张**，第三批起不再截 40 字：轴条自己折行（D12）
+      axis: result.camps.map((camp) => camp.label).slice(0, 2).join(" vs "),
       camps: result.camps,
       sidelines: result.sidelines,
       // 用户下场时给两条「贴题的反驳」当参考（不预填，点了才用）
@@ -932,7 +1022,7 @@ export function createDebateEngine({ llm = null } = {}) {
     // 派别重排了，血条也跟着重开：这一局还没开打，重置是安全的
     debate.hp = Object.fromEntries(result.camps.map((camp) => [camp.campId, CAMP_HP_MAX]));
     debate.hpMax = CAMP_HP_MAX;
-    debate.stampDamage = STAMP_DAMAGE;
+    debate.stampDamage = stampDamageFor(result.camps.length);
     return debate;
   }
 
@@ -946,6 +1036,8 @@ export function createDebateEngine({ llm = null } = {}) {
   // 队友的建议：用户不该凭空当「反方」，而应带着问卷里填过的情景 / 关注点 / 约束下场。
   // 注意（用户拍板）：这里必须**用大模型总结问卷**，不能把问卷选项原文直接当观点/关键词。
   // 总结不出来就老实说「信息不够」，让用户自己写一句 —— 绝不硬拼。
+  // 用户下场前的「角度」整理：只输出他自己关注的角度 + 该角度下两个方向相反的候选立场。
+  // 用户拍板：问卷问的是「关注什么」，推不出「站哪边」，所以立场必须由他点选或自己写，AI 不代拍。
   async function suggestUserStance(debate, profile = {}, { budgetMs = 12000 } = {}) {
     const question = (debate && debate.stance && debate.stance.proposition && debate.stance.proposition.question)
       || (debate && debate.topicQuery) || "";
@@ -961,15 +1053,12 @@ export function createDebateEngine({ llm = null } = {}) {
       || (profile && Array.isArray(profile.facts) && profile.facts.length),
     );
     if (!hasProfile) return { ok: false, reason: "no_profile" };
-    // 问卷只填了「不确定 / 暂不提供」这类空信息：别再花一次调用硬编立场
     const meaningful = [
       answerText,
       String(profile.summary || ""),
       ...(Array.isArray(profile.customAngles) ? profile.customAngles : []),
       ...(Array.isArray(profile.facts) ? profile.facts : []),
-    ].join("；")
-      .replace(/不确定|暂不提供|未提供|没有标准答案|暂无/gu, "")
-      .replace(/[；;：:，,\s]+/gu, "");
+    ].join("；").replace(/不确定|暂不提供|未提供|没有标准答案|暂无/gu, "").replace(/[；;：:，,\s]+/gu, "");
     if (meaningful.length < 6) return { ok: false, reason: "profile_thin" };
     if (typeof llm !== "function") return { ok: false, reason: "llm_off" };
     const outcome = await withDeadline(
@@ -980,16 +1069,33 @@ export function createDebateEngine({ llm = null } = {}) {
     if (!outcome.value) return { ok: false, reason: "empty" };
     const parsed = parseUserStance(outcome.value);
     if (!parsed) return { ok: false, reason: "parse", raw: String(outcome.value).slice(0, 200) };
-    // 模型给了句子但都不是人话（绕口 / 塞满细节）→ 不硬上，交给用户自己写
-    if (!parsed.claim) {
-      return { ok: false, reason: "not_readable", candidates: parsed.claims || [], raw: String(outcome.value).slice(0, 300) };
+    if (!parsed.options.length) {
+      return { ok: false, reason: "not_readable", angle: parsed.angle, dropped: parsed.dropped || [], raw: String(outcome.value).slice(0, 300) };
     }
-    // 结构体检（长度 / 悬空指代 / 有没有主张）；不做「跑题」判定——立场是从他自己的问卷里总结出来的。
-    const check = checkClaim(parsed.claim, "", "");
-    if (!check.ok) return { ok: false, reason: check.reason, raw: String(outcome.value).slice(0, 200) };
-    return { ok: true, stance: parsed, from: "model", raw: String(outcome.value).slice(0, 400) };
+    // 角度必须能对上他勾的选项：抽一个选项里的二字片段核对，对不上就只留候选、不展示角度
+    const pool = [answerText, String(profile.summary || ""), ...(profile.customAngles || [])].join("；").replace(/[\s：:，,、；;。]/gu, "");
+    const angleBody = String(parsed.angle || "").replace(/[\s：:，,、；;。]/gu, "");
+    let angle = parsed.angle;
+    if (angleBody.length >= 4 && pool.length >= 4) {
+      let shared = false;
+      for (let i = 0; i + 1 < angleBody.length; i += 1) {
+        if (pool.includes(angleBody.slice(i, i + 2))) { shared = true; break; }
+      }
+      if (!shared) angle = "";
+    }
+    // 约束必须能对上他勾的选项，否则这条不算（防止「关键词过多」把有意义的话判死）
+    const constraintPool = [answerText, String(profile.summary || ""), ...(profile.customAngles || []), ...(profile.facts || [])].join("；");
+    const constraints = verifyConstraints(parsed.constraints, constraintPool);
+    return {
+      ok: true,
+      angle,
+      options: parsed.options,
+      constraints,
+      dropped: parsed.dropped || [],
+      from: "model",
+      raw: String(outcome.value).slice(0, 400),
+    };
   }
-
   function startChallenge(debate, input) {
     if (!debate || !Array.isArray(debate.personas)) throw new TypeError("startChallenge 需要一个 debate");
     const payload = typeof input === "string" ? { claim: input } : (input || {});
@@ -1014,7 +1120,7 @@ export function createDebateEngine({ llm = null } = {}) {
     // ② 熔断局常没有 camps：用场上这些 AI 分身合成一个「共识派」，否则用户会变成光杆一人
     if (!camps.length) {
       const raw = String((stance.proposition && stance.proposition.object) || "");
-      const label = raw && raw !== "这件事" ? raw.slice(0, 12) : "共识派";
+      const label = raw && raw !== "这件事" ? raw : "共识派";
       camps = [{
         campId: "consensus",
         label,
@@ -1120,7 +1226,7 @@ export function createDebateEngine({ llm = null } = {}) {
         ok: true,
         mode: "challenge",
         object: stance.object || "",
-        axis: `${userCamp.label} vs ${rivalLabel}`.slice(0, 40),
+        axis: `${userCamp.label} vs ${rivalLabel}`,
         proposition: stance.proposition || { question: debate.topicQuery || "" },
         camps: finalCamps,
         sidelines: [],
@@ -1133,7 +1239,7 @@ export function createDebateEngine({ llm = null } = {}) {
       roundTotal: roundPlan.length,
       hp,
       hpMax: CAMP_HP_MAX,
-      stampDamage: STAMP_DAMAGE,
+      stampDamage: stampDamageFor(finalCamps.length),
     };
   }
 
@@ -1154,7 +1260,63 @@ export function createDebateEngine({ llm = null } = {}) {
     return parseRebuttals(outcome.value);
   }
 
-  return { createDebate, runRound, runUserTurn, startChallenge, refineCamps, suggestRebuttals, suggestUserStance, mode };
+  // 结算时的「你的约束视角」：只在结尾说一次，对话中一律不打标（用户拍板）。
+  async function constraintReport(debate, { budgetMs = 9000 } = {}) {
+    const constraints = Array.isArray(debate && debate.constraints) ? debate.constraints : [];
+    if (!constraints.length || typeof llm !== "function") return { ok: false, reason: "no_constraints" };
+    const rounds = Array.isArray(debate && debate.rounds) ? debate.rounds : [];
+    const utterances = rounds
+      .map((round) => ({
+        seq: Number(round.index),
+        text: String((round.utterance && round.utterance.text) || "").trim(),
+      }))
+      .filter((item) => item.text);
+    if (!utterances.length) return { ok: false, reason: "no_rounds" };
+    const question =
+      (debate.stance && debate.stance.proposition && debate.stance.proposition.question) ||
+      debate.topicQuery ||
+      "";
+    const prompt = buildConstraintReportPrompt(question, constraints, utterances.slice(-8));
+    // 上游常 429（实测一局里就有一次空回）。这里是结算附加块，失败就再问一次，
+    // 两次加起来也不超过前端 20 秒的等待；超时就不重试，免得用户干等。
+    let parsed = null;
+    let reason = "empty";
+    let tries = 0;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      tries = attempt + 1;
+      const outcome = await withDeadline(
+        llm({ system: EXTRACT_SYSTEM, user: prompt, temperature: 0.1 }),
+        attempt === 0 ? budgetMs : 7000,
+      );
+      if (outcome.timedOut) { reason = "timeout"; break; }
+      if (outcome.value) {
+        parsed = parseConstraintReport(outcome.value);
+        if (parsed) break;
+        reason = "parse";
+      } else {
+        reason = "empty";
+      }
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 900));
+    }
+    if (!parsed) return { ok: false, reason, tries };
+    // 把 seq 还原成「谁说的」，界面才好读
+    const who = (seq) => {
+      const round = rounds.find((item) => Number(item.index) === Number(seq));
+      const persona = round && (debate.personas || []).find((p) => p.personaId === round.attacker);
+      return (persona && persona.name) || "辩手";
+    };
+    return {
+      ok: true,
+      constraints: constraints.slice(0, 2).map((item) => String(item.text || "")),
+      covered: parsed.covered.map((item) => ({ seq: item.seq, why: item.why, who: who(item.seq) })),
+      missed: parsed.missed.map((item) => ({ seq: item.seq, why: item.why, who: who(item.seq) })),
+      note: parsed.note,
+      tries,
+      from: "model",
+    };
+  }
+
+  return { createDebate, runRound, runUserTurn, startChallenge, refineCamps, suggestRebuttals, suggestUserStance, constraintReport, mode };
 }
 
 // 解析「主持人起的名字」：优先按「序号|口号|主张」的行格式；顺手兼容 JSON。
@@ -1198,9 +1360,9 @@ function parseCampNames(answer, total) {
     const label = String(parts[1] || "").replace(/[「」"']/gu, "").trim();
     const claim = String(parts[2] || "").trim();
     if (!isUsableCampName(label, claim || label)) continue;
-    camps.push({ i: index, label, claim: (claim || label).slice(0, 24) });
+    camps.push({ i: index, label, claim: claim || label });
   }
-  if (camps.length >= 2) return { camps, axis: axis.length >= 4 ? axis.slice(0, 22) : "" };
+  if (camps.length >= 2) return { camps, axis: axis.length >= 4 ? axis : "" };
 
   // 3) JSON 对象兜底：{"camps":[{"i":1,"label":"…"}]}
   let data = null;
@@ -1216,11 +1378,11 @@ function parseCampNames(answer, total) {
     const label = String(row.label || "").trim();
     const claim = String(row.claim || "").trim();
     if (!isUsableCampName(label, claim || label)) continue;
-    fromJson.push({ i, label, claim: (claim || label).slice(0, 24) });
+    fromJson.push({ i, label, claim: claim || label });
   }
   if (fromJson.length < 2) return null;
   const axisFromJson = String(data.axis || "").trim();
-  return { camps: fromJson, axis: axisFromJson.length >= 4 ? axisFromJson.slice(0, 22) : "" };
+  return { camps: fromJson, axis: axisFromJson.length >= 4 ? axisFromJson : "" };
 }
 
 // 观点体检：必须是「直接回答主问题」的一句话，不能是客套话/名词短语/半句/提问
@@ -1331,11 +1493,99 @@ function cutAtSentence(text, max) {
 }
 
 const ROUND_TOTAL = 16;
-// 血条：每个阵营 100 点，被裁判确认一处逻辑谬误 = 暴击 -12（用户定的数值）。
+// 血条：每个阵营 100 点（刻度不动），被裁判确认一处逻辑谬误 = 暴击扣血。
 // 为什么按阵营而不是按人：辩论里死的是「这一派的说法」，不是某个人；
 // 一个阵营被打空，这派的人就不再出手，页面上也会标成「已出局」。
 export const CAMP_HP_MAX = 100;
-export const STAMP_DAMAGE = 12;
+
+// 分档扣血（D1）：营越多，单章伤害越小。2 营 -42 / 3 营 -34 / 4 营 -26。
+// 为什么随营数变：营多的时候每个人说话的轮次少，章自然少，用同一个数会让 4 营永远打不死人。
+export const STAMP_DAMAGE_BY_CAMPS = Object.freeze({ 2: 42, 3: 34, 4: 26 });
+export function stampDamageFor(campCount) {
+  const n = Math.floor(Number(campCount) || 0);
+  if (n <= 2) return STAMP_DAMAGE_BY_CAMPS[2];
+  return STAMP_DAMAGE_BY_CAMPS[n] || STAMP_DAMAGE_BY_CAMPS[4]; // 5 派以上按 4 派算
+}
+// 老调用方 / 老数据只有 stampDamage 这一个数，兜底用 2 营的值
+export const STAMP_DAMAGE = STAMP_DAMAGE_BY_CAMPS[2];
+
+// 尾盘倍率（D2）：第 13–16 轮伤害 ×2，按**被判定那一轮**的下标算（不是印章到达的那一轮）
+export const LATE_ROUND_FROM = 13;
+export const LATE_MULTIPLIER = 2;
+export function hitDamage(base, judgedIndex) {
+  const index = Number(judgedIndex) || 0;
+  return index >= LATE_ROUND_FROM ? base * LATE_MULTIPLIER : base;
+}
+
+// 单局盖章上限（D6）：超限先保埋雷轮，再按证据吸附力排
+export const STAMP_CAP = 4;
+
+// 第 16 轮打满、没人 ≤0 → 按血量最低判负（D3）；同血量按吃章数多者判负，再同就按 campId（确定性，不加时）
+function judgeByHp(hp, camps, debate) {
+  if (!Array.isArray(camps) || camps.length < 2) return null;
+  const stampCount = {};
+  const addStamps = (item) => {
+    if (!item || !(item.stamps || []).length) return;
+    const who = (debate.personas || []).find((p) => p.personaId === item.attacker);
+    if (!who || !who.campId) return;
+    stampCount[who.campId] = (stampCount[who.campId] || 0) + 1;
+  };
+  for (const round of (debate.rounds || [])) {
+    addStamps(round);
+    for (const extra of Array.isArray(round?.extras) ? round.extras : []) addStamps(extra);
+  }
+  const rows = camps.map((camp) => ({
+    campId: camp.campId,
+    hp: Number.isFinite(hp[camp.campId]) ? hp[camp.campId] : CAMP_HP_MAX,
+    stamps: stampCount[camp.campId] || 0,
+  }));
+  rows.sort((a, b) => a.hp - b.hp || b.stamps - a.stamps || String(a.campId).localeCompare(String(b.campId)));
+  const loser = rows[0];
+  const reason = loser.hp < (rows[1]?.hp ?? CAMP_HP_MAX)
+    ? "lowest_hp"
+    : (loser.stamps > (rows[1]?.stamps ?? 0) ? "more_stamps" : "campid");
+  return { loser: loser.campId, reason };
+}
+
+// 单局盖章上限（D6）：超限时先保埋雷轮（4/8/12），再按证据吸附力（evidenceScore）排，
+// 被挤掉的章从本轮 / 迟到的 retroStamps 里删掉，并留一份账（前端与测试都看得见）。
+function enforceStampCap(debate, { round } = {}) {
+  const prior = Array.isArray(debate?.rounds) ? debate.rounds : [];
+  // 已经盖出去的章：本轮的章 + 之前各轮迟到补回来的章（retroStamps）都要算，否则会一路超限
+  let keptCount = 0;
+  for (const item of prior) {
+    if ((item?.stamps || []).length) keptCount += 1;
+    for (const retro of item?.retroStamps || []) if ((retro?.stamps || []).length) keptCount += 1;
+  }
+  const textOf = (index) => {
+    const found = [...prior, round].find((item) => item && item.index === index);
+    return String(found?.utterance?.text || "");
+  };
+  const candidates = [];
+  if ((round?.stamps || []).length) candidates.push({ index: round.index, stamps: round.stamps, retro: false });
+  for (const item of round?.retroStamps || []) {
+    if ((item?.stamps || []).length) candidates.push({ index: item.index, stamps: item.stamps, retro: true });
+  }
+  if (keptCount + candidates.length <= STAMP_CAP) return { kept: keptCount, dropped: [] };
+  const score = (item) => (MINE_ROUNDS.includes(Number(item.index) || 0) ? 10 : 0)
+    + evidenceScore(item.stamps[0], textOf(item.index));
+  const ranked = [...candidates].sort((a, b) => score(b) - score(a));
+  const room = Math.max(0, STAMP_CAP - keptCount);
+  const keepThese = new Set(ranked.slice(0, room));
+  const dropped = [];
+  for (const item of candidates) {
+    if (keepThese.has(item)) continue;
+    dropped.push({ index: item.index, fallacy: item.stamps[0]?.fallacy || "", reason: "stamp_cap" });
+    if (item.retro) {
+      round.retroStamps = (round.retroStamps || []).filter((entry) => entry.index !== item.index);
+    } else {
+      round.stamps = [];
+    }
+  }
+  if (round.retroStamps && round.retroStamps.length === 0) delete round.retroStamps;
+  if (dropped.length) round.stampsDropped = dropped;
+  return { kept: keptCount, dropped };
+}
 
 export function buildRoundSchedule(personas, { total = ROUND_TOTAL } = {}) {
   const list = Array.isArray(personas) ? personas : [];
@@ -1425,14 +1675,20 @@ function lastUtteranceText(debate, personaId) {
   return "";
 }
 
-// 返工 3：取某分身最后一次「非模板」真实发言；模板生成的句子（synthetic）一律跳过，
-// 绝不把模板句当作「对方原话」再切一遍，从源头杜绝「你无非是想说你无非是想说…」的复读嵌套。
+// 取某分身最后一次「能被切」的发言：
+//   · 模型写的句子（synthetic=false）→ 整句都能切；
+//   · 兜底句（synthetic=true）→ 只切它里面的**原帖弹药**（utterance.cuttable），
+//     句壳前缀不切。这样连环 429 时对手仍能咬住真实论点反击，而不会去复读句壳。
+// 老数据没有 cuttable，兜底句就照旧跳过。
 function lastRealUtteranceText(debate, personaId) {
   for (let i = debate.rounds.length - 1; i >= 0; i -= 1) {
     const round = debate.rounds[i];
-    if (round.attacker === personaId && round.utterance?.text && !round.utterance.synthetic) {
-      return round.utterance.text;
-    }
+    if (round.attacker !== personaId) continue;
+    const text = String(round.utterance?.text || "");
+    if (!text) continue;
+    if (!round.utterance.synthetic) return text;
+    const cuttable = String(round.utterance.cuttable || "").trim();
+    if (cuttable) return cuttable;
   }
   return "";
 }
@@ -1477,43 +1733,84 @@ function withDeadline(promise, ms) {
   });
 }
 
-// 八轮战术曲线：越吵越低级。每轮唯一指定一个"目标谬误"，并把它的**制造公式**热插进 prompt。
-// 关键教训（实测）：只写「本轮战术：逼它选边」这种抽象标签是无效的——
-// 模型会把它当学术名词，然后回退到默认的吵架模式（曲解对方 = 稻草人）。
-// 所以每个模块必须给：制造公式 + 强制句式 + 禁用词，并配一条「禁止稻草人」的负向约束。
-async function makeUtterance({ attacker, target, received, index, llm, scenario = null, budgetMs = 6000, question = "", replyToUser = false }) {
-  // 1–2 轮讲理（不切碎片），第 3 轮起进入谬误曲线
+// 八轮战术曲线：越吵越低级。每轮唯一指定一个"目标谬误"，只把它的**动作方向**热插进 prompt。
+// 第一批改法（用户拍板）：不再整段喂「制造公式 + 可用句式 + 禁用词」——弱模型会照着念；
+// 现在只给一句动作方向，其余禁令交给出口过滤（见 buildDebaterSystem）。
+async function makeUtterance({ attacker, target, received, index, llm, debate = null, scenario = null, budgetMs = 6000, question = "", replyToUser = false, opponentText = "" }) {
   const tactic = tacticForRound(index);
   const logicRound = tactic.fallacy === "无";
-  const base = templateUtterance({ attacker, target, received, index });
-  const withTactic = { ...base, tactic: tactic.name, targetFallacy: tactic.fallacy };
-  if (typeof llm !== "function") return withTactic;
-  // 讲理轮：把对方的完整观点给它，而不是一段没头没尾的碎片
-  const targetFull = lastRealUtteranceTextSafe(target) || target?.belief || (target?.quotes || []).map((q) => q.text).join(" ");
-  const outcome = await withDeadline(llm({
+  // 喂料分阶段（D10）：第 1–3 轮给完整上句；第 4–16 轮只给碎片，外加一个规则抽出来的靶词。
+  // 碎片是残句，模型抓不住；给一个真词，它才知道该怼哪儿——这是「接住对方」的落点。
+  const stage = index <= FULL_SENTENCE_ROUNDS ? "full" : "fragments";
+  //「碎片到底是从哪一句切的」由调用方传进来（opponentText）：喂给模型的、以及待会儿要判
+  //「有没有复述对方」的，必须是同一句，否则两边各说各的（老实现就是 belief 与碎片不同源）。
+  const targetFull = String(opponentText || "").trim()
+    || lastRealUtteranceTextSafe(target)
+    || target?.belief
+    || (target?.quotes || []).map((quote) => quote.text).join(" ");
+  // 靶词要选「两边都用过的那个词」，所以先把这位答主的原文拼出来当参照
+  const ownText = attackerTexts(attacker, debate).join(" ");
+  // 靶词只从对方**真实那句**里抽（壳句是拼的，里面的词不是他的观点），
+  // 但按轮次在「前 3 个不同的词」之间轮换，避免整局只怼一个词。
+  const hook = extractOpponentHook(targetFull || (received.fragments || []).join(""), ownText);
+  // 弹药 = 原帖里的真话（规则切、0 调用）。模型和兜底共用同一份挑选结果：
+  // 谁真的用上了就记回 round.ammoUsed，两套账才不会打架（下一轮据此避重复）。
+  const ammoList = pickAmmo(attacker, { targetText: targetFull, hook, debate });
+  const fallback = buildFallbackUtterance({ attacker, received, hook, ammoList, debate });
+  const meta = { tactic: tactic.name, targetFallacy: tactic.fallacy };
+  if (typeof llm !== "function") return { ...fallback, ...meta };
+  const offered = orderAmmoByUsage(ammoList, roundLedger(debate)).slice(0, 2).map((item) => item.text);
+  const askOnce = (budget) => withDeadline(llm({
     system: buildDebaterSystem(tactic),
-    user: buildLlmPrompt(attacker, received, scenario, { logic: logicRound, targetText: targetFull, question, replyToUser }),
-  }), budgetMs);
-  // 超预算：本轮用模板发言先交出去（界面不会卡住），并标记降级原因，供 UI 决定是否轻提示
-  if (outcome.timedOut) return { ...withTactic, degraded: "utterance_timeout" };
+    user: buildLlmPrompt(attacker, received, scenario, {
+      logic: logicRound, targetText: targetFull, question, replyToUser, stage, hook, ammo: offered,
+    }),
+  }), budget);
+  const startedAsk = Date.now();
+  let outcome = await askOnce(budgetMs);
+  let retried = false;
+  // 429 是「2.5 秒内快速空回」：这种情况值得立刻重打一次（等 1.5/3 秒退避的是 llm.js 内部的事）。
+  // 超时、预算不够、重试次数用光都不重打——宁可降级，也不让用户干等。
+  if (shouldRetryUtterance({ outcome, elapsedMs: Date.now() - startedAsk, debate, index })) {
+    const left = Math.max(1200, Math.min(RETRY_MAX_BUDGET_MS, budgetMs - (Date.now() - startedAsk)));
+    outcome = await askOnce(left);
+    retried = true;
+  }
+  const retriedMark = retried ? { retried: true } : {};
+  // 超预算：本轮用兜底句先交出去（界面不会卡住），并标记降级原因，供 UI 决定是否轻提示
+  if (outcome.timedOut) return { ...fallback, ...meta, ...retriedMark, degraded: "utterance_timeout" };
   try {
     const parsed = parseDebaterAnswer(outcome.value);
-    // 模型空返回/限流/格式崩了 → 回退模板，但必须标记原因：这句是模板腔，不是模型写的
-    if (!parsed.ok) return { ...withTactic, degraded: "llm_unavailable" };
+    // 模型空返回/限流/格式崩了 → 用兜底句，但必须标记原因：这句是兜底腔，不是模型写的
+    if (!parsed.ok) return { ...fallback, ...meta, ...retriedMark, degraded: "llm_unavailable" };
     const polished = polishUtterance(parsed.say);
-    // 统一长度闸：不管有没有走成功润色，最后都按 45 字截（用户要的是「一句话顶回去」，不是分析报告）
-    const text = clampUtterance(polished.ok ? polished.text : parsed.say, 45);
+    // 模型这句是在给对面打判词（「这条撑不起来」）或者只剩半截话 → 这句不能上墙
+    if (polished.reason === "meta_talk") return { ...fallback, ...meta, ...retriedMark, degraded: "meta_talk" };
+    // 统一长度闸：用户要的是「一句话顶回去」，不是分析报告（45 → 50 字）
+    const text = clampUtterance(polished.ok ? polished.text : parsed.say, UTTERANCE_MAX);
+    // 质检对模型句和兜底句是同一套（用户硬约束：降级出来的句子也要被审）
+    const audit = auditSay(text);
+    if (!audit.ok) return { ...fallback, ...meta, ...retriedMark, degraded: `quality_${audit.reason}` };
+    // 不许复述对方原话（发言合同第 2 条）：与对方整句连续重合 > 8 字就作废、走兜底。
+    // 模型很爱把「漏给你的半句」整段搬回来当自己的话——那正是「没有在接话」的样子。
+    if (targetFull && longestCommonRun(text, targetFull).length > 8) {
+      return { ...fallback, ...meta, degraded: "quality_echo" };
+    }
+    // 正常路径也要记 ammoUsed：它要是真引用了原帖哪句，下一轮的兜底就不该再拿这句凑数
+    const usedAmmo = offered.find((item) => text.includes(item))
+      || offered.find((item) => bigramJaccard(text, item) >= 0.34);
     // synthetic=false 很关键：模型这句是真的说出口的攻击，下一轮对手切碎片时就该切它。
-    // 模板句（synthetic=true）才是「不许再切一遍」的那种，否则会复读嵌套。
     return {
-      ...withTactic,
+      ...meta,
+      ...retriedMark,
       text,
-      // 模型给了「他听成」就用它（比规则拼的 extremize 像人话）；没给就沿用模板那套
+      // 模型给了「他听成」就用它（字段保留在数据里，只是不再上屏，见 D11）
       ...(parsed.heard ? { guessedClaim: `他听成：${parsed.heard}` } : {}),
+      ...(usedAmmo ? { ammoUsed: usedAmmo } : {}),
       synthetic: false,
     };
   } catch {
-    return withTactic; // 不吞异常：模型故障时明确降级到模板
+    return { ...fallback, ...meta }; // 不吞异常：模型故障时明确降级到兜底句
   }
 }
 
@@ -1549,10 +1846,11 @@ async function makeAllyReply({ debate, attacker, target, utterance, index, llm, 
   if (!Number.isFinite(budgetMs) || budgetMs < ALLY_MIN_BUDGET_MS) return null;
   const ally = allies[0];
   // 盟友回击的是「刚才那句攻击」——切它的碎片，跟 AI 互攻用完全一样的机制
-  const received = cutFragments(String(utterance?.text || ""), { maxFragments: 2 });
+  const received = cutFragments(String(utterance?.text || ""));
   received.from = "utterance";
   const reply = await makeUtterance({
-    attacker: ally, target: attacker, received, index: index + 1, llm,
+    attacker: ally, target: attacker, received, index: index + 1, llm, debate,
+    opponentText: String(utterance?.text || ""),
     scenario: debate.scenario || null, budgetMs,
   });
   return {
@@ -1564,68 +1862,328 @@ async function makeAllyReply({ debate, attacker, target, utterance, index, llm, 
     stamps: [], // 盟友插话不盖章：省一次裁判调用，印章留给主回合
     stampsBy: "none",
     ally: true,
+    // 盟友那句也可能用了弹药/兜底壳：同样记回账，否则主轮与插话两套账
+    ...(reply.ammoUsed ? { ammoUsed: reply.ammoUsed } : {}),
+    ...(reply.fallbackKey ? { fallbackKey: reply.fallbackKey } : {}),
   };
 }
 
-// 辩手 system prompt：把"目标谬误"的制造公式热插进来，而不是只给一个抽象标签
-function templateUtterance({ attacker, target, received, index }) {
-  // 兜底模板：限流/超时时一整轮可能落到这里，所以它不能是作文腔。
-  // 老版本产出「你口口声声…，这套说辞站不住，因为…」——那是最典型的 AI 腔，用户点名要改掉。
-  // 新规则：只用「这个人自己的原话」+「他实际听到的那半句」，不加事实、不总结、不升华、不列点。
-  const mine = (attacker.quotes || []).map((quote) => quote.text).filter(Boolean);
-  const theirs = (target.quotes || []).map((quote) => quote.text).filter(Boolean);
-  // 真实正文里很多句子以「：」「，」结尾或者是列表项，直接嵌进模板会出现「：。」这种残句
-  const stripTail = (value) => String(value || "").replace(/[：:，,、；;。！？\s]+$/u, "");
-  // 取「一个完整的短句」而不是按字数硬切：硬切会得到「现在很多岗位看作」这种断词残片。
-  // 顺序：先找长度 4–max 的完整分句；都太长就取最短那句，仍然超长才截。
-  const takeClause = (value, max = 14) => {
-    const body = stripTail(value);
-    if (!body) return "";
-    const clauses = body.split(/[，,、；;]/u).map((part) => stripTail(part)).filter(Boolean);
-    // 优先 6–max 字的整句（太短像吆喝、太长塞不下），退而求其次 4 字以上
-    const fit = clauses.find((part) => part.length >= 6 && part.length <= max)
-      || clauses.find((part) => part.length >= 4 && part.length <= max);
-    if (fit) return fit;
-    const shortest = [...clauses].sort((a, b) => a.length - b.length)[0] || body;
-    return shortest.length <= max ? shortest : stripTail(shortest.slice(0, max));
+// ===================== 降级句：靶词 + 原帖弹药 + 短句壳 =====================
+// 用户实测的「机械感」来源就是这里：429/超时/解析失败一律掉到三句静态模板
+//     「主张，因为理由。」/「理由。所以我不改：主张。」/「主张。理由。」
+// 同一人 16 轮里反复；更糟的是抽出来的 why 有时是「空字符串」这种脏数据，
+// 于是屏幕上出现「先减工作量…，因为空字符串。」（web/real-before.json 第 16 轮原样）。
+// 现在改成 10 个短句壳（6 攻击 + 4 事实，其中 2 个正向壳），装的是
+//    靶词 X（对方这句话里最该接的那个词）+ 弹药 Y（这人自己原帖里的真话）。
+// 每轮内容都不一样，而且 Y 是原帖真子串，读起来像人在讲自己的经历。
+// 注意：壳只在降级时用，**绝不下发给模型当示范句**（弱模型会照抄，见 D7）。
+// usesSpot = 这个壳要不要「靶词」（对方那句话里被抓住的那个词）
+const ATTACK_SHELLS = Object.freeze([
+  { id: "a1", usesSpot: true, build: (x, y) => `${x}这点你只说了一半，${y}` },
+  { id: "a2", usesSpot: true, build: (x, y) => `${x}不是这么用的，${y}` },
+  { id: "a3", usesSpot: true, build: (x, y) => `光拿${x}说事没用，${y}` },
+  { id: "a4", usesSpot: true, build: (x, y) => `你把${x}说死了，${y}` },
+  { id: "a5", usesSpot: true, build: (x, y) => `一口一个${x}，${y}` },
+  { id: "a6", usesSpot: true, build: (x, y) => `盯着${x}不放，${y}` },
+]);
+const FACT_SHELLS = Object.freeze([
+  { id: "f1", usesSpot: true, build: (x, y) => `聊${x}之前先看现实，${y}` },
+  { id: "f2", usesSpot: true, build: (x, y) => `${x}先放一边，现实是${y}` },
+  // 第二批加的两个口语变体：交集为 0 时只有事实壳可用，多两个起手式才不至于连撞同一句
+  { id: "f5", build: (x, y) => `先看看实际吧，${y}` },
+  { id: "f6", build: (x, y) => `光靠嘴说没用，${y}` },
+  // 正向壳：整局降级句不许全是「没用 / 太虚 / 白搭」（用户点名要加）
+  { id: "f3", needsStance: true, build: (x, y) => `这事得这么算：${y}` },
+  { id: "f4", needsStance: true, build: (x, y) => `说白了，${y}` },
+]);
+
+// 没有弹药时的素材：只能拿对方那半句做文章。发言合同第 2 条要求「与对方原句连续重合 ≤ 8 字」，
+// 所以碎片要再切一次，只取 ≤ 8 字的短句；空池也不许退回复述主张（D14）。
+function fragmentMaterials(fragments) {
+  const out = [];
+  for (const fragment of fragments) {
+    for (const slice of String(fragment).split(/[，,、；;：:]/u)) {
+      const piece = slice.trim().slice(0, 8);
+      if (piece.length >= 5 && !out.includes(piece)) out.push(piece);
+    }
+  }
+  return out.slice(0, 3);
+}
+
+// 壳句统一收尾：句号只留一个
+function composeShell(shell, spot, material) {
+  return `${shell.build(spot, material).replace(/[。！？、]+$/u, "")}。`;
+}
+
+// 本局已用调用数的估算（只用于「还能不能重试」这一个判断）：
+//   开局打磨 1 次 + 每轮主发言 1 次 + 盟友插话 + 批量裁判 + 已经花掉的重试。
+// 全部从 debate.rounds 反推，不挂任何服务端状态。
+function callBudgetUsed(debate) {
+  const rounds = Array.isArray(debate?.rounds) ? debate.rounds : [];
+  let used = 1;
+  for (const round of rounds) {
+    if (!round) continue;
+    used += 1;
+    used += Array.isArray(round.extras) ? round.extras.length : 0;
+    if (round.stampsBy === "model_batch") used += 1;
+    used += Number(round.retries) || 0;
+  }
+  return used;
+}
+
+// 第一次空回值不值得重打一次：快速空回（含 429）、不是超时、预算和次数都还够。
+function shouldRetryUtterance({ outcome, elapsedMs, debate, index }) {
+  if (!outcome || outcome.timedOut || outcome.value) return false;
+  if (!Number.isFinite(elapsedMs) || elapsedMs >= RETRY_FAST_MS) return false;
+  const used = callBudgetUsed(debate);
+  if (used >= RETRY_CALL_GATE) return false;
+  const retriesUsed = (Array.isArray(debate?.rounds) ? debate.rounds : [])
+    .reduce((sum, round) => sum + (Number(round?.retries) || 0), 0);
+  if (retriesUsed >= RETRY_MAX_PER_GAME) return false;
+  if (used >= RETRY_TIGHT_GATE && !MINE_ROUNDS.includes(Number(index) || 0)) return false;
+  return true;
+}
+
+// 后端无状态：所有「已用」都从 debate.rounds 反推（绝不往 debate 上挂 Set/Map——
+// 序列化后变 {}，下一轮 has() 直接炸，这个坑已经踩过一次）。
+function roundLedger(debate) {
+  const ledger = { ammo: {}, fallbackKeys: [], speech: {}, lastShell: {}, lastAnyShell: "" };
+  const rounds = Array.isArray(debate?.rounds) ? debate.rounds : [];
+  const collect = (item) => {
+    if (!item) return;
+    if (item.ammoUsed) ledger.ammo[item.ammoUsed] = (ledger.ammo[item.ammoUsed] || 0) + 1;
+    if (item.fallbackKey) {
+      ledger.fallbackKeys.push(item.fallbackKey);
+      // 这个人上一句用的是哪个壳：同一壳不许连用（否则「聊X之前先看现实」会连出四句）
+      const shellId = String(item.fallbackKey).split("|")[0];
+      if (item.attacker) ledger.lastShell[item.attacker] = shellId;
+      // 上一轮（不管谁说）用的是哪个壳：隔一句就撞同一个壳，照样像复读
+      ledger.lastAnyShell = shellId;
+    }
+    // 这个人已经说过几次：壳的轮换起点用它，不然隔一轮才说一句的人永远只用同两个壳
+    if (item.attacker) ledger.speech[item.attacker] = (ledger.speech[item.attacker] || 0) + 1;
   };
-  const stand = stripListMarkers(takeClause(mine.length ? mine[(index - 1) % mine.length] : attacker.neverYield, 16))
-    || takeClause(toAffirmative(attacker.neverYield), 16);
-  // 「他听到的半句」优先用碎片（这正是产品在讲的「抢话」），没有碎片才退回对方最短那句
-  const heardSource = (received.fragments || []).filter(Boolean).join("，")
-    || (theirs.length ? theirs[index % theirs.length] : pickSharpQuote(target));
-  const heard = stripListMarkers(takeClause(heardSource, 12));
-  // 句式黑名单（用户点名的「接话腔」一律不用）：XX我认 / 我不认 / 我接住了 / 我认领。
-  // 这六个句式只做「短评反驳」，不给自己判分、不接梗。
-  const patterns = [
-    `${stand}。你说的${heard}，这事我不同意。`,
-    `${heard}？我不这么看：${stand}。`,
-    `别的不说，${stand}——${heard}这条撑不起来。`,
-    `你只提${heard}，可${stand}，麻烦就在这儿。`,
-    `${heard}听着顺，真正的坑是${stand}。`,
-    `${stand}。跟${heard}正好相反。`,
-  ];
-  const text = patterns[(index - 1) % patterns.length];
+  for (const round of rounds) {
+    collect(round);
+    for (const extra of Array.isArray(round?.extras) ? round.extras : []) collect(extra);
+  }
+  return ledger;
+}
+
+// 弹药轮换：这场还没用过的先上，用过一次的排后面（同一句全场最多 2 次）。
+// 模型句和兜底句共用这一份顺序，所以两边不会各自挑同一条。
+function orderAmmoByUsage(ammoList, ledger) {
+  return [...ammoList].sort((a, b) => (ledger.ammo[a.text] || 0) - (ledger.ammo[b.text] || 0));
+}
+
+// 主发言的出口质检：模型句与兜底句走同一套（用户硬约束：降级出来的句子也要被审）。
+// 三条判据就是发言合同的第 3 条：不命中禁用词、字数 [15, 50]、不以逗号/顿号/连接词结尾。
+const BANNED_SAY = /(?:漏给你的半句|漏给我的那半句|漏给我的半句|我认(?![可识真为同])|我不认(?![同可识真为])|我接住了|接住了|我记着|这条撑不起来|这句站不住|别的不说|先说结论|这说明|恰恰证明|本质上|换言之|综上|说到底)/u;
+const SAY_TAIL_JUNK = /(?:[，,、；;：:]|但是|但|因为|所以|而且|如果|虽然|尽管|不过|然后|就是|和|跟)$/u;
+
+function auditSay(text) {
+  const body = String(text || "").trim();
+  if (body.length < SAY_MIN) return { ok: false, reason: "short" };
+  if (body.length > UTTERANCE_MAX) return { ok: false, reason: "long" };
+  if (BANNED_SAY.test(body)) return { ok: false, reason: "banned" };
+  if (SAY_TAIL_JUNK.test(body)) return { ok: false, reason: "tail" };
+  return { ok: true };
+}
+
+// 规则抽「对方这句话里最该接的那个词」（2–8 字的完整词/短句，零调用）。
+// 为什么需要它：碎片是删出来的残句，模型抓不住；给一个真词，它才知道该怼哪儿。
+const HOOK_STOPWORDS = Object.freeze([
+  "这个", "那个", "我们", "你们", "他们", "什么", "怎么", "那么", "这样", "那样",
+  "就是", "不是", "可以", "应该", "一个", "没有", "知道", "觉得", "其实", "因为",
+  "所以", "但是", "如果", "还是", "已经", "自己", "现在", "时候", "地方", "东西",
+  "事情", "问题", "一直", "真的", "反正", "难道", "只是", "还有", "然后", "这种",
+  "那种", "有点", "比较", "非常", "特别", "可能", "需要", "当然",
+]);
+// 曾经的「带否定/情态的短窗口」兜底档已删除：它抽出来的都是半截词，宁可不指
+const HOOK_SIGNAL = /[不没别莫]|必须|应该|千万/u;
+// 以情态/否定/连接开头的分句是「谓语」，当靶词读起来别扭（「该裸辞先放一边」），降一档
+const HOOK_MODAL_START = /^[该应别不就才也还只先最很更又再都可可能会要得如若而并且却正反而与跟和但]/u;
+// 跨词片段常以虚词开头（「争到不加班」里的「到不加班」），这种当靶词读着别扭
+const HOOK_FUNCTION_START = /^[到的了是把被给对从在跟由向于当与和但]/u;
+// 结尾也是虚词的窗口同样是半截词（「职场不」「都是」），一起降档
+const HOOK_FUNCTION_END = /[不没的了是把被给对从在跟由向于当与和但也都没就才又一个这那他她我你]$/u;
+
+// 选靶词的四层优先级（每一层都能独立读懂，绝不用窗口硬凑）：
+//   ① 两边都用过的共同短语（2–5 字）—— 这道题里的真词（裸辞 / 加班 / 工作量）；
+//   ② ≤5 字的完整短分句（「实在受不了」）；
+//   ③ 6–8 字的完整分句；
+//   ④ 带否定/情态的 2–3 字窗口，兜底。
+// sharedText 就是这位答主自己的原帖正文。
+// 一个片段在某段文字里出现了几次（靶词打分用：真词会反复出现）
+function countOccurrences(text, piece) {
+  const body = String(text || "");
+  const key = String(piece || "");
+  if (!body || !key) return 0;
+  let count = 0;
+  let from = 0;
+  while (true) {
+    const at = body.indexOf(key, from);
+    if (at < 0) break;
+    count += 1;
+    from = at + key.length;
+    if (count >= 10) break;
+  }
+  return count;
+}
+
+function extractOpponentHook(text, sharedText = "") {
+  const body = String(text || "").replace(/\s+/gu, "");
+  if (!body) return "";
+  const shared = String(sharedText || "").replace(/\s+/gu, "");
+  const clauses = body.split(/[。！？；;，,、]/u).map((item) => item.trim()).filter((item) => item.length >= 2);
+  const hasStopword = (value) => HOOK_STOPWORDS.some((word) => value.includes(word));
+  const scored = [];
+  for (const clause of clauses.slice(0, 4)) {
+    // ① 两边都用过的共同短语：这是这道题里的真词（裸辞 / 加班 / 工作量），最像人话
+    if (shared) {
+      for (let size = 5; size >= 2; size -= 1) {
+        for (let i = 0; i + size <= clause.length; i += 1) {
+          const window = clause.slice(i, i + size);
+          if (!/^[\u4e00-\u9fa5]+$/u.test(window)) continue;
+          if (hasStopword(window)) continue;
+          if (!shared.includes(window)) continue;
+          // 一个词在两句里出现得越多，越可能是真词；跨词片段通常只出现一两次
+          const repeat = countOccurrences(body, window) + countOccurrences(shared, window);
+          const bonus = Math.min(12, repeat * 3);
+          const penalty = HOOK_FUNCTION_START.test(window) || HOOK_MODAL_START.test(window)
+            || HOOK_FUNCTION_END.test(window) ? 40 : 0;
+          if (size >= 3) scored.push({ window, score: 100 + size * 2 + bonus - penalty });
+          else scored.push({ window, score: 70 + bonus - penalty });
+        }
+      }
+    }
+    // ② 完整的短分句（≤5 字最好用，6–8 字次之；以情态/否定开头的降一档）
+    if (clause.length <= 8 && !hasStopword(clause)) {
+      const base = clause.length <= 5 ? 55 : 40;
+      const penalty = HOOK_MODAL_START.test(clause) || HOOK_FUNCTION_START.test(clause) ? 25 : 0;
+      scored.push({ window: clause, score: base - penalty });
+    }
+    // ③ 半截词不入选：这一档原来会把「职场不 / 都是 / 下一」这种窗口当前靶词，
+    // 屏幕上就是「聊职场不之前先看现实」。宁可返回空（壳会改用不需要靶词的四个壳）。
+  }
+  // 及格线：扣完分的半截词（「都是」42 分）宁可不要 —— 空靶词时壳会改用不需要它的那四个
+  const HOOK_MIN_SCORE = 50;
+  if (scored.length === 0) return "";
+  // 只取最好的一个，不轮换：为了换词去用「下一 / 在受不」这种碎片，屏幕上比复读还难看。
+  // 句子的变化交给壳和弹药（这两个都在轮换），靶词只负责「说对那个词」。
+  scored.sort((a, b) => b.score - a.score || b.window.length - a.window.length);
+  return scored[0].score >= HOOK_MIN_SCORE ? scored[0].window : "";
+}
+
+// 弹药只来自这位答主自己的原帖正文（不是模型归纳出来的 claim，也不是别人的话）。
+// 优先顺序：source.postText（refineCamps 带过来的真实正文）→ corpus 里同一篇 → 卡面 summary。
+// 只有「没有语料」的老数据/手工拼的 debate 才会走到最后一步。
+function attackerTexts(persona, debate = null) {
+  const out = [];
+  const postText = String(persona?.source?.postText || "").trim();
+  if (postText) out.push(postText);
+  const id = String(persona?.source?.contentId || "");
+  const rows = Array.isArray(debate?.corpus) ? debate.corpus : [];
+  const hit = id ? rows.find((row) => row && String(row.contentId) === id && row.text) : null;
+  if (hit) out.push(String(hit.text));
+  if (out.length === 0) {
+    const summary = String(persona?.source?.summary || "").trim();
+    if (summary) out.push(summary);
+  }
+  return out;
+}
+
+// 挑弹药：规则切 0 调用。
+//   ① 必须是原帖真子串；② 不许和对方整句有 8 字以上的连续重合（发言合同第 2 条）；
+//   ③ 优先这一派独有的说法（extractExclusiveNgrams），再按和靶词的重合度排（rankAmmo）。
+// rankAmmo 给出的 overlap 是「要不要用攻击壳」的判据：交集 0 时只能用事实壳，否则跑题。
+function pickAmmo(attacker, { targetText = "", hook = "", debate = null } = {}) {
+  const own = attackerTexts(attacker, debate);
+  if (own.length === 0) return [];
+  const raw = extractCampAmmoFromPosts(own, { limit: 8 }).filter((item) => {
+    if (!own.some((text) => text.includes(item.text))) return false;
+    if (targetText && longestCommonRun(item.text, targetText).length > 8) return false;
+    return true;
+  });
+  if (raw.length === 0) return [];
+  const exclusive = extractExclusiveNgrams(own, [targetText], { limit: 6 });
+  const ranked = rankAmmo(raw, [hook]);
+  const exclusiveHits = exclusive.length
+    ? ranked.filter((item) => exclusive.some((gram) => item.text.includes(gram)))
+    : [];
+  return exclusiveHits.length >= 2 ? exclusiveHits : ranked;
+}
+
+function buildFallbackUtterance({ attacker, received, hook = "", ammoList = [], debate = null }) {
+  const clean = (value) => stripListMarkers(String(value || "").replace(/[：:，,、；;。！？\s]+$/u, "").trim());
+  const fragments = (received.fragments || []).map((item) => clean(item)).filter(Boolean);
+  // 靶词 X：优先规则抽出来的那个实词（2–5 字，保证和对方原话有连续重合），其次碎片里最长的一片
+  const rawSpot = clean(hook)
+    || [...fragments].sort((a, b) => b.length - a.length)[0]
+    || clean(attacker.headline || attacker.claim || "").slice(0, 5)
+    || "这点";
+  const spot = rawSpot.length > 8 ? rawSpot.slice(0, 8) : rawSpot;
+  // 素材 Y：弹药（原帖真子串，同一句全场最多用 2 次）；空池才退回对方碎片。
+  // D14：绝不退回 campClaim——「复述自己的观点」正是用户骂的那个毛病。
+  const ledger = roundLedger(debate);
+  const usableAmmo = orderAmmoByUsage(ammoList, ledger)
+    .map((item) => item.text)
+    .filter((text) => (ledger.ammo[text] || 0) < 2);
+  const materials = usableAmmo.length ? usableAmmo : fragmentMaterials(fragments);
+  // 与靶词交集为 0 → 只能走事实壳（攻击壳配上无关弹药立刻跑题，见第一批细节 3）
+  const overlap = ammoList.length ? ammoList[0].overlap : 0;
+  const hasSpot = Boolean(clean(hook));
+  let shells = overlap > 0 ? [...ATTACK_SHELLS, ...FACT_SHELLS] : [...FACT_SHELLS];
+  // 指不出对方哪个词时（对方那句全是虚词），只用不需要靶词的壳：
+  // 硬从碎片里截 8 个字当靶词，屏幕上就是「聊往往一拖就是大半之前先看现实」。
+  if (!hasSpot) shells = shells.filter((shell) => !shell.usesSpot);
+  if (shells.length === 0) shells = FACT_SHELLS.filter((shell) => !shell.usesSpot);
+  // 起点 = 这个人已经说过几次（既能让壳轮流用，又不依赖服务端状态）；
+  // 上一句用过的那个壳排到最后，免得连着两句一个腔调。
+  const base = ledger.speech[attacker.personaId] || 0;
+  const rotated = shells.map((_, offset) => shells[(offset + base) % shells.length]);
+  const lastShell = ledger.lastShell[attacker.personaId];
+  const order = rotated.filter((shell) => shell.id !== lastShell && shell.id !== ledger.lastAnyShell);
+  if (order.length === 0) order.push(...rotated);
+  let chosen = null;
+  for (const shell of order) {
+    for (const material of materials) {
+      // 正向壳（得这么算 / 说白了）要的是「一句带态度的话」，配名词短语会读成病句
+      if (shell.needsStance && hasSpot && !isStanceAmmo(material)) continue;
+      const text = composeShell(shell, spot, material);
+      if (!auditSay(text).ok) continue;
+      const key = `${shell.id}|${material}`;
+      if (ledger.fallbackKeys.includes(key)) continue; // 同一个壳 + 同一句弹药不连用
+      chosen = { text, key, material };
+      break;
+    }
+    if (chosen) break;
+  }
+  // 全都用过 / 全都不合格：宁可重复一句能读的，也不能没话说
+  if (!chosen) {
+    const material = materials[0] || "";
+    const claim = clean(attacker.why) || clean(attacker.headline) || clean(attacker.claim) || "先按我说的算";
+    chosen = {
+      text: material ? composeShell(order[0], spot, material) : `${spot}这事我不改，${claim}。`,
+      key: material ? `${order[0].id}|${material}` : "claim",
+      material,
+    };
+  }
   return {
-    text,
-    guessedClaim: `他听成：${extremize(received.fragments[0] || heard)}`,
-    restatement: `${stand}。`,
-    synthetic: true, // 模板生成，非真人原话；下一轮不得据此切碎片
+    text: chosen.text,
+    // 兜底句的「他听成」沿用规则拼：字段保留在数据里，不上屏（D11）
+    guessedClaim: `他听成：${extremize(fragments[0] || "")}`,
+    restatement: `${clean(attacker.headline || attacker.claim || "")}。`,
+    synthetic: true, // 壳生成的句子；下一轮不得据此切碎片（切了就是复读嵌套）
+    fallbackKey: chosen.key,
+    // 可切取的那半截：句壳前缀不许被对手切走（否则「聊X之前先看现实」会被当成对方的话），
+    // 但**原帖弹药**要放出来——连环 429 时对手依然能咬住真实论点反击（第二批拍板）。
+    ...(chosen.material && ammoList.some((item) => item.text === chosen.material)
+      ? { ammoUsed: chosen.material, cuttable: chosen.material }
+      : {}),
   };
 }
 
-// 挑对方「最刺眼」的一句：取最短 quote（越短越像口号，越好攻击）
-function pickSharpQuote(persona) {
-  const quotes = (persona.quotes || []).map((quote) => quote.text).filter(Boolean);
-  if (quotes.length === 0) return persona.belief || persona.stanceLabel || "这点";
-  return [...quotes].sort((a, b) => a.length - b.length)[0];
-}
-
-// 把 neverYield 改写成肯定语气重申；只去句末标点，不新增事实
-function toAffirmative(neverYield) {
-  const text = typeof neverYield === "string" ? neverYield.trim() : "";
-  return text.replace(/[。！？]$/u, "") || "这点不能退";
-}
 
 // 把碎片极端化成「他听成的版本」，模拟误读；只加语气词，不改碎片本体。
 // 坑：碎片常是半截话（「还有很大一部」），无脑套「所有情况都X」会得到病句
@@ -1647,8 +2205,6 @@ function lastRealUtteranceTextSafe(target) {
   return typeof quote === "string" ? quote : "";
 }
 
-// 组织给模型的提示词：喂进我方原话与听到的残缺碎片，强调只能用原话
-// 导出以便自检：保证「不传情景」时产出与改造前逐字节相同
 // 小模型会跟着输入的语域走：喂整句书面原话，它就写书面整句。
 // 所以这里只喂 12–18 字的短片段，并把字段名换成口语（避免它把标签念进正文）。
 function shortenQuote(text, max = 18) {
@@ -1659,19 +2215,36 @@ function shortenQuote(text, max = 18) {
   return (atPunct ? atPunct[0] : cut).replace(/[，,、；;]+$/u, "");
 }
 
-// logic = true：前两轮讲道理，不切碎片、不抠字眼
-export function buildLlmPrompt(attacker, received, scenario = null, { logic = false, targetText = "", question = "", replyToUser = false } = {}) {
+// 组织给模型的提示词。第一批的改动（都是为了治「复读」）：
+//   ① 分阶段：第 1–3 轮给对方的完整上句，第 4–16 轮只给碎片 + 一个靶词（D10）；
+//   ② 多给一样东西：这位答主原帖里的真事实（弹药）——没有新料，模型只能复述自己；
+//   ③ 真人提问（replyToUser）时无条件下发对方的完整原话。
+// 导出以便自检：保证「不传情景」时产出与改造前逐字节相同
+export function buildLlmPrompt(attacker, received, scenario = null, { logic = false, targetText = "", question = "", replyToUser = false, stage = "full", hook = "", ammo = [] } = {}) {
   const mine = (attacker.quotes || []).map((quote) => shortenQuote(quote.text)).filter(Boolean).slice(0, 3).join(" / ");
   // 碎片筛选：优先 ≥6 字、能读懂的；实在没有再退回原碎片（避免「别借」这种残片让模型抓瞎）
   const rawFragments = (received.fragments || []).map((f) => String(f || "").trim()).filter(Boolean);
   const readable = rawFragments.filter((f) => f.length >= 6);
   const chosen = (readable.length ? readable : rawFragments).map((f) => shortenQuote(f, 14)).filter(Boolean);
   const fragments = chosen.join(" / ");
+  const fullText = shortenQuote(targetText || fragments, replyToUser ? 80 : 60);
   const lines = [
     `你知道的事（别整句复述）：${mine}`,
-    logic ? `对方的完整观点：${shortenQuote(targetText || fragments, 40)}` : `对方那头漏给你的半句：${fragments}`,
-    `你死不让的一点：${attacker.neverYield}`,
   ];
+  if (replyToUser) {
+    // 真人提问时无条件给完整原话：锯成碎片去回一句，用户一眼看出没在回答他
+    lines.push(`对方（真人读者）的完整原话：${fullText}`);
+  } else if (logic || stage === "full") {
+    lines.push(`对方的完整观点：${fullText}`);
+  } else {
+    lines.push(`对方刚才漏出来的词：${fragments}`);
+    if (hook) lines.push(`他那句话里你抓到的那个词：${hook}`);
+  }
+  lines.push(`你死不让的一点：${attacker.neverYield}`);
+  if (ammo.length) {
+    // 只给事实，不给句式：句式一给，弱模型就照抄（D7）
+    lines.push(`你手上的事实（原帖原话，能直接用，别改成书面语）：${ammo.join(" / ")}`);
+  }
   // 主问题锚：用户实测过整场从「要不要辞职开店」滑成「铺面租金涨不涨」，四个 AI 聊成一锅粥。
   if (question) {
     lines.push(`主问题（只许围绕它吵，不许把话题缩成房租/中介这类细节）：${String(question).slice(0, 60)}`);
@@ -1690,12 +2263,13 @@ export function buildLlmPrompt(attacker, received, scenario = null, { logic = fa
   // 情景问卷（可选）：只在有值时追加
   if (scenario) lines.push(`读者处境（只作背景，不许编造）：${scenario}`);
   lines.push(
-    logic
-      ? "先讲理：给出你自己的理由或具体例子，正面反驳对方这个观点；不要复述题目、不要抠字眼。25 字左右，只输出 JSON。"
-      : "回一句嘴：口语、25 字左右，必须带上「漏给你的半句」里的原词；只输出 JSON。",
+    logic || stage === "full"
+      ? "正面回他：说清你反对他哪句、你自己主张什么、凭什么。口语，25–50 字，只输出 JSON。"
+      : "回一句嘴：口语、25–50 字，必须带上「对方刚才漏出来的词」里的原词；只输出 JSON。",
   );
   return lines.join("\n");
 }
+
 
 // ===================== 批量盖章（每 4 轮一次，一次审 4 句） =====================
 // 为什么改成批量：官方接口自限 20 次/分钟，一局 16 轮若每轮都叫裁判，
@@ -1717,20 +2291,41 @@ async function stampBatch(items, llm, budgetMs) {
   const texts = items.map((item) => String(item.text || ""));
   const lines = items.map((item, i) => {
     const signals = detectFallacies({ text: texts[i] }, { text: item.heard || "" }).map((c) => c.fallacy);
-    // 对方还没开过口的那几句，明确告诉裁判「这两类不可能成立」，免得它凭句式硬判
-    const opening = item.hasPrevious ? "" : "（对方还没发言：不能判稻草人、红鲱鱼）";
-    return `【${i + 1}】发言：${texts[i]}${opening}\n　　规则初筛线索：${signals.length ? signals.join("、") : "无"}`;
+    // 对方还没开过口的那几句，明确告诉裁判「不能判稻草人」，免得它凭句式硬判
+    const opening = item.hasPrevious ? "" : "（对方还没发言：不能判稻草人）";
+    return [
+      `【${i + 1}】发言：${texts[i]}${opening}`,
+      item.oppText ? `　　对方刚才说的那句：${String(item.oppText).slice(0, 120)}` : "",
+      `　　规则初筛线索：${signals.length ? signals.join("、") : "无"}`,
+    ].filter(Boolean).join("\n");
   });
   const outcome = await withDeadline(
     llm({ system: buildFallacyBatchSystem(items.length), user: lines.join("\n") }),
     budgetMs,
   );
   const parsed = outcome.timedOut ? null : parseFallacyBatchAnswer(outcome.value, texts);
-  const results = parsed || items.map((item) => detectFallacies({ text: item.text }, { text: item.heard || "" }));
-  // 兜底再筛一遍：开场句上的稻草人/红鲱鱼一律丢掉（模型也可能不听劝）
-  return results.map((stamps, i) => (items[i] && items[i].hasPrevious
-    ? stamps
-    : (stamps || []).filter((stamp) => stamp.fallacy !== "稻草人" && stamp.fallacy !== "红鲱鱼")));
+  // 裁判没答上来：退回确定性规则盖章（这些章没有 why，是「保底召回」，不进闸门）
+  if (!parsed) {
+    // 裁判没答上来：只盖「硬证据」章（strict）——兜底句、稻草人一律不盖
+    return items.map((item) => {
+      const stamps = detectFallacies(
+        { text: item.text, synthetic: Boolean(item.synthetic) },
+        { text: item.heard || "" },
+        { strict: true },
+      );
+      return item && item.hasPrevious ? stamps : stamps.filter((stamp) => stamp.fallacy !== "稻草人");
+    });
+  }
+  // 双源吸附 + 闸门（D9）：evidence 吸附回说话人原句、why ≥ 8 字且不复述谬误名、
+  // 稻草人额外要求 distortFrom 吸附回对方原句。任何一条不成立，这个章就不盖。
+  return parsed.map((stamps, i) => {
+    const item = items[i] || {};
+    const gated = (stamps || []).filter((stamp) => gateStamp(stamp, {
+      text: item.text || "",
+      oppText: String(item.oppText || item.heard || ""),
+    }).ok);
+    return item.hasPrevious ? gated : gated.filter((stamp) => stamp.fallacy !== "稻草人");
+  });
 }
 
 // ===================== 主持人抛新弹药（防腻，零模型调用） =====================
@@ -1742,11 +2337,18 @@ const MODERATOR_EVERY = 4;
 
 function buildModeratorDrop(debate, index) {
   if (!Number.isFinite(index) || index < 5 || index % MODERATOR_EVERY !== 1) return null;
-  const seats = ((debate.stance && debate.stance.sidelines) || []).filter((seat) => seat && seat.text);
+  const prop = (debate.stance && debate.stance.proposition) || {};
+  // 用「主问题」当锚：对象词是抽象类别（创业/考研），标题里往往根本不出现
+  const anchor = String(prop.question || debate.topicQuery || prop.object || "");
+  const seats = ((debate.stance && debate.stance.sidelines) || [])
+    .filter((seat) => seat && seat.text)
+    // 观众席里混着「别的题」的原话（真实事故：聊躺平，抛出来一句瑞士建筑师工时最长）。
+    // 先做对齐：标题或正文至少要能和主问题对上，别题的原话一律不抛。
+    .filter((seat) => onTopicSeat(seat, anchor));
   if (seats.length === 0) return null;
   const used = (debate.rounds || []).filter((round) => round && round.moderator).length;
   const pick = seats[used % seats.length];
-  const quote = String(pick.text).replace(/[，,。！？\s]+$/u, "").slice(0, 30);
+  const quote = takeReadableQuote(String(pick.text), 30);
   if (!quote) return null;
   // 注意：不许写成「这话谁认」——用户明确禁止「XX谁认 / XX我认」这类接话腔。
   // 要表态就说「同意 / 认可」，主持人只负责把没人接的料摆出来，不替别人表态。
@@ -1759,8 +2361,45 @@ function buildModeratorDrop(debate, index) {
   };
 }
 
+// 这句话和主问题是不是在说同一件事：对象词命中，或者至少有两个连续汉字重合。
+// 宁可少抛一条弹药，也不要让「这哪来的」出现在用户脸上。
+// 这条原话是不是这一场这道题里的。
+// 老数据没有 title（截取时还没这个字段），所以两道关：标题对得上 或 正文对得上，任一成立就算。
+// 真实事故被这两道关拦下的：聊「躺平」，抛出来一句「瑞士的建筑师工时最长」。
+function onTopicSeat(seat, question) {
+  if (!question) return true;
+  const title = String((seat && seat.title) || "").trim();
+  if (title && sharesTopic(title, question)) return true;
+  return sharesTopic(String((seat && seat.text) || ""), question);
+}
+
+function sharesTopic(text, anchor) {
+  const clean = (value) => String(value || "").replace(/[^\u4e00-\u9fa5]/gu, "");
+  const body = clean(text);
+  const key = clean(anchor);
+  if (!body || !key) return true; // 没锚就不筛，别把功能关死
+  if (key.length >= 2 && body.includes(key.slice(0, 2))) return true;
+  for (let i = 0; i + 2 <= key.length; i += 1) {
+    if (body.includes(key.slice(i, i + 2))) return true;
+  }
+  return false;
+}
+
+// 抛出去的必须是「读得完的一句」，不能是切到一半的残句。
+function takeReadableQuote(text, max = 30) {
+  const body = String(text || "").replace(/\s+/gu, " ").trim();
+  if (!body) return "";
+  const first = body.match(/^[^。！？!?]{6,}/u);
+  const clause = first ? first[0] : body;
+  if (clause.length <= max) return clause.replace(/[，,、；;：:\s]+$/u, "").trim();
+  // 超长就退到最后一个标点，实在没有才硬切
+  const cut = body.slice(0, max + 1).replace(/[，,、；;：:.][^，,、；;：:.]*$/u, "").replace(/[，,、；;：:\s]+$/u, "");
+  if (cut.length >= 8) return cut;
+  return body.slice(0, max).replace(/[，,、；;：:\s]+$/u, "");
+}
+
 // 盖章。
-// 模板模式（无模型）：仍用「规则确定性判定」，命中即盖。
+// 模板模式（无模型）：仍用「确定性规则判定」，命中即盖。
 // 模型模式：改为「每轮一次调用，让裁判从 8 个名字里选一个或选无」。
 //   原因见 docs/真实数据验证报告.md：真模型的表达太自由，几乎不用「要么…要么」这类固定句式，
 //   规则前置筛的召回率实测为 0/8 轮。印章是本产品核心卖点，召回优先于省调用。
@@ -1770,7 +2409,7 @@ async function stampFallacies(utterance, debate, targetId, llm, received = null,
   // 红鲱鱼的对照基准必须是「它实际收到的碎片」——攻击方只看到碎片，
   // 用对方完整发言当基准会导致「回应了碎片也算偏题」的系统性误判。
   if (typeof llm !== "function") {
-    return detectFallacies(utterance, { text: heard || lastUtteranceText(debate, targetId) });
+    return detectFallacies(utterance, { text: heard || lastUtteranceText(debate, targetId) }, { strict: true });
   }
   const text = String(utterance?.text || "");
   if (!text) return [];
@@ -1788,7 +2427,10 @@ async function stampFallacies(utterance, debate, targetId, llm, received = null,
   if (outcome.timedOut) return []; // 裁判超预算就不盖章，绝不影响本轮发言
   const answer = outcome.value;
   const stamp = parseFallacyAnswer(answer, text);
-  return stamp ? [stamp] : [];
+  if (!stamp) return [];
+  // 和批量裁判同一套闸门：证据吸附回原句、why ≥ 8 字、稻草人要指得出对方被歪曲的词
+  const oppText = heard || lastUtteranceText(debate, targetId);
+  return gateStamp(stamp, { text, oppText }) .ok ? [stamp] : [];
 }
 
 // 解析裁判输出：名字必须在 8 个之内，证据必须是原句子串；不合法就当作「无」
@@ -1876,6 +2518,13 @@ async function dispatch(route, payload) {
     if (typeof engine.suggestUserStance !== "function") return { ok: false, reason: "unsupported" };
     return engine.suggestUserStance(debate, profile && typeof profile === "object" ? profile : {});
   }
+  if (route === "/api/debate/constraint-report") {
+    // 结算汇总：一局只问一次，对话中不打标
+    const { debate } = payload || {};
+    const engine = getEngine();
+    if (typeof engine.constraintReport !== "function") return { ok: false, reason: "unsupported" };
+    return engine.constraintReport(debate);
+  }
   if (route === "/api/debate/rebuttals") {
     // 用户点「我来当反方」才生成参考反驳：按需 1 次调用，不点不花钱
     const { debate } = payload || {};
@@ -1886,7 +2535,7 @@ async function dispatch(route, payload) {
   if (route === "/api/debate/challenge") {
     // 共识局的出口：用户当孤胆反方强行开战。
     // 这里一次把「建局面 + 第一轮」都做完，前端拿到就能直接上舞台，不用再点一下「下一轮」。
-    const { debate, claim, why, cond, stance: userStance } = payload || {};
+    const { debate, claim, why, cond, constraints, stance: userStance } = payload || {};
     if (!debate || !Array.isArray(debate.personas)) {
       throw new HttpError(400, "invalid_params", "缺少 debate，或 debate.personas 不是数组");
     }
@@ -1901,6 +2550,13 @@ async function dispatch(route, payload) {
         ? { claim: userStance.claim, why: userStance.why || why || "", cond: userStance.cond || cond || "" }
         : { claim, why: why || "", cond: cond || "" };
       started = engine.startChallenge(debate, mine);
+      // 约束挂在这一局上：批量裁判会顺手判「这条论据对你成立吗」，但**不影响血条**
+      if (Array.isArray(constraints)) {
+        started.constraints = constraints
+          .filter((item) => item && item.text)
+          .slice(0, 2)
+          .map((item) => ({ text: String(item.text).slice(0, 30), from: String(item.from || "").slice(0, 20) }));
+      }
     } catch (error) {
       if (error instanceof RangeError) throw new HttpError(400, "invalid_claim", error.message);
       throw error;

@@ -392,6 +392,17 @@ export function createApiServer({ config = readConfig(), service, webService, us
           const posts = result.posts.map((post, i) => ({ ...post, ...descriptions[i] }));
           json(res, 200, { ...result, stance_batch: stance.register(query, posts), posts: sortSearchItems(posts, sort), sort: sort === "match" ? "default" : sort, default_compare_tab: "timeline" });
         }
+      } else if (route === "/api/posts/entry") {
+        // 从某一篇知乎内容（回答 / 文章）直接进工作台时，按地址把这一篇找回来；
+        // 找不到就把同问题下的其他回答作为 siblings 带回去，保证观点概括不空。
+        const entryUrl = singleParameter(url.searchParams, "url");
+        if (!entryUrl || entryUrl.length > 500) {
+          throw new RequestError("url is required and must contain 1-500 characters");
+        }
+        const entryTitle = singleParameter(url.searchParams, "title") || "";
+        if (entryTitle.length > 300) throw new RequestError("title must be at most 300 characters");
+        const entryResult = await postsService.entry(entryUrl, entryTitle);
+        json(res, 200, { ...entryResult, meta: { ...entryResult.meta, mode: postsService.health().mode } });
       } else if (route.startsWith("/api/posts/") && !route.slice(11).includes("/")) {
         let id;
         try { id = decodeURIComponent(route.slice(11)); }

@@ -873,9 +873,31 @@ const DRAG_THRESHOLD = 8;
 const PET_PAD = 8;
 const PET_HOME_RIGHT = 18;
 const PET_HOME_BOTTOM = 12;
+/* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
+   backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
+   不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
+const PET_BUILD = "0.1.63";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
+/* 跟随鼠标时每一步走的像素（每 64ms 的基准步长）。
+   实际速率 = 这个基准 × 坐骑倍数，见 PET_RIDE_SPEED。 */
+const PET_FOLLOW_SPEED = 5.6;
+/* 坐骑的跟随速度倍数：不佩戴 1、滑板车 / 自行车 1.5、敞篷车 / 飞机 2、飞碟 3。
+   只按 id 查表 —— 不能用「有没有坐骑」一刀切，用户量的是每一档。 */
+const PET_RIDE_SPEED = {
+  "kick-scooter": 1.5,
+  "bicycle": 1.5,
+  "convertible": 2,
+  "airplane": 2,
+  "ufo": 3,
+};
+/* 会飞的坐骑：拖拽松手后不摔，直接飞回右下角并生气。
+   其余坐骑照旧掉落 → 落地摔疼 → 揉一揉 → 回家。 */
+const PET_FLY_RIDES = ["airplane", "ufo"];
+/* 飞回家时每一步的间隔与步长（比走路快，看起来是「飞」回去的） */
+const PET_FLY_STEP_MS = 34;
+const PET_FLY_STEP_PX = 16;
 
 const state = {
   query: "手里有 50 万，要不要辞职去开店？",
@@ -883,6 +905,9 @@ const state = {
   posts: [],
   contrasts: [],
   contrastDim: "",
+  /* 结果页的卡带来源提示：{ title, keyword, dismissed }。
+     只是提示，不写进 custom_angles，也不触发重新筛选。 */
+  cardSource: null,
   topics: [],
   topicId: "",
   topicKind: "",
@@ -1035,6 +1060,7 @@ const KW_FUNCTION = new Set([
   "里面", "方面", "情况", "时候", "地方", "东西", "自己", "我们", "你们", "他们",
   "现在", "已经", "一种", "一些", "一起", "一直", "一手", "不要", "没有",
   "之后", "之前", "以后", "以前", "然后", "为了", "对于", "关于", "通过",
+  "之间", "其中",
   "一个", "这种", "那种", "这样", "那样", "这么", "那么", "这个", "那个",
 ]);
 
@@ -1290,6 +1316,88 @@ function extractRankKeywords(query) {
     return posA - posB;
   });
   return covered.slice(0, 8);
+}
+
+/* ---------------- 卡带 → 用这张的关键词再探一次 ---------------- */
+
+/* 从一张收藏卡里抽关键词。顺序固定（用户 2026-12-02 指定）：
+     冲突点（不是「待补充」时）→ 总结各行 → 用户备注 → 条目正文
+   每段都走 extractRankKeywords 那一套（关键词字典 + 名词过滤 + 停用词），
+   保序去重，最多 4 个。全程纯规则，不调模型。 */
+const CARD_KEYWORD_MAX = 4;
+function extractCardKeywords(card) {
+  if (!card || typeof card !== "object") return [];
+  const clash = String(card.clash || "").trim();
+  const sources = [];
+  if (clash && clash !== "待补充") sources.push(clash);
+  for (const line of Array.isArray(card.summary) ? card.summary : []) sources.push(String(line || ""));
+  sources.push(String(card.note || ""));
+  for (const entry of Array.isArray(card.entries) ? card.entries : []) {
+    sources.push(String(entry && entry.text ? entry.text : ""));
+  }
+  const out = [];
+  const seen = new Set();
+  for (const text of sources) {
+    if (!text || !text.trim()) continue;
+    for (const word of extractRankKeywords(text)) {
+      const id = word.toLocaleLowerCase();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push(word);
+      if (out.length >= CARD_KEYWORD_MAX) return out;
+    }
+  }
+  return out;
+}
+
+/* 把卡带抽出的词放到关键词条最左，其余位置用这个问题默认抽出的词补齐（去重）。
+   只动 rankKeywords / defaultRankKeywords：两者一旦不同，
+   关键词条上的「恢复默认顺序」就会自己出现，符合「算用户调整过」。 */
+function primeCardKeywords(query, words) {
+  const defaults = extractRankKeywords(query);
+  const merged = [];
+  const seen = new Set();
+  for (const word of [...(words || []), ...defaults]) {
+    const id = String(word || "").toLocaleLowerCase();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    merged.push(word);
+  }
+  state.defaultRankKeywords = defaults.slice();
+  state.rankKeywords = merged;
+  state.keywordSourceQuery = String(query || "").trim();
+}
+
+/* 卡带正面那个按钮点下去之后的全部动作：
+   关卡带（由卡带那边做）→ 搜索框和当前问题换成卡的 title
+   → 走现有 startQuestionnaire 入口 → 抽出的词置顶关键词条
+   → 结果页视角条挂一枚「来自卡带：X」的来源芯片。
+   如果这个问题的问卷已经完成，就直接回结果页，不逼用户再填一遍。 */
+function replayFromCard(payload) {
+  const title = String((payload && payload.title) || "").trim().slice(0, 300);
+  if (!title) return false;
+  const words = (Array.isArray(payload && payload.keywords) ? payload.keywords : [])
+    .map(word => String(word || "").trim())
+    .filter(Boolean)
+    .slice(0, CARD_KEYWORD_MAX);
+  primeCardKeywords(title, words);
+  const source = words.length ? { title, keyword: words[0], dismissed: false } : null;
+  const input = $("search-input");
+  if (input) input.value = title;
+  const flow = questionnaireFlow;
+  if (flow && flow.complete && flow.query === title) {
+    commitCurrentQuestion(title);
+    state.cardSource = source;
+    renderResults();
+    showView("results");
+    return true;
+  }
+  /* startQuestionnaire 会同步走一遍 commitCurrentQuestion（换问题时清掉来源提示），
+     所以来源提示要等它跑完同步段再写回去。 */
+  const task = startQuestionnaire(title, { view: "results" });
+  state.cardSource = source;
+  void task;
+  return true;
 }
 
 function syncRankKeywords(query, force) {
@@ -1967,7 +2075,17 @@ function availableContrastDims(posts) {
 function selectedContrastDim(dims) {
   const found = (dims || []).find((dim) => dim.id === state.contrastDim);
   if (found) return found;
-  const prefer = [questionnaireFlow?.defaultTab || "timeline", "timeline"];
+  const prefer = [];
+  /* 从卡带再探过来、且用户没手动切过档：优先用卡带第一关键词当对照轴。
+     只是「优先」，找不到同名轴就退回原来的默认档。 */
+  const axis = questionnaireFlow && !questionnaireFlow.manualTab ? String(state.cardSource?.keyword || "") : "";
+  if (axis) {
+    const byAxis = (dims || []).find((dim) =>
+      String(dim.label || "").includes(axis) ||
+      (dim.sides || []).some((side) => String(side.label || "").includes(axis)));
+    if (byAxis) prefer.push(byAxis.id);
+  }
+  prefer.push(questionnaireFlow?.defaultTab || "timeline", "timeline");
   const pick = prefer.map((id) => (dims || []).find((dim) => dim.id === id)).find(Boolean) || (dims || [])[0] || null;
   state.contrastDim = pick ? pick.id : "";
   return pick;
@@ -1984,6 +2102,8 @@ function commitCurrentQuestion(raw) {
     state.selectedTags.clear();
     state.preferLived = false;
     state.contrastDim = "";
+    /* 换了问题就把上一张卡的来源提示摘掉；同一个问题（比如从卡带再探一次）保留 */
+    if (!state.cardSource || state.cardSource.title !== next) state.cardSource = null;
   }
   const title = $("results-query");
   if (title) revealQueryTitle(next, queryChanged);
@@ -2850,7 +2970,9 @@ function setBubble(text) {
   const el = $("pet-bubble");
   if (!el) return;
   el.textContent = text;
-  if (pet.mode === "goHome" && pet.sad) {
+  /* 摔疼之后闷头走回家：不说话。
+     但飞机 / 飞碟被拖拽后是「飞回家 + 生气」，这时候要留着气泡。 */
+  if (pet.mode === "goHome" && pet.sad && !pet.flyHome) {
     el.classList.add("hidden");
     return;
   }
@@ -3790,11 +3912,6 @@ const HUT_SHOP_FOODS = [
    价格按现实物价拉阶梯，全部不等价（美食 6..32 之上继续往上走）。
    素材是 64x64 像素图（web/hut/ui/），按原 16px 图的色素块重绘，边缘 1px 描边。 */
 const HUT_SHOP_SKINS = [
-  { id: "necktie", name: "领带", price: 26, intimacy: 2, src: "./hut/ui/necktie.png" },
-  { id: "hard-hat", name: "安全帽", price: 34, intimacy: 3, src: "./hut/ui/hard-hat.png" },
-  { id: "sun-hat", name: "遮阳帽", price: 42, intimacy: 4, src: "./hut/ui/sun-hat.png" },
-  { id: "cape-red", name: "红色短披风", price: 64, intimacy: 6, src: "./hut/ui/cape-red.png" },
-  { id: "cape-orange", name: "橙色短披风", price: 72, intimacy: 7, src: "./hut/ui/cape-orange.png" },
   { id: "hoodie-wine", name: "酒红连帽卫衣", price: 70, intimacy: 6, src: "./hut/ui/hoodie-wine.png" },
   { id: "hoodie-fog", name: "雾蓝连帽卫衣", price: 66, intimacy: 6, src: "./hut/ui/hoodie-fog.png" },
   { id: "sweater-apricot", name: "米杏圆领毛衣", price: 48, intimacy: 4, src: "./hut/ui/sweater-apricot.png" },
@@ -3808,62 +3925,39 @@ const HUT_SHOP_SKINS = [
   { id: "raincoat-yellow", name: "明黄色雨衣", price: 58, intimacy: 5, src: "./hut/ui/raincoat-yellow.png" }
 ];
 const HUT_SHOP_RIDES = [
-  { id: "skateboard", name: "滑板", price: 96, intimacy: 8, src: "./hut/ui/skateboard.png" },
   { id: "kick-scooter", name: "滑板车", price: 128, intimacy: 10, src: "./hut/ui/kick-scooter.png" },
   { id: "bicycle", name: "自行车", price: 186, intimacy: 14, src: "./hut/ui/bicycle.png" },
-  { id: "motorcycle", name: "摩托车", price: 328, intimacy: 22, src: "./hut/ui/motorcycle.png" },
-  { id: "car", name: "小汽车", price: 520, intimacy: 34, src: "./hut/ui/car.png" },
-  { id: "airplane", name: "灰银小飞机", price: 246, intimacy: 18, src: "./hut/ui/airplane.png" },
-  { id: "ufo", name: "灰银飞碟", price: 388, intimacy: 26, src: "./hut/ui/ufo.png" },
-  { id: "convertible", name: "雾蓝敞篷车", price: 496, intimacy: 32, src: "./hut/ui/convertible.png" }
+  { id: "convertible", name: "雾蓝敞篷车", price: 388, intimacy: 32, src: "./hut/ui/convertible.png" },
+  { id: "airplane", name: "灰银小飞机", price: 496, intimacy: 18, src: "./hut/ui/airplane.png" },
+  { id: "ufo", name: "灰银飞碟", price: 520, intimacy: 26, src: "./hut/ui/ufo.png" }
 ];
 
 /* 正面穿戴：坐标是 288x344 sprite 像素，left 以脚底中点为基准。
-   y 是贴图上边缘的 sprite y（脚底 y=335）。 */
-const HUT_WEAR_FRONT = {
-  "hard-hat": { w: 210, cx: 18, y: -70 },
-  "sun-hat": { w: 210, cx: 18, y: -77 },
-  "necktie": { w: 175, cx: 11, y: 105 },
-  "cape-red": { w: 240, cx: 11, y: 79 },
-  "cape-orange": { w: 240, cx: 11, y: 79 },
-  /* 滑板压在脚背上；汽车盖住下半身，只露头和上半身 */
-  "skateboard": { w: 250, cx: 11, y: 218 },
-  "car": { w: 337, cx: 22, y: 45 }
-};
+   y 是贴图上边缘的 sprite y（脚底 y=335）。
+   帽子 / 领带 / 披风 / 滑板 / 小汽车都已下架，现在没有「正面叠加」类道具，
+   表先留空；以后再加这类道具时往这里填，绘制侧不用改。 */
+const HUT_WEAR_FRONT = {};
 
 /* 侧视骑乘：ride 图是 400x400，地面线 y=400，画布中心 x=200。
    ax/ay 是侧视刘看山栅格左上角（1 格 = 8px）。 */
 const HUT_RIDE_SIDE = {
   "kick-scooter": { src: "./hut/ui/ride-kick-scooter.png", frames: 4, ax: 24, ay: 64, pedal: true, play: true, fps: 8, duration: 500, petSheet: true },
   "bicycle": { src: "./hut/ui/ride-bicycle.png", frames: 8, ax: 40, ay: 24, pedal: true, play: true, fps: 8, duration: 1000, petSheet: true },
-  "motorcycle": { src: "./hut/ui/ride-motorcycle.png", frames: 1, ax: 92, ay: 23, pedal: false },
   "airplane": { src: "./hut/ui/ride-airplane.png", frames: 7, ax: 32, ay: 64, pedal: true, play: true, fps: 9, duration: 778, petSheet: true },
   "ufo": { src: "./hut/ui/ride-ufo.png", frames: 5, ax: 24, ay: 56, pedal: true, play: true, fps: 9, duration: 556, petSheet: true },
   "convertible": { src: "./hut/ui/ride-convertible.png", frames: 1, ax: 32, ay: 144, pedal: false, petSheet: true }
 };
 
-/* 侧视时形象相对侧视锚点的偏移（单位 = 栅格格，1 格 8px） */
-const HUT_SKIN_SIDE = {
-  "hard-hat": { gx: 16, gy: -3, size: 112 },
-  "sun-hat": { gx: 15, gy: -4, size: 128 },
-  "necktie": { gx: 9, gy: 12, size: 64 },
-  "cape-red": { gx: 4, gy: 8, size: 144 },
-  "cape-orange": { gx: 4, gy: 8, size: 144 }
-};
+/* 侧视时形象相对侧视锚点的偏移（单位 = 栅格格，1 格 8px）。
+   同上：帽子 / 领带 / 披风已下架，表暂时为空。 */
+const HUT_SKIN_SIDE = {};
 
-/* 桌宠身上：96x117 的盒子，x 是左边距百分比，y 是上边距百分比，w 是宽度百分比 */
+/* 桌宠身上：96x117 的盒子，x 是左边距百分比，y 是上边距百分比，w 是宽度百分比。
+   帽子 / 领带 / 披风 / 滑板 / 汽车 / 摩托车已下架，只剩滑板车和自行车。 */
 const HUT_PET_WEAR = {
-  "hard-hat": { x: 50, y: -18, w: 57 },
-  "sun-hat": { x: 50, y: -25, w: 70 },
-  "necktie": { x: 50, y: 34, w: 67 },
-  "cape-red": { x: 50, y: 29, w: 65 },
-  "cape-orange": { x: 50, y: 29, w: 65 },
-  "skateboard": { x: 50, y: 76, w: 84 },
-  "car": { x: 50, y: 34, w: 110 },
   /* 桌宠没有侧视骑乘 sprite，用侧视车辆单体图盖住下半身 */
   "kick-scooter": { x: 50, y: 30, w: 78, src: "./hut/ui/side-kick-scooter.png" },
-  "bicycle": { x: 50, y: 26, w: 84, src: "./hut/ui/side-bicycle.png" },
-  "motorcycle": { x: 50, y: 22, w: 88, src: "./hut/ui/side-motorcycle.png" }
+  "bicycle": { x: 50, y: 26, w: 84, src: "./hut/ui/side-bicycle.png" }
 };
 
 const HUT_GEAR_KEY = "zhtan-hut-gear";
@@ -3971,12 +4065,17 @@ let hutIntimacy = 0;
 let hutGear = { skin: {}, ride: {} };
 let hutWorn = { skin: "", ride: "" };
 let hutLastFedAt = 0;
+/* 一次投喂最多夸几句、两句之间至少隔多久。投喂后 15 分钟窗口里如果每 45s 的
+   情绪轮询都命中，会连着冒十几次「胡萝卜真好吃」，所以加个上限和间隔。 */
+let hutFedHappySpoke = 0;
+let hutMoodSpokeAt = 0;
 let hutMoodTimer = 0;
 let hutEquipGranted = { skin: {}, ride: {} };
 let hutIdleTimer = 0;
 let hutIdleOn = false;
 let hutIdleLocked = false;
 let hutFeedTimer = 0;
+let hutFedPraiseTimer = 0;
 let hutShopCloseWait = null;
 let hutPackCloseWait = null;
 let hutShopNoticeTimer = 0;
@@ -4144,6 +4243,8 @@ function loadHutFedAt() {
 
 function markHutFed(item) {
   hutLastFedAt = Date.now();
+  /* 新的一口 = 重新给 15 分钟的「真好吃」窗口和夸人次数 */
+  hutFedHappySpoke = 0;
   try {
     localStorage.setItem(HUT_FED_KEY, String(hutLastFedAt));
     if (item && item.name) localStorage.setItem(HUT_FED_KEY + "-name", item.name);
@@ -4200,6 +4301,11 @@ function syncHutLive(name) {
   if (name === "hut") {
     syncHutCoins();
     syncHutIntimacy();
+    /* 每次进屋都站回「待机位」，不要沿用上次离开时的游走位置 —— 上次可能停在
+       最右边，一进门就说话气泡又被裁掉。 */
+    hutWanderX = HUT_WANDER_START_X;
+    hutWanderTargetX = HUT_WANDER_START_X;
+    hutWanderDir = 1;
     applyHutFoxX();
     startHutIdle();
     startHutWanderCycle();
@@ -5123,6 +5229,11 @@ function startHutIdle() {
   hutIdleSchedule(true);
 }
 
+/* ⚠️ 死代码：没有任何地方调用它，它依赖的 #hut-feed / #hut-feed-food 层在
+   index.html 里也已经不存在了。真正的投喂走 feedHutFood → dropHutFloorFood →
+   eatHutFloorFood（markHutFed 就在那里调）。**别再把投喂相关的记账加到这个函数里**，
+   加了不会生效 —— 「投喂后 2 小时不喊饿」这条规则就是因为只有这里调 markHutFed，
+   一直没生效过。留着只是为了不删掉那段跳跃动画的参考实现。 */
 function playHutFeed(item) {
   const layer = $("hut-feed");
   const img = $("hut-feed-food");
@@ -5262,7 +5373,7 @@ function hideHutSpeech() {
 function showHutSpeech(text, ms) {
   const box = $("hut-speech");
   const span = $("hut-speech-text");
-  if (!box || !span || !text) return;
+  if (!box || !span || !text) return false;
   span.textContent = text;
   box.hidden = false;
   box.setAttribute("aria-hidden", "false");
@@ -5272,6 +5383,7 @@ function showHutSpeech(text, ms) {
     box.hidden = true;
     box.setAttribute("aria-hidden", "true");
   }, ms || 2800);
+  return true;
 }
 
 function playHutFoxAct(act) {
@@ -5476,11 +5588,11 @@ function maybeSpeakHutWeather(reason) {
 }
 
 function speakPetTemporarily(text, ms) {
-  if (!text) return;
-  if (document.documentElement.dataset.surface !== "app") return;
-  if (state.view === "hut" || state.view === "questionnaire") return;
-  if (pet.mode === "goHome" || pet.mode === "held" || pet.mode === "falling") return;
-  if (typeof isPetPanelOpen === "function" && isPetPanelOpen()) return;
+  if (!text) return false;
+  if (document.documentElement.dataset.surface !== "app") return false;
+  if (state.view === "hut" || state.view === "questionnaire") return false;
+  if (pet.mode === "goHome" || pet.mode === "held" || pet.mode === "falling") return false;
+  if (typeof isPetPanelOpen === "function" && isPetPanelOpen()) return false;
   setBubble(text);
   if (hutPetBubbleTimer) window.clearTimeout(hutPetBubbleTimer);
   hutPetBubbleTimer = window.setTimeout(function () {
@@ -5490,23 +5602,42 @@ function speakPetTemporarily(text, ms) {
     if (typeof isPetPanelOpen === "function" && isPetPanelOpen()) return;
     if (pet.mode === "idle" || pet.mode === "stare") setBubble(bubbleForView(state.view));
   }, ms || 5000);
+  return true;
 }
 
 /* ===== 投喂后 / 饿了 的头顶弹窗 =====
-   投喂后 2 小时内不定时冒「刚吃完…」，4 小时没投喂冒「好饿啊…」。
+   时间线（按用户口径）：
+     · 投喂后 0 ~ 15 分钟：不定时冒「X 真好吃 / 吃饱了」这类，最多 3 句
+     · 15 分钟 ~ 2 小时：安静，什么都不冒
+     · 超过 2 小时没投喂：才开始「好饿啊… / 要饿晕了…」
    小屋走 .hut-speech，桌宠走 pet-bubble，文案跟着主题走（样式由 CSS 接管）。 */
-const HUT_FED_HAPPY_MS = 2 * 60 * 60 * 1000;
-const HUT_HUNGRY_MS = 4 * 60 * 60 * 1000;
+const HUT_FED_HAPPY_MS = 15 * 60 * 1000;
+const HUT_HUNGRY_MS = 2 * 60 * 60 * 1000;
+/* 两句之间至少隔 100s：情绪轮询是 45s 一轮、45% 命中，不设间隔会连着刷屏 */
+const HUT_MOOD_GAP_MS = 100 * 1000;
+const HUT_FED_HAPPY_MAX = 3;
+
+/* %s 会替换成食物名（胡萝卜 / 拉面 / 生日蛋糕…），没有名字时退回「这顿」 */
+const HUT_FED_HAPPY_LINES = [
+  "%s真好吃",
+  "%s太好吃了，谢谢你",
+  "刚吃完%s，吃饱了",
+  "吃饱了，好满足",
+  "还想再来一份%s",
+];
+const HUT_HUNGRY_LINES = ["好饿啊…", "要饿晕了…", "肚子在叫了…"];
+
+function hutPickLine(lines) {
+  return lines[Math.floor(Math.random() * lines.length)];
+}
 
 function hutMoodLine() {
   const since = hutLastFedAt ? Date.now() - hutLastFedAt : Infinity;
-  if (since > HUT_HUNGRY_MS) {
-    return Math.random() < 0.5 ? "好饿啊…" : "要饿晕了…";
-  }
+  if (since > HUT_HUNGRY_MS) return hutPickLine(HUT_HUNGRY_LINES);
   if (hutLastFedAt && since < HUT_FED_HAPPY_MS) {
-    const food = hutFedName();
-    if (!food) return "吃得好饱啊";
-    return Math.random() < 0.5 ? "刚吃完" + food + "，吃得好饱啊" : food + "很好吃，谢谢";
+    if (hutFedHappySpoke >= HUT_FED_HAPPY_MAX) return "";
+    const food = hutFedName() || "这顿";
+    return hutPickLine(HUT_FED_HAPPY_LINES).replace("%s", food);
   }
   return "";
 }
@@ -5514,14 +5645,42 @@ function hutMoodLine() {
 function hutMoodTick() {
   if (document.documentElement.dataset.surface !== "app") return;
   if (state.view === "questionnaire") return;
+  const now = Date.now();
+  if (now - hutMoodSpokeAt < HUT_MOOD_GAP_MS) return;
   const line = hutMoodLine();
   if (!line) return;
+  let shown = false;
   if (state.view === "hut") {
     if (hutShopOpen || hutPackOpen || hutShopBusy || hutPackBusy || hutIdleLocked || hutEating) return;
-    showHutSpeech(line, 3400);
-    return;
+    shown = showHutSpeech(line, 3400);
+  } else {
+    shown = speakPetTemporarily(line, 4200);
   }
-  speakPetTemporarily(line, 4200);
+  if (!shown) return;
+  hutMoodSpokeAt = now;
+  if (hutLastFedAt && now - hutLastFedAt < HUT_FED_HAPPY_MS) hutFedHappySpoke += 1;
+}
+
+/* 吃完立刻夸一句，剩下的两句交给 15 分钟窗口里的随机轮询。
+   不然纯靠 45s 轮询，用户刚喂完半天没反应，会以为没做这个功能。 */
+function scheduleHutFedPraise() {
+  if (hutFedPraiseTimer) {
+    window.clearTimeout(hutFedPraiseTimer);
+    hutFedPraiseTimer = 0;
+  }
+  hutFedPraiseTimer = window.setTimeout(function () {
+    hutFedPraiseTimer = 0;
+    if (state.view !== "hut") return;
+    if (!hutLastFedAt) return;
+    if (Date.now() - hutLastFedAt >= HUT_FED_HAPPY_MS) return;
+    if (hutFedHappySpoke >= HUT_FED_HAPPY_MAX) return;
+    if (hutIdleLocked || hutEating) return;
+    const line = hutMoodLine();
+    if (!line) return;
+    if (!showHutSpeech(line, 3200)) return;
+    hutFedHappySpoke += 1;
+    hutMoodSpokeAt = Date.now();
+  }, 1600 + Math.floor(Math.random() * 900));
 }
 
 function startHutMoodLoop() {
@@ -5572,7 +5731,14 @@ const HUT_WANDER_RESUME_MS = 3000;
 const HUT_WANDER_SPEED = 11;
 const HUT_WANDER_MIN_X = 36;
 const HUT_WANDER_MAX_X = 90;
-const HUT_WANDER_START_X = 77;
+/* 进屋时的站位。以前是 77，几乎贴着右墙 —— 一开口说话，气泡（以狐狸为中心左右
+   各展开半个身位以上）右半边就被 .hut-room 的 overflow:hidden 裁掉了。
+   往左挪到 68，默认位置说话时右侧还留 100 多 px，看着才不挤。 */
+const HUT_WANDER_START_X = 68;
+/* 气泡最大宽度，必须和 styles.css 里 `.hut-fox-slot .hut-speech` 的
+   `max-width: min(220px, 58vw)` 保持一致。游走边界要按它来收，否则狐狸走到
+   右边缘时气泡会捅出房间。 */
+const HUT_SPEECH_MAX_W = 220;
 
 let hutFloorFoods = [];
 let hutFloorFoodSeq = 0;
@@ -5613,8 +5779,15 @@ function hutWanderBounds() {
     if (floorRect.width > 8) {
       const slot = hutFoxSlotEl();
       const half = slot ? (slot.getBoundingClientRect().width * 0.5 / floorRect.width) * 100 : 5;
-      minX = Math.max(8 + half, half + 3);
-      maxX = 100 - half - 3;
+      /* 气泡是「以狐狸为中心」左右展开的，比狐狸本体宽得多（220px vs 72px）。
+         只按狐狸半宽算边界，狐狸走到右边缘时气泡必然被房间裁掉 —— 用户截图里
+         右侧那半句就是这么没的。所以**房间左右墙**要按两者里更宽的那个留边。
+         柜子不算：气泡 z-index 5 压在柜子前面，遮住不算被裁，按狐狸本体留边就行，
+         不然狐狸的走动范围会被气泡白吃掉一大截。 */
+      const speechHalf = (HUT_SPEECH_MAX_W * 0.5 / floorRect.width) * 100;
+      const edge = Math.max(half, speechHalf);
+      minX = Math.max(8 + edge, edge + 3);
+      maxX = 100 - edge - 3;
       if (cabinet) {
         const cab = cabinet.getBoundingClientRect();
         if (cab.width > 4) {
@@ -5625,8 +5798,11 @@ function hutWanderBounds() {
     }
   }
   if (maxX - minX < 10) {
-    minX = HUT_WANDER_MIN_X;
-    maxX = HUT_WANDER_MAX_X;
+    /* 房间太窄，气泡本身就快占满了。别退回写死的老范围（那会把气泡顶出去），
+       改成围着房间中线给一条窄带，至少保证气泡还在屋里。 */
+    const mid = Math.min(80, Math.max(20, (minX + maxX) / 2));
+    minX = Math.max(4, mid - 5);
+    maxX = Math.min(96, mid + 5);
   }
   return { min: minX, max: maxX };
 }
@@ -6159,12 +6335,17 @@ function finishHutEat(item) {
   } else {
     setHutFoxSheet(hutAnimName("rest"), 0);
   }
+  scheduleHutFedPraise();
 }
 
 function eatHutFloorFood(item) {
   if (!item || item.eating || hutEating) return;
   item.eating = true;
   hutEating = true;
+  /* ★ 真正的投喂时刻在这里记。以前只有 playHutFeed 里调 markHutFed，而 playHutFeed
+     早就是死代码（它依赖的 #hut-feed 层早就没了），于是 hutLastFedAt 永远是 0，
+     「投喂后 N 小时不喊饿」这条规则从来没生效过，看山一直在喊「好饿啊」。 */
+  markHutFed(item);
   clearHutFloorFoodTimer(item);
   stopHutWander();
   clearHutWanderResume();
@@ -6949,6 +7130,7 @@ function coverAvailable() {
 
 function playCoverIfNeeded(fromPage) {
   if (!coverAvailable()) return Promise.resolve();
+  if (window.ZhtanCover.seen()) return Promise.resolve();
   return window.ZhtanCover.play({ fromPage: !!fromPage, markSeen: true });
 }
 
@@ -10021,7 +10203,62 @@ function renderResultAngles() {
   edit.textContent = angles.length ? "调整视角" : "补充筛选条件";
   edit.onclick = () => void startQuestionnaire(state.query, { view: "results" });
   box.append(edit);
+  /* 卡带来源提示：只提示，不写 custom_angles、不自动重筛。
+     用户点「当作补充视角」才并入并重新筛选；也可以直接叉掉。 */
+  const source = state.cardSource;
+  if (source && !source.dismissed && flow && flow.query === source.title) {
+    const used = (flow.custom_angles || []).includes(source.keyword);
+    const wrap = makeEl("span", "card-source" + (used ? " is-used" : ""));
+    const tag = makeEl("span", "card-source-tag");
+    tag.textContent = "来自卡带：" + source.keyword;
+    wrap.append(tag);
+    if (!used) {
+      const use = makeEl("button", "card-source-use");
+      use.type = "button";
+      use.textContent = "当作补充视角";
+      use.onclick = () => void applyCardSourceAngle(flow, source);
+      wrap.append(use);
+    }
+    const drop = makeEl("button", "card-source-drop");
+    drop.type = "button";
+    drop.textContent = "×";
+    drop.setAttribute("aria-label", "移除卡带来源提示");
+    drop.onclick = () => {
+      source.dismissed = true;
+      renderResultAngles();
+    };
+    wrap.append(drop);
+    box.append(wrap);
+  }
   box.inert = Boolean(flow?.updating);
+}
+
+/* 「当作补充视角」：把卡带第一关键词并进 custom_angles，然后走现有重新筛选。 */
+async function applyCardSourceAngle(previous, source) {
+  if (previous !== questionnaireFlow || previous.updating || !source) return;
+  const custom_angles = (previous.custom_angles || []).slice();
+  if (!custom_angles.includes(source.keyword)) custom_angles.push(source.keyword);
+  const flow = { ...previous, custom_angles, updating: true, complete: false, launch: { view: "results" } };
+  questionnaireFlow = flow;
+  renderResultAngles();
+  setResultsNote("正在按卡带关键词重新筛选…");
+  try {
+    const { topic, questionnaire } = flow.result;
+    flow.saved = await questionnaireRequest("answers", "PUT", {
+      topicKey: topic.key, questionnaireVersion: questionnaire.version, expectedRevision: previous.saved.revision,
+      selections: flow.selections, custom_angles, skipped: false,
+    }, flow);
+    if (questionnaireFlow !== flow) return;
+    await showQuestionnaireResults(flow);
+  } catch (error) {
+    if (questionnaireFlow !== flow) return;
+    flow.failed = true;
+    showView("questionnaire");
+    questionnaireError(flow, error.message, () => void startQuestionnaire(flow.query, flow.launch));
+  } finally {
+    flow.updating = false;
+    if (questionnaireFlow === flow) renderResultAngles();
+  }
 }
 
 async function removeResultAngle(previous, angle) {
@@ -10052,6 +10289,17 @@ async function removeResultAngle(previous, angle) {
     if (questionnaireFlow === flow) renderResultAngles();
   }
 }
+
+/* 卡带模块（cardtape.js）只负责渲染卡面，抽词和跳转都从这里拿，
+   免得两套关键词规则各写一遍。 */
+window.ZhitanCardBridge = {
+  extract(card) {
+    return extractCardKeywords(card);
+  },
+  replay(payload) {
+    return replayFromCard(payload);
+  },
+};
 
 function renderCards() {
   clearArcadeBayerHovers();
@@ -10318,7 +10566,8 @@ function fillWorkbench(post) {
     setText(title, titleText);
   // 工作台左栏说明白这段是什么：官方摘要，不是原帖正文
   const summaryLabel = makeEl("p", "post-summary-label");
-  setText(summaryLabel, "观点概括");
+  // 拿不到这一篇的摘要时用的是同问题其他回答的摘要，标题要说清楚
+  setText(summaryLabel, post.summaryFrom === "siblings" ? "观点概括 · 同一问题下的其他回答" : "观点概括");
   const summary = makeEl("div", "post-summary");
   const hasSummary = Boolean(String(post.summary || "").trim());
   fillPreservedSummary(summary, post.summary || "");
@@ -10550,9 +10799,9 @@ function debateStampColor(fallacy) {
   const text = String(fallacy || "");
   if (!debateIsArcadeTheme()) {
     // 非街机：越界类用正文色（最重的那个），其余用强调色
-    return (text.includes("人身攻击") || text.includes("诉诸情感")) ? "var(--text)" : "var(--accent)";
+    return text.includes("人身攻击") ? "var(--text)" : "var(--accent)";
   }
-  if (text.includes("人身攻击") || text.includes("诉诸情感")) return "#FF25F5";
+  if (text.includes("人身攻击")) return "#FF25F5";
   return "#9C31FF";
 }
 
@@ -10947,22 +11196,15 @@ function renderDebateRoundContent(article, round, debate) {
   const stamps = Array.isArray(round.stamps) ? round.stamps : [];
   article.append(highlightDebateUtterance(round.utterance && round.utterance.text, stamps));
 
-  const guessed = round.utterance && round.utterance.guessedClaim;
-  if (guessed) {
-    const guess = makeEl("p", "debate-guess");
-    guess.append(document.createTextNode("他听成 · "));
-    const quote = makeEl("span", "debate-guess-quote");
-    const text = String(guessed).replace(/^他听成[·:：]\s*/, "");
-    setText(quote, text);
-    guess.append(quote);
-    article.append(guess);
-  }
+  // 「他听成 · …」这一行删掉了（D11）：数据里 guessedClaim 还在，但不上屏——
+  // 用户实测那句话读起来像替对方做阅读理解，和「接住他的话」正好相反。
 
   const received = round.received || {};
   const fragments = Array.isArray(received.fragments) ? received.fragments.map((item) => String(item || "")).filter(Boolean) : [];
   if (fragments.length) {
     const row = makeEl("p", "debate-fragments");
-    setText(row, `裂口 · ${fragments.join(" ")}`);
+    // 文案改成人话：这几片是被删出来的残句，不是对方的完整意思（碎片 3 片、占比 0.6）
+    setText(row, `对方这句话，你只听到这几片 · ${fragments.join(" ")}`);
     article.append(row);
   }
 
@@ -12872,6 +13114,7 @@ function ensurePetXY() {
   const r = $("pet").getBoundingClientRect();
   pet.x = r.left;
   pet.y = r.top;
+  pet.gapBottom = window.innerHeight - r.bottom;
 }
 
 function clampPet(x, y) {
@@ -12882,15 +13125,25 @@ function clampPet(x, y) {
   };
 }
 
+/* 定位**锚底边**，不用 top。
+   #pet 的高度是内容撑出来的（气泡显示 / 换行 / 坐骑贴图），而看山本体是最后一个
+   子元素 —— 只要底边钉住，高度怎么变都不会移动看山本体。用 top 定位时高度一变
+   就会把本体顶下去（气泡一冒出来掉 43px、关表情面板掉 61px），历史上为此写过
+   ResizeObserver 补偿，补偿漏一次就变成「单击桌宠瞬移回右下角」。
+   这里直接从根上消掉：left + bottom 定位，底边距记在 pet.gapBottom 里。
+   pet.y 仍然缓存「盒子顶边」给跟随 / 边界夹取用，靠 ResizeObserver 同步。 */
 function setPetPos(x, y) {
   const el = $("pet");
   const next = clampPet(x, y);
+  const { h } = petSize();
+  const gap = window.innerHeight - next.y - h;
   el.style.left = `${next.x}px`;
-  el.style.top = `${next.y}px`;
   el.style.right = "auto";
-  el.style.bottom = "auto";
+  el.style.top = "auto";
+  el.style.bottom = `${gap}px`;
   pet.x = next.x;
   pet.y = next.y;
+  pet.gapBottom = gap;
 }
 
 function syncPetClass() {
@@ -13157,10 +13410,12 @@ function openWorkbenchSlot(key) {
 function syncPetMenuItems() {
   const menu = $("pet-menu");
   if (!menu) return;
+  const build = $("pet-build");
+  if (build) build.textContent = `v${PET_BUILD}`;
   const entryOnly = state.view === "entry";
   menu.querySelectorAll("li").forEach((item) => {
     const act = item.querySelector("button[data-act]");
-    item.hidden = entryOnly && (!act || act.dataset.act !== "enter");
+    item.hidden = entryOnly && (!act || (act.dataset.act !== "enter" && act.dataset.act !== "replay"));
   });
 }
 
@@ -13191,12 +13446,29 @@ function dropNearEnter(cx, cy) {
   return cx >= r.left - pad && cx <= r.right + pad && cy >= r.top - pad && cy <= r.bottom + pad;
 }
 
+/* 回到 idle 时把气泡换回当前视图的文案。
+   例外：飞机 / 飞碟飞回家那 1.6s 内要留着「哼！我生气了」。 */
+function restoreViewBubble() {
+  if (isPetMoodOpen()) return;
+  const left = pet.angryUntil ? pet.angryUntil - performance.now() : 0;
+  if (left > 0) {
+    clearTimeout(pet.bubbleTimer);
+    pet.bubbleTimer = window.setTimeout(() => {
+      if (pet.mode === "held" || pet.mode === "falling" || pet.mode === "tumble" || pet.mode === "goHome") return;
+      if (!isPetMoodOpen()) setBubble(bubbleForView(state.view));
+    }, left);
+    return;
+  }
+  setBubble(bubbleForView(state.view));
+}
+
 function settleIdle(ts, delay) {
   pet.mode = "idle";
   pet.sad = false;
+  pet.flyHome = false;
   syncPetClass();
   drawFox(restPose());
-  if (!isPetMoodOpen()) setBubble(bubbleForView(state.view));
+  restoreViewBubble();
   const wait = delay != null ? delay : 1800 + Math.random() * 3200;
   pet.nextThink = (ts || performance.now()) + wait;
 }
@@ -13252,7 +13524,7 @@ function walkPose() {
   return pet.walkFrame ? "runB" : "runA";
 }
 
-function stepToward(tx, ty, speed, ts) {
+function stepToward(tx, ty, speed, ts, poseMs) {
   ensurePetXY();
   const dx = tx - pet.x;
   const dy = ty - pet.y;
@@ -13266,7 +13538,7 @@ function stepToward(tx, ty, speed, ts) {
     else if (dx > 1) pet.flip = false;
   }
   setPetPos(pet.x + (dx / dist) * speed, pet.y + (dy / dist) * speed);
-  if (ts - pet.walkAt > 110) {
+  if (ts - pet.walkAt > (poseMs || 110)) {
     pet.walkAt = ts;
     drawFox(walkPose());
     syncPetClass();
@@ -13333,6 +13605,7 @@ function beginFall() {
   pet.mode = "falling";
   pet.vy = FALL_VY0;
   pet.sad = true;
+  pet.flyHome = false;
   drawFox("held");
   syncPetClass();
 }
@@ -13353,6 +13626,15 @@ function beginRub(ts) {
   syncPetClass();
 }
 
+function isFlyingRide() {
+  return PET_FLY_RIDES.includes(String(hutWorn.ride || ""));
+}
+
+/* 当前坐骑的跟随速度倍数（查 PET_RIDE_SPEED；没佩戴 / 查不到就是 1）。 */
+function petRideSpeedFactor() {
+  return PET_RIDE_SPEED[String(hutWorn.ride || "")] || 1;
+}
+
 function beginDrop(cx, cy) {
   stopSway();
   pet.dragging = false;
@@ -13364,6 +13646,20 @@ function beginDrop(cx, cy) {
       if (pet.mode === "idle" && pet.pose === "land") drawFox(restPose());
     }, 280);
     enterZhiTan();
+    return;
+  }
+  /* 飞机 / 飞碟：松手不会往下掉，而是直接飞回右下角的家，停稳后再气鼓鼓。
+     掉落 → 落地 → 「好疼…」那一套只留给地面坐骑（滑板车、自行车这些）。 */
+  if (isFlyingRide()) {
+    pet.flyHome = true;
+    /* 飞回家之后**不再跟随**：要重新右键点「跟着我」才会跟。
+       否则刚落到右下角就立刻又去追鼠标，看起来像没停稳。 */
+    pet.following = false;
+    syncFollowLabels();
+    /* 飞行途中先不说话，「哼！我生气了」等停稳了再弹（见 tickPet 的 goHome 分支）。 */
+    const bubble = $("pet-bubble");
+    if (bubble) bubble.classList.add("hidden");
+    startGoHome(performance.now(), { sad: true });
     return;
   }
   beginFall();
@@ -13461,18 +13757,32 @@ function tickPet(ts) {
   }
 
   pet.stepAcc += dt;
-  const stepMs = pet.sad ? 108 : 64;
-  const stepPx = pet.sad ? 5.2 : 8.4;
+  /* 飞回家（飞机 / 飞碟被拖拽后）用更快的一档：间隔更短、步长更大，
+     观感是「飞回去」而不是「一瘸一拐走回去」。 */
+  const flyHome = pet.mode === "goHome" && pet.flyHome;
+  const stepMs = flyHome ? PET_FLY_STEP_MS : pet.sad ? 108 : 64;
+  const stepPx = flyHome ? PET_FLY_STEP_PX : pet.sad ? 5.2 : 8.4;
   const takeStep = pet.stepAcc >= stepMs;
   if (takeStep) pet.stepAcc = 0;
 
   if (pet.mode === "goHome") {
+    /* 目标点每帧按当前尺寸重算。佩戴交通工具后骑乘贴图是异步加载的，
+       加载完 #pet 会变高，startGoHome 里快照下来的旧 home 坐标就落到
+       clampPet 的边界外 —— 于是每一步都被夹回去，永远「差一点到」，
+       看山会卡在回家路上不动。 */
+    const home = homePos();
+    pet.tx = home.x;
+    pet.ty = home.y;
     if (takeStep) {
-      const arrived = stepToward(pet.tx, pet.ty, stepPx, ts);
+      const arrived = stepToward(home.x, home.y, stepPx, ts);
       if (arrived) {
-        const home = homePos();
         setPetPos(home.x, home.y);
+        /* 飞机 / 飞碟是「飞回家」：停稳在右下角之后才弹「哼！我生气了」。
+           settleIdle 里会把气泡换回视图文案，所以先记下 angryUntil 再结算。 */
+        const flewHome = pet.flyHome;
+        if (flewHome) pet.angryUntil = performance.now() + 1600;
         settleIdle(ts);
+        if (flewHome) flashBubble("哼！我生气了", 1600);
       }
     }
     return;
@@ -13485,11 +13795,16 @@ function tickPet(ts) {
     }
     if (isPetPanelOpen() || state.view === "entry") return;
     facePetTowardPointer();
-    if (takeStep) {
-      const t = followTarget();
-      /* 戴了交通工具，靠近鼠标的速率翻倍 */
-      const followSpeed = hutWorn.ride ? 11.2 : 5.6;
-      if (t) stepToward(t.x, t.y, followSpeed, ts);
+    const t = followTarget();
+    if (t) {
+      /* 跟随速率按坐骑分档：不佩戴 1、滑板车 / 自行车 1.5、敞篷车 / 飞机 2、飞碟 3。
+         基准仍是 PET_FOLLOW_SPEED（每 64ms 的步长），这里按帧时间 dt 摊平，
+         所以倍数只是「同样的步长更频繁」，不会变成一格一格地跳。
+         以前这里是 `hutWorn.ride ? 11.2 : 5.6`，一戴就变 2 倍、车越大越离谱。 */
+      const factor = petRideSpeedFactor();
+      const perFrame = PET_FOLLOW_SPEED * factor * (dt / 64);
+      // 腿脚动作跟着变速，否则高速时会像在冰上滑
+      stepToward(t.x, t.y, perFrame, ts, Math.max(60, 110 / factor));
     }
     return;
   }
@@ -13511,8 +13826,29 @@ function onFoxLeftClick() {
     flashBubble(lines[Math.floor(Math.random() * lines.length)], 1000);
     return;
   }
+  holdPetFeet();
   if (isPetMoodOpen()) closePetMood();
   else openPetMood();
+}
+
+/* 单击桌宠只该开关表情面板，**不该让它挪窝**。
+   面板开关会把气泡 display:none / 显示回来，#pet 高度随之变化，历史上就有过
+   跟随中的看山被顶回右下角的 bug（高度差没补、或补错方向都会挪位）。
+   ResizeObserver 已经按「保住底边」修过了，这里再兜一层：
+   下一帧比对「脚底」坐标，位移超过 12px 且不是在拖拽 / 摔落 / 回家，就放回原处。
+   正常跟随时一帧最多走几 px，不会误触。 */
+function holdPetFeet() {
+  const x = pet.x;
+  if (x == null || pet.y == null) return;
+  const feet = pet.y + petSize().h;
+  requestAnimationFrame(() => {
+    if (pet.x == null) return;
+    if (pet.dragging || pet.mode === "held" || pet.mode === "falling" ||
+        pet.mode === "tumble" || pet.mode === "rub" || pet.mode === "goHome") return;
+    const { h } = petSize();
+    if (Math.abs(pet.x - x) <= 12 && Math.abs(pet.y + h - feet) <= 12) return;
+    setPetPos(x, feet - h);
+  });
 }
 
 function onBubbleClick() {
@@ -13557,6 +13893,19 @@ function bindPet() {
   syncFollowLabels();
   pet.nextThink = performance.now() + 5000;
   requestAnimationFrame(tickPet);
+  /* #pet 的高度是内容撑出来的（气泡显示 / 换行 / 坐骑贴图异步加载），定位用的是
+     left + bottom（见 setPetPos），所以高度变化**不会**移动看山本体。
+     这里只做一件事：把缓存的 pet.y（盒子顶边）跟着高度同步一下，
+     否则跟随 / 边界夹取会用到过期的顶边坐标。
+     注意：不要在这里写 DOM 位置。以前这里写过「按新尺寸贴回 homePos()」，
+     结果跟随中单击桌宠（openPetMood 隐藏气泡 → 盒子变矮）就瞬移回右下角。 */
+  if (typeof ResizeObserver === "function" && !root.dataset.homeWatch) {
+    root.dataset.homeWatch = "1";
+    new ResizeObserver(() => {
+      if (pet.gapBottom == null) return;
+      pet.y = window.innerHeight - pet.gapBottom - petSize().h;
+    }).observe(root);
+  }
 
   root.addEventListener("contextmenu", (event) => {
     event.preventDefault();
@@ -13573,6 +13922,7 @@ function bindPet() {
   $("pet-bubble").addEventListener("click", (event) => {
     event.stopPropagation();
     if (pet.dragged) return;
+    holdPetFeet();
     closePetMenu();
     closePetMood();
     onBubbleClick();
@@ -13691,7 +14041,12 @@ function bindPet() {
   window.addEventListener("resize", () => {
     syncChromeHeight();
     if (pet.x == null) return;
-    setPetPos(pet.x, pet.y);
+    /* 窗口尺寸变了要按「底边距」重算，不能直接沿用旧的顶边坐标，
+       否则贴角的看山会跑到屏幕外面去。 */
+    const y = pet.gapBottom != null
+      ? window.innerHeight - pet.gapBottom - petSize().h
+      : pet.y;
+    setPetPos(pet.x, y);
   });
 
   idleBlinkTimer = window.setInterval(() => {
@@ -14126,45 +14481,89 @@ function rememberEntryPost(post) {
 }
 
 // 入口帖常常不在检索结果里：搜索只会回问题下的其他回答，
-// 点进来的那条对不上，摘要就是空的。这里按问题拉官方回答列表再按来源匹配。
-// 注意同一篇回答在列表里可能有「完整版」和「只有摘要的瘦版」两份，全部收下来再合并。
+// 点进来的那条对不上，摘要就是空的。
+// 先让后端按地址精确找（回答 → 问题下的回答列表里对，文章 → 标题搜一次），
+// 再退回老的两条路：按问题拉回答列表 / 按标题搜。
+// 同一批请求里顺带把「同问题的其他回答」留下来，本篇实在找不回来时用它兜底观点概括。
 async function fetchEntryPosts(launch) {
   const key = sourceKeyFromUrl(launch?.url);
-  if (!key) return [];
+  if (!key) return { posts: [], siblings: [] };
+  const out = { posts: [], siblings: [] };
+  const seen = new Set();
+  const addPost = (post) => {
+    if (!post || !post.contentId || post.isSample) return;
+    const id = `${post.contentId}|${sourceKeyFromUrl(post.url)}`;
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.posts.push(decoratePostTags(post));
+  };
+  const addSibling = (post) => {
+    if (!post || !post.contentId || post.isSample) return;
+    if (sourceKeyFromUrl(post.url) === key) return;
+    if (!String(post.summary || "").trim()) return;
+    if (out.siblings.some((item) => item.contentId === post.contentId)) return;
+    out.siblings.push(post);
+  };
+  const title = String(launch.title || launch.query || "").trim();
+  try {
+    const res = await fetch(`${GATEWAY_ORIGIN}/api/posts/entry?url=${encodeURIComponent(launch.url)}&title=${encodeURIComponent(title)}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.post && sourceKeyFromUrl(data.post.url) === key) addPost(data.post);
+      (Array.isArray(data.siblings) ? data.siblings : []).forEach(addSibling);
+    }
+  } catch (err) {
+    console.warn("[知探] 入口帖精确查找失败", err);
+  }
   const attempts = [];
   const questionUrl = questionUrlFromSource(launch.url);
   if (questionUrl) {
     attempts.push(`${GATEWAY_ORIGIN}/api/posts/related?q=${encodeURIComponent(questionUrl)}&limit=10`);
   }
-  const title = String(launch.title || launch.query || "").trim();
   const alreadySearched = title && title === String(launch.query || launch.title || "").trim();
   // 入口标题和检索词是同一个的话，loadDirectPosts 已经搜过一遍了，别再花一次配额
   if (title && !alreadySearched) {
     attempts.push(`${GATEWAY_ORIGIN}/api/posts/search?q=${encodeURIComponent(title)}&limit=10`);
   }
-  const matches = [];
-  const seen = new Set();
   for (const endpoint of attempts) {
     try {
       const res = await fetch(endpoint);
       if (!res.ok) continue;
       const data = await res.json();
       const posts = (Array.isArray(data.posts) ? data.posts : [])
-        .filter(post => post && post.contentId && !post.isSample)
-        .map(post => decoratePostTags(post));
-      posts
-        .filter(post => sourceKeyFromUrl(post.url) === key)
-        .forEach(post => {
-          const id = `${post.contentId}|${sourceKeyFromUrl(post.url)}`;
-          if (seen.has(id)) return;
-          seen.add(id);
-          matches.push(post);
-        });
+        .filter(post => post && post.contentId && !post.isSample);
+      posts.forEach((post) => {
+        if (sourceKeyFromUrl(post.url) === key) addPost(post);
+        else addSibling(post);
+      });
     } catch (err) {
       console.warn("[知探] 入口帖补摘要失败", err);
     }
   }
-  return matches;
+  return out;
+}
+
+/* 这一篇的官方摘要实在拿不到时，别让「观点概括」空着：
+   用同一问题下其他回答的摘要拼一段，并打上 summaryFrom 标记。
+   工作台会据此把标题改成「同一问题下的其他回答」，不冒充这一篇的原文。 */
+function withSiblingSummary(post, pool) {
+  if (!post) return post;
+  if (String(post.summary || "").trim()) return post;
+  const key = sourceKeyFromUrl(post.url);
+  const lines = [];
+  const seen = new Set();
+  for (const item of pool || []) {
+    if (!item || item.isSample) continue;
+    if (key && sourceKeyFromUrl(item.url) === key) continue;
+    const body = String(item.summary || "").replace(/\s+/g, " ").trim();
+    if (!body || seen.has(body)) continue;
+    seen.add(body);
+    const who = String(item.authorName || "").trim() || "其他答主";
+    lines.push(`${who}：${body.length > 90 ? body.slice(0, 90) + "…" : body}`);
+    if (lines.length >= 4) break;
+  }
+  if (!lines.length) return post;
+  return { ...post, summary: lines.join("\n"), summaryFrom: "siblings" };
 }
 
 function entryScore(post) {
@@ -14199,18 +14598,27 @@ function mergeEntryPost(list, launch) {
   return base;
 }
 
-// 入口帖：先看检索结果里有没有，没有就按问题补一次，最后才退回只有标题的空壳
+// 入口帖：先看检索结果里有没有，没有就按地址精确找一次，最后才退回只有标题的空壳
 async function resolveEntryPost(launch) {
   const cached = findPostBySource(launch?.url);
   const matches = [];
   if (cached) matches.push(cached);
+  let siblings = [];
   if (!cached || !String(cached.summary || "").trim()) {
-    matches.push(...await fetchEntryPosts(launch));
+    const fetched = await fetchEntryPosts(launch);
+    matches.push(...fetched.posts);
+    siblings = fetched.siblings;
   }
-  if (!matches.length) return makeEntryPost(launch);
-  const merged = mergeEntryPost(matches, launch);
-  rememberEntryPost(merged);
-  return merged;
+  // 本篇没找回来时，用同问题下其他回答的摘要兜底（state.posts 里就是这批）
+  const pool = siblings.length ? siblings : (state.posts || []);
+  if (!matches.length) {
+    const stub = makeEntryPost(launch);
+    return stub ? withSiblingSummary(stub, pool) : null;
+  }
+  // 先拼好兜底摘要再记住：从结果页再点回这篇时，工作台拿到的还是这份非空概括
+  const post = withSiblingSummary(mergeEntryPost(matches, launch), pool);
+  rememberEntryPost(post);
+  return post;
 }
 
 // 问卷走完或跳过后该落在哪个视图：帖子入口回工作台，其余回结果页
@@ -14344,9 +14752,13 @@ async function init() {
   }
   renderEntry();
   renderResults();
+  const alreadySeen = coverAvailable() && window.ZhtanCover.seen();
   const pendingCover = document.documentElement.getAttribute("data-cover") === "pending"
     || (Boolean(launch.view) && launch.view !== "account" && coverAvailable());
-  if (pendingCover && coverAvailable()) {
+  if (alreadySeen) {
+    document.documentElement.removeAttribute("data-cover");
+    document.documentElement.classList.remove("zhtan-cover-open");
+  } else if (pendingCover && coverAvailable()) {
     await window.ZhtanCover.play({ fromPage: false, markSeen: true });
   }
   if (launch.view) await applyLaunchIntent(launch);
@@ -14435,15 +14847,27 @@ init();
   }
 
   // 按问卷推出「他自己的立场」（1 次调用；没有问卷就返回 null，退回手写）
+  // 只拿「关注角度 + 两侧候选」：立场由用户自己挑/自己写（问卷问的是关注什么，推不出站哪边）
   async function suggestUserStance() {
     const debate = debateCtl.debate;
     const profile = debateUserProfile();
     if (!debate || !profile) return null;
     const res = await gatewayPost("/api/debate/user-stance", { debate, profile });
-    if (!res.ok || !res.data || !res.data.ok || !res.data.stance) return null;
-    // 缓存下来：下场时把理由/条件一起带给后端
-    debateCtl.userStance = res.data.stance;
-    return res.data.stance;
+    if (!res.ok || !res.data || !res.data.ok) {
+      debateCtl.userAngle = null;
+      return null;
+    }
+    debateCtl.userAngle = {
+      angle: res.data.angle || "",
+      options: res.data.options || [],
+      // 约束（他在问卷里给的条件）：只在结算时汇总一次，不逐句打标、不进血条
+      constraints: Array.isArray(res.data.constraints) ? res.data.constraints : [],
+    };
+    // 顺手挂到这一局上：不管他走「强行开战」还是「插话」，这一局结束时都能对上他的条件
+    if (debate && debateCtl.userAngle.constraints.length) {
+      debateCtl.debate.constraints = debateCtl.userAngle.constraints;
+    }
+    return debateCtl.userAngle;
   }
 
   // ===== 共识局的两个出口（按钮在舞台的共识页上） =====
@@ -14453,12 +14877,11 @@ init();
     if (!debate) return { ok: false, message: "这场还没准备好。" };
     const body = String(claim || "").trim();
     if (body.length < 4) return { ok: false, message: "再写长一点，至少 4 个字。" };
-    // 如果这句话就是问卷推出来的立场，把理由/条件一起带上，卡面才完整
-    const mine = debateCtl.userStance;
-    const stance = mine && mine.claim === body
-      ? { claim: body, why: mine.why || "", cond: mine.cond || "" }
-      : null;
-    const res = await gatewayPost("/api/debate/challenge", { debate, claim: body, stance });
+    // 约束跟着这一局走：只用于「这条论据对你成不成立」的打标，不参与扣血
+    const constraints = (debateCtl.userAngle && Array.isArray(debateCtl.userAngle.constraints))
+      ? debateCtl.userAngle.constraints
+      : [];
+    const res = await gatewayPost("/api/debate/challenge", { debate, claim: body, constraints });
     if (!res.ok) {
       const message = res.code === "invalid_claim"
         ? (res.message || "这句接不上，换个说法再试。")

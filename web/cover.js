@@ -647,6 +647,10 @@
     options = options || {};
     if (!cacheNodes()) return;
     bindCoverListeners();
+    if (!options.replay && seen()) {
+      hideLayers();
+      return Promise.resolve();
+    }
     if (coverState.busy) return coverState.pendingPlay || Promise.resolve();
     coverState.busy = true;
     var promise = new Promise(function (resolve) {

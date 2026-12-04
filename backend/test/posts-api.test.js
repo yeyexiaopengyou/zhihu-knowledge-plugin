@@ -705,3 +705,47 @@ test("configuration keeps established secret naming and validates tunable limits
     assert.throws(() => readConfig(env));
   }
 });
+
+test("entry lookup returns the exact answer and caches it for the detail route", async (t) => {
+  const seen = [];
+  const service = officialService(async (url) => {
+    seen.push(String(url));
+    return Response.json(answersPayload([answerItem("456"), answerItem("789")]));
+  });
+  const base = await startServer(t, service);
+  const url = `${questionUrl}/answer/789`;
+  const result = await (await fetch(`${base}/api/posts/entry?url=${encodeURIComponent(url)}&title=${encodeURIComponent("问题标题")}`)).json();
+  assert.equal(result.meta.found, true);
+  assert.equal(result.meta.from, "answers");
+  assertSchema(result.post, false);
+  assert.equal(result.post.summary, "官方回答摘要");
+  assert.equal(result.post.url, url);
+  assert.deepEqual(result.siblings, []);
+  // 已经进缓存：详情路由不该再打一次上游
+  const detail = await (await fetch(`${base}/api/posts/${result.post.contentId}`)).json();
+  assert.equal(detail.post.contentId, "789");
+  assert.equal(seen.length, 1);
+});
+
+test("entry lookup falls back to sibling answers when the exact post is missing", async (t) => {
+  const service = officialService(async () => Response.json(answersPayload([answerItem("456"), answerItem("789")])));
+  const base = await startServer(t, service);
+  const url = `${questionUrl}/answer/999`;
+  const result = await (await fetch(`${base}/api/posts/entry?url=${encodeURIComponent(url)}&title=${encodeURIComponent("问题标题")}`)).json();
+  assert.equal(result.meta.found, false);
+  assert.equal(result.post, null);
+  assert.equal(result.siblings.length, 2);
+  result.siblings.forEach((post) => assertSchema(post, false));
+  assert.ok(result.siblings.every((post) => post.url !== url));
+});
+
+test("entry lookup rejects missing or duplicated url parameters", async (t) => {
+  const base = await startServer(t, createPostsService({ hasCredentials: false }));
+  for (const route of ["/api/posts/entry", "/api/posts/entry?url=", "/api/posts/entry?url=a&url=b"]) {
+    assert.equal((await fetch(base + route)).status, 400, route);
+  }
+  // 没有凭据时也必须是 JSON，而不是崩掉
+  const sample = await (await fetch(`${base}/api/posts/entry?url=${encodeURIComponent(`${questionUrl}/answer/1`)}`)).json();
+  assert.equal(sample.meta.found, false);
+  assert.equal(sample.meta.reason, "missing_credentials");
+});

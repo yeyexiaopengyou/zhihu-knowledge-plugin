@@ -10,7 +10,7 @@
 
   var CH = ["甲", "乙", "丙", "丁"];
   var ID = ["#9C31FF", "#98E63C", "#FF25F5", "#5DCA62"];
-  var HARD = { 人身攻击: 1, 诉诸情感: 1 }; // 这两类用玫红，其余紫色
+  var HARD = { 人身攻击: 1 }; // 人身攻击用玫红（最重的那类），其余紫色
 
   var T = {
     winIn: 340,      // 四框间隔
@@ -250,6 +250,8 @@
     // 血条状态：后端每轮把 hp 一起带回来，前端只负责画
     this.hp = Object.assign({}, this.debate.hp || {});
     this.hpMax = Number(this.debate.hpMax) > 0 ? Number(this.debate.hpMax) : 100;
+    // 本局每章基础伤害（2 营 42 / 3 营 34 / 4 营 26）：飘字没拿到 delta 时用它
+    this.stampDamage = Number(this.debate.stampDamage) > 0 ? Number(this.debate.stampDamage) : 42;
     this.hpEls = {};
 
     var personas = (this.debate.personas || []).slice(0, 4);
@@ -479,7 +481,7 @@
     var challenge = el("button", "ds-cta is-primary");
     challenge.type = "button";
     challenge.appendChild(text(el("span", "ds-cta-emoji"), "🔥"));
-    challenge.appendChild(text(el("span", "ds-cta-text"), hasProfile ? "按我的问卷立场下场" : "我来当反方 · 强行开战"));
+    challenge.appendChild(text(el("span", "ds-cta-text"), hasProfile ? "带着我的关注角度下场" : "我来当反方 · 强行开战"));
     box.appendChild(challenge);
 
     var swap = el("button", "ds-cta");
@@ -534,22 +536,36 @@
       // 有问卷：先按他填过的情景推出他自己的立场，填进输入框（他自己的立场，不是凭空示例）；
       // 没有问卷才退回「给两个角度让你挑」。两种都允许他改写。
       if (hasProfile && typeof self.options?.onUserStance === "function") {
-        setNote("正在按你填的问卷，整理出你自己的立场…");
-        Promise.resolve(self.options.onUserStance()).then(function (stance) {
-          if (!stance || !stance.claim) {
-            setNote("你填的问卷里能看出的倾向还不够明确，自己写一句，或者挑一个角度。");
+        setNote("正在看你问卷里关注的角度…");
+        Promise.resolve(self.options.onUserStance()).then(function (payload) {
+          var options = (payload && Array.isArray(payload.options)) ? payload.options.filter(function (item) { return item && item.claim; }) : [];
+          if (!options.length) {
+            setNote("问卷里能看出的关注点还不够明确，自己写一句，或者挑一个角度。");
             loadSuggestions();
             return;
           }
-          self.userStance = stance;
-          input.value = String(stance.claim);
-          input.setSelectionRange(input.value.length, input.value.length);
-          var extra = [
-            stance.angle ? "你的角度：" + stance.angle : "",
-            stance.why ? "凭什么：" + stance.why : "",
-            stance.cond ? "条件：" + stance.cond : "",
-          ].filter(Boolean).join("；");
-          setNote("根据你问卷里的选择" + (extra ? "（" + extra + "）" : "") + "，可以直接下场，也可以改。");
+          // 只给角度和两个方向，立场由他自己挑/自己写——问卷问的是关注什么，推不出站哪边
+          self.userAngle = payload;
+          chips.hidden = false;
+          chips.replaceChildren();
+          chips.appendChild(text(el("span", "ds-cform-chips-hint"), payload.angle ? "你关注的角度：" + payload.angle + "，下面两个方向挑一个：" : "下面两个方向挑一个："));
+          options.slice(0, 2).forEach(function (item) {
+            var chip = text(el("button", "ds-cform-chip"), String(item.claim));
+            chip.type = "button";
+            chip.addEventListener("click", function () {
+              input.value = String(item.claim);
+              input.focus();
+              input.setSelectionRange(input.value.length, input.value.length);
+              Array.prototype.forEach.call(chips.querySelectorAll(".ds-cform-chip"), function (node) {
+                node.classList.toggle("is-on", node === chip);
+              });
+            });
+            chips.appendChild(chip);
+          });
+          var cons = (payload && Array.isArray(payload.constraints)) ? payload.constraints : [];
+          var consText = cons.length ? "（你的约束：" + cons.map(function (c) { return c.text; }).join("；") + "）" : "";
+          setNote("立场不是 AI 替你定的：上面是两个方向，点一个或者自己写" + consText + "。");
+          self.userConstraints = cons;
         }).catch(function () {
           setNote("AI 找不到反对派，那就你来当：挑一条下面的角度，或者自己写。");
           loadSuggestions();
@@ -833,7 +849,8 @@
     var slot = this.hpEls && this.hpEls[hit.campId];
     if (!slot || !slot.item) return;
     var pop = el("span", "ds-hp-pop");
-    pop.textContent = (hit.delta || -12) + " 逻辑漏洞";
+    // 伤害按本局分档（2 营 -42 / 3 营 -34 / 4 营 -26），尾盘 ×2 由 hit.delta 自己带着
+    pop.textContent = (hit.delta || -this.stampDamage || -12) + " 逻辑漏洞";
     slot.item.appendChild(pop);
     requestAnimationFrame(function () { pop.classList.add("is-on"); });
     this.later(1800, function () {
@@ -874,7 +891,7 @@
         self2.popNumber(
           rect.left - box.left + rect.width / 2,
           rect.top - box.top + 10,
-          (hit.delta || -12) + " 逻辑漏洞",
+          (hit.delta || -self2.stampDamage || -12) + " 逻辑漏洞",
           "crit",
           true,
         );
@@ -883,6 +900,8 @@
     // 被打空 / 终局：卡灰掉 + KO 大字 + 胜方高亮
     (round.hpOut || []).forEach(function (campId) { self2.markCampOut(campId); });
     if (round.hpWinner) self2.markWinner(round.hpWinner);
+    // 第 16 轮打满、没人被打空 → 按血量最低判负（D3）：文案是「判负」，不写成「X 赢」
+    if (round.hpLoser) self2.markLoser(round.hpLoser, round.hpVerdict);
     return this;
   };
 
@@ -938,6 +957,34 @@
       return this;
     }
     this.later(900, function () { self.ko("胜方 · " + label, "win"); });
+    return this;
+  };
+
+  // 打满 16 轮按血量判负：卡面灰掉、贴 JUDGED 标、说清「不是赢，是判负」
+  DebateStage.prototype.markLoser = function (campId, verdict) {
+    if (!campId) return this;
+    this.loserSeen = this.loserSeen || {};
+    if (this.loserSeen[campId]) return this;
+    this.loserSeen[campId] = true;
+    var label = this.campLabelOf(campId);
+    Object.keys(this.sideMap || {}).forEach((self) => {
+      var side = this.sideMap[self];
+      var persona = (this.debate.personas || []).filter(function (p) { return p.personaId === self; })[0];
+      if (!persona || persona.campId !== campId || !side || !side.el) return;
+      side.el.classList.add("is-out");
+      if (!side.el.querySelector(".ds-out-tag")) {
+        side.el.appendChild(text(el("span", "ds-out-tag"), "JUDGED"));
+      }
+    });
+    var why = verdict === "more_stamps"
+      ? "打满 16 轮，这一派血一样低、但吃的章更多，判负"
+      : (verdict === "campid" ? "打满 16 轮，两边持平，按规则判这一派负" : "打满 16 轮，这一派血量最低，判负");
+    if (this.chat && this.chatLog) {
+      this.chatLog.appendChild(systemNote("这局打满：" + label + " 判负（" + why + "）"));
+      stickToLatest(this.chatLog);
+      return this;
+    }
+    this.ko("判负 · " + label);
     return this;
   };
 
@@ -1103,10 +1150,11 @@
       var targetPersona = (this.debate.personas || []).filter(function (p) { return p.personaId === round.target; })[0];
       if (targetPersona) targetName = targetPersona.name || "";
     }
+    // 引用条只说「回复谁」，不把对方的关键词贴出来：
+    // 用户实测看着像两个观点叠在一起，反而读不清谁在说什么。
     if (quoted && targetName && this.firstRoundIndex !== round.index) {
       var quote = el("div", "ds-chat-quote");
       quote.appendChild(text(el("b"), "回复 " + targetName));
-      quote.appendChild(text(el("span"), quoted));
       main.appendChild(quote);
     }
 
@@ -1135,18 +1183,26 @@
     var card = el("article", "ds-msg is-moderator");
     var main = el("div", "ds-chat-main");
     var who = el("div", "ds-chat-name");
+    // 只有「主持人」三个字：以前把原话作者名并排放在这里，看起来像主播本人叫那个名字
+    // （用户实测：「这个主持人南宫是何一位？」）。作者名挪到气泡下面当来源。
     who.appendChild(text(el("b"), "主持人"));
-    if (drop.authorName) who.appendChild(text(el("span", "ds-chat-camp"), drop.authorName));
     main.appendChild(who);
     var bubble = el("div", "ds-chat-bubble");
     bubble.textContent = drop.text || "";
     main.appendChild(bubble);
+    if (drop.authorName) {
+      var src = el("p", "ds-moderator-src");
+      src.appendChild(text(el("span"), "观众席 · " + drop.authorName + " 的原话"));
+      main.appendChild(src);
+    } else {
+      main.appendChild(text(el("p", "ds-moderator-src"), "观众席里还没人接的原话"));
+    }
     if (drop.url) {
       var link = el("a", "ds-moderator-link");
       link.href = drop.url;
       link.target = "_blank";
       link.rel = "noreferrer";
-      text(link, "看那条原话");
+      text(link, "看原文");
       main.appendChild(link);
     }
     card.appendChild(main);
@@ -1167,16 +1223,13 @@
     bubble.appendChild(document.createTextNode(utterance.slice(at + evidence.length)));
   }
 
-  // 八个谬误各配一句人话，聊天里直接说人话，不甩术语
+  // 五个标准谬误各配一句人话，聊天里直接说人话，不甩术语（第二批：8 → 5）
   var FALLACY_HINT = {
-    人身攻击: "没反驳观点，只说这个人不行",
     稻草人: "把对方的观点说极端了再打",
+    以偏概全: "拿一个例子代表所有人",
     虚假两难: "逼人在两个坏选项里挑一个",
     滑坡: "一路推演到最坏的结局",
-    以偏概全: "拿一个例子代表所有人",
-    诉诸情感: "用情绪代替理由",
-    红鲱鱼: "把话题拽到别处去了",
-    聚类错觉: "从少量样本里看出整体规律",
+    人身攻击: "没反驳观点，只说这个人不行",
   };
 
   // 系统提示行：居中、灰色、无边框（微信系统消息的写法）
