@@ -24,6 +24,26 @@ function integer(env, name, defaultValue, minimum, maximum) {
   return number;
 }
 
+function booleanFlag(env, name, defaultValue = false) {
+  const raw = env[name]?.trim().toLowerCase();
+  if (!raw) return defaultValue;
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  throw new Error(`Invalid ${name} configuration`);
+}
+
+function configuredUrl(env, name, defaultValue, protocols) {
+  const raw = env[name]?.trim() || defaultValue;
+  if (!raw) return "";
+  let parsed;
+  try { parsed = new URL(raw); }
+  catch { throw new Error(`Invalid ${name} configuration`); }
+  if (!protocols.includes(parsed.protocol) || parsed.username || parsed.password) {
+    throw new Error(`Invalid ${name} configuration`);
+  }
+  return parsed.href;
+}
+
 export function readConfig(env = process.env) {
   const transport = env.ZHIHU_TRANSPORT?.trim() || "auto";
   if (!["auto", "cli", "http"].includes(transport)) throw new Error("Invalid ZHIHU_TRANSPORT configuration");
@@ -37,6 +57,19 @@ export function readConfig(env = process.env) {
     accessSecret: env.ZHIHU_ACCESS_SECRET?.trim() || "",
     // 知乎大模型（辩驳 / 帖主用的那个 AI）单独一把 key，没配就退回数据 key
     zhidaKey: env.ZHIDA_API_KEY?.trim() || env.ZHIHU_ACCESS_SECRET?.trim() || "",
+    oauth: {
+      appId: env.ZHIHU_OAUTH_APP_ID?.trim() || "",
+      appKey: env.ZHIHU_OAUTH_APP_KEY?.trim() || "",
+      redirectUri: configuredUrl(env, "ZHIHU_OAUTH_REDIRECT_URI", "", ["https:", "http:"]),
+      scope: env.ZHIHU_OAUTH_SCOPE?.trim() || "",
+      authorizeUrl: configuredUrl(env, "ZHIHU_OAUTH_AUTHORIZE_URL", "https://openapi.zhihu.com/authorize", ["https:"]),
+      tokenUrl: configuredUrl(env, "ZHIHU_OAUTH_TOKEN_URL", "https://openapi.zhihu.com/access_token", ["https:"]),
+      userInfoUrl: configuredUrl(env, "ZHIHU_OAUTH_USERINFO_URL", "https://openapi.zhihu.com/user", ["https:"]),
+      sessionTtlMs: integer(env, "ZHIHU_OAUTH_SESSION_TTL_SECONDS", 3600, 60, 86400) * 1000,
+      stateTtlMs: integer(env, "ZHIHU_OAUTH_STATE_TTL_SECONDS", 600, 60, 1800) * 1000,
+      maxSessions: integer(env, "ZHIHU_OAUTH_MAX_SESSIONS", 200, 10, 2000),
+    },
+    userOwnerFallback: booleanFlag(env, "ZHIHU_USER_OWNER_FALLBACK", false),
     host: env.HOST?.trim() || "127.0.0.1",
     port: integer(env, "PORT", 3000, 1, 65535),
     timeoutMs: integer(env, "ZHIHU_TIMEOUT_MS", 5000, 100, 60000),

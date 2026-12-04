@@ -7,6 +7,7 @@ import { loadBackendEnv, readConfig, ROOT_DIR } from "./config.js";
 import { createOfficialClient } from "./official-client.js";
 import { createPostsService } from "./posts-service.js";
 import { createWebSearchService } from "./web-search-service.js";
+import { createUserAuthService } from "./user-auth-service.js";
 import { handleDebate } from "./debate.js";
 import { questionUrlFromSource } from "./normalizer.js";
 
@@ -75,16 +76,92 @@ function validateId(id) {
   return id;
 }
 
+const SESSION_COOKIE_NAME = "zhitan_zhihu_session";
+const FAVLIST_TOKEN_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const USER_CONTENT_TYPES = new Set(["all", "answer", "article", "zvideo", "pin", "question"]);
+const USER_SORT_FIELDS = new Set(["ts", "like_count"]);
+const USER_SORT_ORDERS = new Set(["desc", "asc"]);
+
+function assertAllowedParams(params, allowed) {
+  for (const name of params.keys()) {
+    if (!allowed.includes(name)) throw new RequestError(`Unsupported parameter: ${name}`);
+  }
+}
+
+function positiveIntParam(params, name, defaultValue, maxValue) {
+  const raw = singleParameter(params, name);
+  if (raw === null) return defaultValue;
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) < 1) {
+    throw new RequestError(`${name} must be a positive integer`);
+  }
+  return Math.min(Number(raw), maxValue);
+}
+
+function nonNegativeIntParam(params, name, defaultValue) {
+  const raw = singleParameter(params, name);
+  if (raw === null) return defaultValue;
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) {
+    throw new RequestError(`${name} must be a non-negative integer`);
+  }
+  return Number(raw);
+}
+
+function enumParam(params, name, defaultValue, allowedSet) {
+  const raw = singleParameter(params, name);
+  if (raw === null) return defaultValue;
+  if (!allowedSet.has(raw)) throw new RequestError(`Invalid ${name}`);
+  return raw;
+}
+
+function boolParam(params, name, defaultValue = false) {
+  const raw = singleParameter(params, name);
+  if (raw === null) return defaultValue;
+  if (raw === "1" || raw === "true") return true;
+  if (raw === "0" || raw === "false") return false;
+  throw new RequestError(`${name} must be 1, 0, true, or false`);
+}
+
+function readSessionId(req) {
+  const header = req.headers["x-zhihu-session"];
+  if (typeof header === "string") {
+    const trimmed = header.trim();
+    if (trimmed && trimmed.length <= 200 && !/[\p{Cc}]/u.test(trimmed)) return trimmed;
+  }
+  const cookieHeader = req.headers.cookie;
+  if (typeof cookieHeader !== "string" || !cookieHeader) return "";
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    if (key !== SESSION_COOKIE_NAME) continue;
+    const val = part.slice(idx + 1).trim();
+    if (val && val.length <= 200 && !/[\p{Cc}]/u.test(val)) return val;
+  }
+  return "";
+}
+
+function setSessionCookie(res, sessionId, maxAgeSeconds) {
+  const maxAge = Math.max(1, Math.floor(maxAgeSeconds || 3600));
+  res.setHeader("Set-Cookie", `${SESSION_COOKIE_NAME}=${sessionId}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}`);
+}
+
+function clearSessionCookie(res) {
+  res.setHeader("Set-Cookie", `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+}
+
 function applyCors(req, res, origins) {
   const origin = req.headers.origin;
   const allowed = !origin || origins.includes("*") || origins.includes(origin);
   if (origins.includes("*")) res.setHeader("Access-Control-Allow-Origin", "*");
   else {
     res.setHeader("Vary", "Origin");
-    if (origin && origins.includes(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
+    if (origin && origins.includes(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+    }
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Accept");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Accept, X-Zhihu-Session");
   res.setHeader("Access-Control-Max-Age", "600");
   if (allowed && req.method === "OPTIONS" && req.headers["access-control-request-private-network"] === "true") {
     res.setHeader("Access-Control-Allow-Private-Network", "true");
@@ -97,7 +174,7 @@ function json(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
-export function createApiServer({ config = readConfig(), service, webService } = {}) {
+export function createApiServer({ config = readConfig(), service, webService, userAuthService } = {}) {
   const postsService = service || createPostsService({
     officialClient: createOfficialClient(config),
     hasCredentials: Boolean(config.accessSecret),
@@ -107,6 +184,14 @@ export function createApiServer({ config = readConfig(), service, webService } =
   const webSearchService = webService || createWebSearchService({
     officialClient: createOfficialClient(config),
     hasCredentials: Boolean(config.accessSecret),
+    cacheTtlMs: config.cacheTtlMs,
+    cacheMaxEntries: config.cacheMaxEntries,
+  });
+  const authService = userAuthService || createUserAuthService({
+    officialClient: createOfficialClient(config),
+    hasDataCredentials: Boolean(config.accessSecret),
+    oauth: config.oauth,
+    allowOwnerFallback: Boolean(config.userOwnerFallback),
     cacheTtlMs: config.cacheTtlMs,
     cacheMaxEntries: config.cacheMaxEntries,
   });
@@ -168,6 +253,25 @@ export function createApiServer({ config = readConfig(), service, webService } =
       }
       return;
     }
+    if (route === "/api/auth/zhihu/logout") {
+      if (req.method !== "POST") {
+        res.setHeader("Allow", "POST, OPTIONS");
+        json(res, 405, { error: { code: "method_not_allowed", message: "Only POST and OPTIONS are supported" } });
+        return;
+      }
+      try {
+        assertAllowedParams(url.searchParams, []);
+        clearSessionCookie(res);
+        json(res, 200, authService.logout(readSessionId(req)));
+      } catch (error) {
+        if (error instanceof RequestError) {
+          json(res, 400, { error: { code: "invalid_parameter", message: error.message } });
+        } else {
+          json(res, 500, { error: { code: "internal_error", message: "Unable to process request" } });
+        }
+      }
+      return;
+    }
     if (req.method !== "GET") {
       res.setHeader("Allow", "GET, OPTIONS");
       json(res, 405, { error: { code: "method_not_allowed", message: "Only GET and OPTIONS are supported" } });
@@ -179,6 +283,89 @@ export function createApiServer({ config = readConfig(), service, webService } =
         json(res, analysis ? 200 : 404, analysis || {error:{code:"expired_batch", message:"结果已过期，请重新搜索"}});
       } else if (route === "/api/health") {
         json(res, 200, postsService.health());
+      } else if (route === "/api/auth/zhihu/status") {
+        assertAllowedParams(url.searchParams, []);
+        json(res, 200, authService.getStatus(readSessionId(req)));
+      } else if (route === "/api/auth/zhihu/login") {
+        assertAllowedParams(url.searchParams, ["redirect"]);
+        const shouldRedirect = boolParam(url.searchParams, "redirect", false);
+        const result = authService.startLogin();
+        if (shouldRedirect && result.authorizeUrl) {
+          res.writeHead(302, { Location: result.authorizeUrl });
+          res.end();
+        } else {
+          json(res, 200, result);
+        }
+      } else if (route === "/api/auth/zhihu/callback") {
+        assertAllowedParams(url.searchParams, ["authorization_code", "code", "state", "error", "error_description"]);
+        const oauthError = singleParameter(url.searchParams, "error")?.trim();
+        if (oauthError) {
+          const status = authService.getStatus("");
+          const reason = oauthError.toLowerCase() === "access_denied" ? "permission_denied" : "auth_error";
+          json(res, 200, {
+            authenticated: false,
+            sessionId: null,
+            user: null,
+            meta: {
+              mode: "unavailable",
+              authMode: "none",
+              oauthConfigured: status.meta.oauthConfigured,
+              dataApiConfigured: status.meta.dataApiConfigured,
+              fallbackReason: reason,
+            },
+          });
+        } else {
+          const state = singleParameter(url.searchParams, "state")?.trim() || "";
+          const authCode = singleParameter(url.searchParams, "authorization_code")?.trim() || "";
+          const stdCode = singleParameter(url.searchParams, "code")?.trim() || "";
+          if (authCode && stdCode && authCode !== stdCode) {
+            throw new RequestError("authorization_code and code must match when both are provided");
+          }
+          const code = authCode || stdCode;
+          if (!code || code.length > 512) throw new RequestError("authorization_code or code is required");
+          if (!state || state.length > 200) throw new RequestError("state is required");
+          const result = await authService.handleCallback({ code, state });
+          if (result.authenticated && result.sessionId) {
+            setSessionCookie(res, result.sessionId, result.meta.expiresInSeconds);
+          }
+          json(res, 200, result);
+        }
+      } else if (route === "/api/user/profile") {
+        assertAllowedParams(url.searchParams, ["refresh"]);
+        const refresh = boolParam(url.searchParams, "refresh", false);
+        json(res, 200, await authService.getProfile(readSessionId(req), { refresh }));
+      } else if (route === "/api/user/contents") {
+        assertAllowedParams(url.searchParams, ["contentType", "offset", "limit", "sortField", "sortOrder"]);
+        const contentType = enumParam(url.searchParams, "contentType", "all", USER_CONTENT_TYPES);
+        const offset = nonNegativeIntParam(url.searchParams, "offset", 0);
+        const limit = positiveIntParam(url.searchParams, "limit", 20, 50);
+        const sortField = enumParam(url.searchParams, "sortField", "ts", USER_SORT_FIELDS);
+        const sortOrder = enumParam(url.searchParams, "sortOrder", "desc", USER_SORT_ORDERS);
+        json(res, 200, await authService.getContents(readSessionId(req), {
+          contentType, offset, limit, sortField, sortOrder,
+        }));
+      } else if (route === "/api/user/collections") {
+        assertAllowedParams(url.searchParams, ["limit"]);
+        const limit = positiveIntParam(url.searchParams, "limit", 20, 50);
+        json(res, 200, await authService.getCollections(readSessionId(req), { limit }));
+      } else if (route === "/api/user/favlists") {
+        assertAllowedParams(url.searchParams, ["limit"]);
+        const limit = positiveIntParam(url.searchParams, "limit", 20, 50);
+        json(res, 200, await authService.getFavlists(readSessionId(req), { limit }));
+      } else if (/^\/api\/user\/favlists\/[^/]+\/items$/.test(route)) {
+        assertAllowedParams(url.searchParams, ["offset", "limit"]);
+        const encodedToken = route.slice("/api/user/favlists/".length, -"/items".length);
+        let favlistUrlToken;
+        try { favlistUrlToken = decodeURIComponent(encodedToken); }
+        catch { throw new RequestError("favlistUrlToken contains invalid URL encoding"); }
+        if (!FAVLIST_TOKEN_PATTERN.test(favlistUrlToken)) {
+          throw new RequestError("favlistUrlToken must contain 1-128 alphanumeric, underscore, or hyphen characters");
+        }
+        const offset = nonNegativeIntParam(url.searchParams, "offset", 0);
+        const limit = positiveIntParam(url.searchParams, "limit", 20, 50);
+        json(res, 200, await authService.getFavlistItems(readSessionId(req), {
+          favlistUrlToken, offset, limit,
+        }));
       } else if (route === "/api/web/search") {
         for (const name of url.searchParams.keys()) {
           if (!["q", "limit"].includes(name)) throw new RequestError("Only q and limit are supported for web search");

@@ -4,11 +4,23 @@ import {
 } from "./normalizer.js";
 
 import { normalizeWebResponse } from "./web-normalizer.js";
+import {
+  normalizeOAuthTokenResponse, normalizeUserContentsResponse,
+  normalizeUserFavlistsResponse, normalizeUserProfile,
+} from "./user-normalizer.js";
 
 export const OFFICIAL_WEB_SEARCH_URL = "https://developer.zhihu.com/api/v1/content/global_search";
 export const OFFICIAL_SEARCH_URL = "https://developer.zhihu.com/api/v1/content/zhihu_search";
 export const OFFICIAL_ANSWERS_URL = "https://developer.zhihu.com/api/v1/content/question_answers";
+export const OFFICIAL_USER_CONTENTS_URL = "https://developer.zhihu.com/api/v1/user/contents";
+export const OFFICIAL_USER_COLLECTIONS_URL = "https://developer.zhihu.com/api/v1/user/collections";
+export const OFFICIAL_USER_FAVLISTS_URL = "https://developer.zhihu.com/api/v1/user/favlists";
+export const OFFICIAL_USER_FAVLIST_CONTENTS_URL = "https://developer.zhihu.com/api/v1/user/favlist_contents";
+export const OFFICIAL_OAUTH_AUTHORIZE_URL = "https://openapi.zhihu.com/authorize";
+export const OFFICIAL_OAUTH_TOKEN_URL = "https://openapi.zhihu.com/access_token";
+export const OFFICIAL_OAUTH_USERINFO_URL = "https://openapi.zhihu.com/user";
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const FAVLIST_TOKEN_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 export class OfficialSearchError extends Error {
   constructor(reason) { super(reason); this.reason = reason; }
@@ -23,6 +35,15 @@ function responseError(payload) {
   if (["AUTH_INVALID", "ENV_SHADOWS_KEYCHAIN"].includes(code)) return "auth_error";
   if (code === "TIMEOUT") return "timeout";
   if (code === "NETWORK_ERROR") return "network_error";
+  if (typeof payload?.error === "string") {
+    const oauthErr = payload.error.trim().toLowerCase();
+    if (["invalid_grant", "invalid_client", "unauthorized_client", "invalid_token"].includes(oauthErr)) {
+      return "auth_error";
+    }
+    if (oauthErr === "access_denied" || oauthErr === "insufficient_scope") {
+      return "permission_denied";
+    }
+  }
   return "api_error";
 }
 
@@ -90,7 +111,7 @@ export function createOfficialClient({
     });
   }
 
-  async function httpRequest(endpoint, params, webSearch = false) {
+  async function httpRequest(endpoint, params, { strictAuthErrors = false, extraHeaders = {} } = {}) {
     const url = new URL(endpoint);
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
     const signal = AbortSignal.timeout(timeoutMs);
@@ -101,22 +122,23 @@ export function createOfficialClient({
           Authorization: `Bearer ${accessSecret}`,
           "X-Request-Timestamp": String(Math.floor(Date.now() / 1000)),
           "Content-Type": "application/json",
+          ...extraHeaders,
         },
         signal,
         redirect: "error",
       });
       if (!response.ok) {
         await response.body?.cancel();
-        // Preserve existing post-interface reasons; web permissions are explicit.
-        const reason = webSearch && response.status === 401 ? "auth_error"
-          : webSearch && response.status === 403 ? "permission_denied"
+        // Preserve existing post-interface reasons; web/user permissions are explicit.
+        const reason = strictAuthErrors && response.status === 401 ? "auth_error"
+          : strictAuthErrors && response.status === 403 ? "permission_denied"
           : response.status === 429 ? "rate_or_quota_limited" : "http_error";
         throw new OfficialSearchError(reason);
       }
       const payload = await readJson(response);
-      if (webSearch && typeof payload?.Code !== "number") throw new OfficialSearchError("invalid_response");
+      if (strictAuthErrors && typeof payload?.Code !== "number") throw new OfficialSearchError("invalid_response");
       if (payload?.Code !== 0) {
-        throw new OfficialSearchError(webSearch && payload?.Code === 20001
+        throw new OfficialSearchError(strictAuthErrors && payload?.Code === 20001
           ? "auth_error" : responseError(payload));
       }
       return payload;
@@ -128,7 +150,40 @@ export function createOfficialClient({
     }
   }
 
-  async function request(endpoint, params, args, normalize) {
+  async function oauthFetch(url, options) {
+    const signal = AbortSignal.timeout(timeoutMs);
+    try {
+      const response = await fetchImpl(new URL(url), { ...options, signal, redirect: "error" });
+      if (!response.ok) {
+        await response.body?.cancel();
+        const reason = (response.status === 400 || response.status === 401) ? "auth_error"
+          : response.status === 403 ? "permission_denied"
+          : response.status === 429 ? "rate_or_quota_limited" : "http_error";
+        throw new OfficialSearchError(reason);
+      }
+      const payload = await readJson(response);
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new OfficialSearchError("invalid_response");
+      }
+      if (typeof payload.Code === "number" && payload.Code !== 0) {
+        throw new OfficialSearchError(payload.Code === 20001 ? "auth_error" : responseError(payload));
+      }
+      if (typeof payload.code === "number" && payload.code !== 0) {
+        throw new OfficialSearchError(payload.code === 20001 ? "auth_error" : responseError(payload));
+      }
+      if (typeof payload.error === "string" && payload.error.trim()) {
+        throw new OfficialSearchError(responseError(payload));
+      }
+      return payload;
+    } catch (error) {
+      if (signal.aborted) throw new OfficialSearchError("timeout");
+      if (error instanceof OfficialSearchError) throw error;
+      if (error instanceof SyntaxError) throw new OfficialSearchError("invalid_response");
+      throw new OfficialSearchError("network_error");
+    }
+  }
+
+  async function request(endpoint, params, args, normalize, httpOptions = {}) {
     if (!accessSecret) throw new OfficialSearchError("missing_credentials");
     let payload;
     if (useCli) {
@@ -137,11 +192,27 @@ export function createOfficialClient({
         // Only a missing/unusable executable allows auto transport fallback.
         // Never retry an auth, quota or upstream error through another transport.
         if (transport !== "auto" || error.reason !== "cli_unavailable") throw error;
-        payload = await httpRequest(endpoint, params);
+        payload = await httpRequest(endpoint, params, httpOptions);
       }
-    } else payload = await httpRequest(endpoint, params);
+    } else payload = await httpRequest(endpoint, params, httpOptions);
     try { return normalize(payload); }
     catch { throw new OfficialSearchError("invalid_response"); }
+  }
+
+  async function userRequest(endpoint, params, cliArgs, normalize, oauthToken = "") {
+    if (!accessSecret) throw new OfficialSearchError("missing_credentials");
+    const token = typeof oauthToken === "string" ? oauthToken.trim() : "";
+    // zhihu-cli `me` commands only query the Access Secret owner and do not accept X-OAuth-Token.
+    // Whenever an OAuth user token is provided, always call the official HTTP API directly.
+    if (token) {
+      const payload = await httpRequest(endpoint, params, {
+        strictAuthErrors: true,
+        extraHeaders: { "X-OAuth-Token": token },
+      });
+      try { return normalize(payload); }
+      catch { throw new OfficialSearchError("invalid_response"); }
+    }
+    return request(endpoint, params, cliArgs, normalize, { strictAuthErrors: true });
   }
 
   return {
@@ -150,7 +221,7 @@ export function createOfficialClient({
       const count = Math.min(20, Math.max(1, limit));
       // V1 uses the documented GET directly, independent of the posts transport.
       // Reuse the same auth, bounded JSON reader, timeout, and redirect policy.
-      const payload = await httpRequest(OFFICIAL_WEB_SEARCH_URL, { Query: query, Count: count }, true);
+      const payload = await httpRequest(OFFICIAL_WEB_SEARCH_URL, { Query: query, Count: count }, { strictAuthErrors: true });
       try { return normalizeWebResponse(payload); }
       catch { throw new OfficialSearchError("invalid_response"); }
     },
@@ -166,6 +237,89 @@ export function createOfficialClient({
       return request(OFFICIAL_ANSWERS_URL, { QuestionUrl: canonicalUrl, Offset: 0, Limit: count },
         ["question", "answers", "--question-url", canonicalUrl, "--offset", "0", "--limit", String(count)],
         (payload) => normalizeQuestionAnswersResponse(payload, context));
+    },
+    async exchangeOAuthCode({
+      code, appId, appKey, redirectUri = "", tokenUrl = OFFICIAL_OAUTH_TOKEN_URL,
+    }) {
+      if (!appId || !appKey) throw new OfficialSearchError("oauth_not_configured");
+      if (!code || typeof code !== "string" || !code.trim()) throw new OfficialSearchError("auth_error");
+      const body = new URLSearchParams({
+        app_id: appId,
+        app_key: appKey,
+        grant_type: "authorization_code",
+        authorization_code: code.trim(),
+        code: code.trim(),
+      });
+      if (redirectUri) body.set("redirect_uri", redirectUri);
+      const payload = await oauthFetch(tokenUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
+        body: body.toString(),
+      });
+      try { return normalizeOAuthTokenResponse(payload); }
+      catch { throw new OfficialSearchError("invalid_response"); }
+    },
+    async fetchOAuthUserProfile({ oauthToken, userInfoUrl = OFFICIAL_OAUTH_USERINFO_URL }) {
+      const token = typeof oauthToken === "string" ? oauthToken.trim() : "";
+      if (!token) throw new OfficialSearchError("not_authenticated");
+      const payload = await oauthFetch(userInfoUrl, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+        },
+      });
+      try { return normalizeUserProfile(payload); }
+      catch { throw new OfficialSearchError("invalid_response"); }
+    },
+    async userContents({
+      contentType = "all", offset = 0, limit = 20, sortField = "ts", sortOrder = "desc", oauthToken = "",
+    } = {}) {
+      const safeLimit = Math.min(50, Math.max(1, limit));
+      const safeOffset = Math.max(0, offset);
+      return userRequest(
+        OFFICIAL_USER_CONTENTS_URL,
+        { ContentType: contentType, Offset: safeOffset, Limit: safeLimit, SortField: sortField, SortOrder: sortOrder },
+        ["me", "contents", "--type", contentType, "--offset", String(safeOffset), "--limit", String(safeLimit), "--sort", sortField, "--order", sortOrder],
+        normalizeUserContentsResponse,
+        oauthToken,
+      );
+    },
+    async userCollections({ limit = 20, oauthToken = "" } = {}) {
+      const safeLimit = Math.min(50, Math.max(1, limit));
+      return userRequest(
+        OFFICIAL_USER_COLLECTIONS_URL,
+        { Limit: safeLimit },
+        ["me", "favorites", "recent", "--limit", String(safeLimit)],
+        normalizeUserContentsResponse,
+        oauthToken,
+      );
+    },
+    async userFavlists({ limit = 20, oauthToken = "" } = {}) {
+      const safeLimit = Math.min(50, Math.max(1, limit));
+      return userRequest(
+        OFFICIAL_USER_FAVLISTS_URL,
+        { Limit: safeLimit },
+        ["me", "favorites", "lists", "--limit", String(safeLimit)],
+        normalizeUserFavlistsResponse,
+        oauthToken,
+      );
+    },
+    async userFavlistItems({ favlistUrlToken, offset = 0, limit = 20, oauthToken = "" } = {}) {
+      const token = typeof favlistUrlToken === "string" ? favlistUrlToken.trim() : "";
+      if (!FAVLIST_TOKEN_PATTERN.test(token)) throw new OfficialSearchError("invalid_favlist_token");
+      const safeLimit = Math.min(50, Math.max(1, limit));
+      const safeOffset = Math.max(0, offset);
+      return userRequest(
+        OFFICIAL_USER_FAVLIST_CONTENTS_URL,
+        { FavlistUrlToken: token, Offset: safeOffset, Limit: safeLimit },
+        ["me", "favorites", "items", "--url-token", token, "--offset", String(safeOffset), "--limit", String(safeLimit)],
+        normalizeUserContentsResponse,
+        oauthToken,
+      );
     },
   };
 }
