@@ -68,10 +68,13 @@ test("三幕阶段划分与深度 system prompt：完整注入原帖正文并明
     question: QUESTION,
     scenario: debate.scenario,
     stage: stageForDeepRound(3, 8),
+    contradictionAxis: "趁低租金窗口开店 vs 先兼职测复购",
+    allStances: ["甲方（支持开店）", "乙方（反对裸辞）"],
   });
   assert.ok(system.includes(debate.personas[0].source.summary.slice(0, 60)), "system 必须注入完整原帖正文，而非 18 字残片");
-  assert.ok(system.includes("事实归原帖，推理归你"));
-  assert.ok(system.includes("严禁大段照抄或机械复述原帖原句"));
+  assert.ok(system.includes("全场核心矛盾焦点"));
+  assert.ok(system.includes("趁低租金窗口开店 vs 先兼职测复购"));
+  assert.ok(system.includes("跳出帖子自由推演"));
   assert.ok(system.includes("预算50万；在职有房贷"));
 });
 

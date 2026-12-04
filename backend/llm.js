@@ -50,11 +50,13 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
   const maxSystemChars = positiveInt(env.LLM_MAX_SYSTEM_CHARS, 4000);
   const maxPromptChars = positiveInt(env.LLM_MAX_PROMPT_CHARS, 10000);
   const maxCallsPerMinute = positiveInt(env.LLM_MAX_CALLS_PER_MINUTE, official ? 20 : 30);
-  const minIntervalMs = nonNegativeInt(env.LLM_MIN_INTERVAL_MS, official ? 1200 : 0);
-  const queueWaitMs = positiveInt(env.LLM_QUEUE_WAIT_MS, 8000);
+  const minIntervalMs = nonNegativeInt(env.LLM_MIN_INTERVAL_MS, official ? 1500 : 0);
+  const queueWaitMs = positiveInt(env.LLM_QUEUE_WAIT_MS, 10000);
   const maxCalls = positiveInt(env.LLM_MAX_CALLS, 300);
   const recent = []; // 最近一分钟的调用时间戳，用于限流
-  let lastRequestAt = 0;
+  let lastFinishedAt = 0;
+  // 官方接口单通道串行锁：避免前端同时发 refine + round + prefetch 并发撞穿分钟限流（429）
+  let serialChain = Promise.resolve();
 
   function buildMessages({ system, user, messages }) {
     if (Array.isArray(messages) && messages.length > 0) {
@@ -90,7 +92,7 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
     ];
   }
 
-  return async function callLlm({ system, user, messages = null, temperature = null, maxTokens: callMaxTokens = null }) {
+  async function runSingleCall({ system, user, messages = null, temperature = null, maxTokens: callMaxTokens = null }) {
     // ⑤ 进程总量上限
     if (llmStats.calls >= maxCalls) {
       llmStats.lastStatus = "budget_exhausted";
@@ -102,8 +104,8 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
     for (;;) {
       const tick = Date.now();
       while (recent.length > 0 && tick - recent[0] > 60000) recent.shift();
-      const pacingWait = minIntervalMs > 0 && lastRequestAt > 0
-        ? Math.max(0, lastRequestAt + minIntervalMs - tick) : 0;
+      const pacingWait = minIntervalMs > 0 && lastFinishedAt > 0
+        ? Math.max(0, lastFinishedAt + minIntervalMs - tick) : 0;
       const quotaWait = recent.length >= maxCallsPerMinute
         ? Math.max(50, recent[0] + 60000 - tick) : 0;
       const wait = Math.max(pacingWait, quotaWait);
@@ -119,63 +121,73 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
       waited += wait;
     }
     const now = Date.now();
-    lastRequestAt = now;
     const payloadMessages = buildMessages({ system, user, messages });
     const effectiveMaxTokens = positiveInt(callMaxTokens, maxTokens);
     llmStats.calls += 1;
     recent.push(now);
 
-    // 3 次尝试：首次 + 两次退避重试（429 用 1.8s / 3.2s，其它错误立刻重试）
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        const response = await fetch(`${baseUrl}/chat/completions`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${apiKey}`,
-            ...(official && { "X-Request-Timestamp": String(Math.floor(Date.now() / 1000)) }),
-          },
-          ...(official && { redirect: "error" }),
-          body: JSON.stringify({
-            model,
-            ...(official
-              ? { stream: false, temperature: Number.isFinite(temperature) ? temperature : 0.85, top_p: 0.9 }
-              : { temperature: Number.isFinite(temperature) ? temperature : 0.85, max_tokens: effectiveMaxTokens }),
-            messages: payloadMessages,
-          }),
-          signal: controller.signal,
-        });
-        if (!response.ok) {
-          llmStats.lastStatus = `http_${response.status}`;
-          await response.body?.cancel();
-          if (official && response.status === 429) {
-            const waits = [1800, 3200];
-            const wait = waits[attempt] ?? 0;
-            if (wait > 0) {
-              await new Promise((r) => setTimeout(r, wait));
-              continue;
+    try {
+      // 3 次尝试：首次 + 两次退避重试（429 用 2s / 3.5s，其它错误立刻重试）
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          const response = await fetch(`${baseUrl}/chat/completions`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${apiKey}`,
+              ...(official && { "X-Request-Timestamp": String(Math.floor(Date.now() / 1000)) }),
+            },
+            ...(official && { redirect: "error" }),
+            body: JSON.stringify({
+              model,
+              ...(official
+                ? { stream: false, temperature: Number.isFinite(temperature) ? temperature : 0.85, top_p: 0.9 }
+                : { temperature: Number.isFinite(temperature) ? temperature : 0.85, max_tokens: effectiveMaxTokens }),
+              messages: payloadMessages,
+            }),
+            signal: controller.signal,
+          });
+          if (!response.ok) {
+            llmStats.lastStatus = `http_${response.status}`;
+            await response.body?.cancel();
+            if (official && response.status === 429) {
+              const waits = [2000, 3500];
+              const wait = waits[attempt] ?? 0;
+              if (wait > 0) {
+                await new Promise((r) => setTimeout(r, wait));
+                continue;
+              }
+              return failClosed();
             }
-            return failClosed();
+            if (official && [401, 403].includes(response.status)) return failClosed();
+            continue; // 4xx/5xx 重试一次
           }
-          if (official && [401, 403].includes(response.status)) return failClosed();
-          continue; // 4xx/5xx 重试一次
+          const payload = await response.json();
+          const text = payload?.choices?.[0]?.message?.content;
+          if (typeof text === "string" && text.trim()) {
+            llmStats.successes += 1;
+            llmStats.lastStatus = "ok";
+            return text.trim();
+          }
+        } catch {
+          // 超时或网络异常：重试一次后放弃，由调用方降级；不吞掉上层逻辑
+        } finally {
+          clearTimeout(timer);
         }
-        const payload = await response.json();
-        const text = payload?.choices?.[0]?.message?.content;
-        if (typeof text === "string" && text.trim()) {
-          llmStats.successes += 1;
-          llmStats.lastStatus = "ok";
-          return text.trim();
-        }
-      } catch {
-        // 超时或网络异常：重试一次后放弃，由调用方降级；不吞掉上层逻辑
-      } finally {
-        clearTimeout(timer);
       }
+      return failClosed();
+    } finally {
+      lastFinishedAt = Date.now();
     }
-    return failClosed();
+  }
+
+  return async function callLlm(args) {
+    if (!official && minIntervalMs <= 0) return runSingleCall(args);
+    const run = serialChain.then(() => runSingleCall(args));
+    serialChain = run.catch(() => null);
+    return run;
   };
 }
 

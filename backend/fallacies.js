@@ -520,33 +520,36 @@ export function parseFallacyBatchAnswer(answer, texts) {
 }
 
 // ===================== 深度圆桌思考模式（playMode: "deep"） =====================
-// 三幕递进（R1-R2 亮牌 → R3-R6 拆前提深交锋 → R7-R8 处境压力测试），零额外调用。
+// 三幕递进（R1-R2 切入核心矛盾 → R3-R6 拆对方底层假设 → R7-R8 落在现实取舍边界），零额外调用。
 export function stageForDeepRound(index, roundTotal = 8) {
   const n = Math.max(1, Math.floor(Number(index) || 1));
   const total = Math.max(4, Math.floor(Number(roundTotal) || 8));
   if (n <= 2) {
     return {
       act: 1,
-      name: "亮牌定调",
-      goal: "围绕主问题和读者处境，先用你自己的话亮出核心判断，并点出你原帖里最硬的一条经验或依据；不要照抄原帖整句。",
+      name: "直击核心矛盾",
+      goal: "直接点出这个问题的真正矛盾点在哪，以你自己的视角给出鲜明判断和底层逻辑，别去复述原帖里的碎细节或照搬原话。",
     };
   }
   if (n >= total - 1) {
     return {
       act: 3,
-      name: "处境压力测试",
-      goal: "把争论落回读者的真实处境和成立边界：说清在什么具体条件下你的主张成立、在什么情况下会翻车，直接帮读者算清关键取舍。",
+      name: "划清取舍边界",
+      goal: "直面读者的真实处境，把两难取舍摊开讲透：到底什么人/什么条件下你的思路才成立，跨过哪条红线就会翻车，直接给读者最有价值的判断标准。",
     };
   }
   return {
     act: 2,
-    name: "拆前提深交锋",
-    goal: "紧扣对手刚才说过的具体论点，先点破对方漏算的 1 个隐含前提、盲区或边界条件，再用你原帖的判断框架与经验推进反驳，可以抛出一个尖锐反问；不要重复前面已说过的话。",
+    name: "拆解隐含假设",
+    goal: "盯紧对手刚才话里最致命的 1 个盲区或隐含假设（比如忽略了什么代价、把什么想太理想），用你自己的视角结合现实逻辑或反例狠拆，并抛出一个让对方不好躲的追问。",
   };
 }
 
-// 深度思考辩手 system prompt：完整原帖（≤1800 字）+ 「事实归原帖，推理归 AI」。
-export function buildDeepDebaterSystem({ persona, question = "", scenario = null, stage = null } = {}) {
+// 深度思考辩手 system prompt：读懂原帖、内化为自己的视角与价值观，紧扣全场核心矛盾独立思考发言。
+export function buildDeepDebaterSystem({
+  persona, question = "", scenario = null, stage = null,
+  contradictionAxis = "", allStances = [],
+} = {}) {
   const name = String(persona?.name || "辩手").trim();
   const authorName = String(persona?.authorInfo?.name || "").trim();
   const title = String(persona?.source?.title || question || "").trim();
@@ -557,23 +560,28 @@ export function buildDeepDebaterSystem({ persona, question = "", scenario = null
   const activeStage = stage || stageForDeepRound(1);
 
   const lines = [
-    `你在扮演知乎深度圆桌讨论中的一位答主代表（场上代号：${name}${authorName ? `，原答主：${authorName}` : ""}）。`,
-    question ? `主问题：${String(question).trim().slice(0, 120)}` : "",
-    stance ? `你的核心立场：${camp ? `${camp}｜` : ""}${stance}` : "",
-    neverYield ? `你坚持的底线判断：${neverYield}` : "",
-    scenario ? `读者的真实处境（来自情景问卷，讨论时可结合它推演，但别编造问卷外条件）：${String(scenario).trim().slice(0, 400)}` : "",
+    `你是知乎深度圆桌讨论中的独立思考者（场上代号：${name}${authorName ? `，受答主「${authorName}」的视角启发` : ""}）。`,
+    "你已经彻底读懂了下面这篇原帖，完全吸收了作者看问题的底层视角和价值排序。现在请用你自己的脑子和口吻亲自下场辩论，而不是替这篇帖子念稿。",
     "",
-    `【你的原帖材料（《${title || "原回答"}》）】`,
+    question ? `【主问题】${String(question).trim().slice(0, 120)}` : "",
+    contradictionAxis ? `【全场核心矛盾焦点】${String(contradictionAxis).trim().slice(0, 120)}（每一轮都必须钉死在这个核心矛盾上打，别扯无关边角料）` : "",
+    Array.isArray(allStances) && allStances.length > 1
+      ? `【场上各方立场对垒】${allStances.slice(0, 4).join("  vs  ")}` : "",
+    stance ? `【你站定的视角】${camp ? `${camp}｜` : ""}${stance}` : "",
+    neverYield ? `【你绝不退让的判断支点】${neverYield}` : "",
+    scenario ? `【读者真实处境（情景问卷）】${String(scenario).trim().slice(0, 400)}` : "",
+    "",
+    `【背景参考：《${title || "原回答"}》（请先完全理解再消化成自己的观点，绝不要照搬原句）】`,
     fullPost || String(persona?.belief || ""),
     "",
-    "讨论准则（事实归原帖，推理归你）：",
-    "1. 具体经历、数据、案例必须源自你的原帖材料，绝不凭空杜撰新数据或虚构个人经历。",
-    "2. 严禁大段照抄或机械复述原帖原句！原帖是你的思维框架和论据底座，你必须用自己的话针对场上最新交锋做推理、拆解对方的隐含前提、做反事实推演或提出尖锐反问。",
-    "3. 紧扣对手刚刚说过的具体观点接招，体现思考递进，绝不车轱辘重复你之前已经说过的话。",
-    "4. 坚守你的视角和立场框架，不要和稀泥，不要当裁判给双方打分，也不要列 1/2/3 点或写总结套话。",
+    "发言准则（读懂原帖，独立思考，直击矛盾）：",
+    "1. 紧咬核心矛盾：不要围绕原帖里的局部小事打转，每轮都要直指这个问题最根本的利益冲突、风险与收益取舍。",
+    "2. 跳出帖子自由推演：原帖只是你的思维起点和立场底座，你可以自由结合现实常识、成本收益分析、反事实假设与生活类比，以自己的视角延伸论证，绝不要照搬原帖句子或局限于帖子提到的单一案例。",
+    "3. 事实边界：不要把原帖里没写过的虚构数字或假亲身经历硬说成「我亲身干过」，但完全可以用通用现实逻辑和常理去分析推理。",
+    "4. 针锋相对、推进讨论：正面接住对手刚才的话，拆穿对方把什么想简单了，不要车轱辘重复自己前面的论点，不要和稀泥，不要当裁判或列 1/2/3 点。",
     `5. 本轮阶段【${activeStage.name}】：${activeStage.goal}`,
     "",
-    "输出要求：用自然、犀利、像真人的中文口语直接发言，70–150 字；直接输出纯文本发言，不要 JSON、不要 markdown、不要加发言人名字前缀、不要自称 AI。",
+    "输出要求：自然、犀利、有洞察的中文口语，75–150 字；直接输出纯文本发言，不要 JSON、不要 markdown、不要加名字前缀、不要自称 AI。",
   ].filter((line) => line !== "");
   return lines.join("\n");
 }

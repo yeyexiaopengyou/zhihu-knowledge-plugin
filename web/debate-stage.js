@@ -1136,8 +1136,14 @@
     var who = el("div", "ds-chat-name");
     who.appendChild(text(el("b"), persona.name || meta.ch));
     if (persona.camp) who.appendChild(text(el("span", "ds-chat-camp"), persona.camp));
-    // 第一轮没人可回：明确写「开篇立论」，不要出现「回击」
-    if (this.firstRoundIndex === round.index) who.appendChild(text(el("span", "ds-chat-opening"), "开篇立论"));
+    // 明确区分真 AI 思辨发言与限流降级的原帖摘录，避免把限流摘录误当成 AI 照搬
+    if (round.utterance && round.utterance.generatedBy === "excerpt") {
+      who.appendChild(text(el("span", "ds-chat-opening"), "原帖摘录（模型繁忙）"));
+    } else if (round.utterance && round.utterance.mode === "deep" && round.utterance.tactic) {
+      who.appendChild(text(el("span", "ds-chat-opening"), round.utterance.tactic));
+    } else if (this.firstRoundIndex === round.index) {
+      who.appendChild(text(el("span", "ds-chat-opening"), "开篇立论"));
+    }
     main.appendChild(who);
 
     // 引用条：被反驳的那半句挂在上方，像微信的引用回复
