@@ -149,14 +149,14 @@ export class ContextPostRetriever {
       const representatives = plan.sourceComparisons.map(s => items.find(item => item.matchedQueries.includes(s.query))).filter(Boolean);
       items = [...new Set([...representatives, ...items])];
     }
-    items = items.slice(0, 10);
+    const reviewBatch = items.slice(0, 10);
     let reviewStatus = 'excerpt';
     if (this.reviewer && items.length && !context.overview) {
       try {
-        const reviewed = await this.reviewer.review(context, plan, items);
+        const reviewed = await this.reviewer.review(context, plan, reviewBatch);
         plan.focusedQuestion = reviewed.focusedQuestion;
         plan.problems[0].question = reviewed.focusedQuestion;
-        items = reviewed.items;
+        items = [...reviewed.items, ...items.slice(reviewBatch.length)];
         reviewStatus = 'model';
       } catch { reviewStatus = 'unavailable'; }
     }
@@ -169,7 +169,19 @@ export class ContextPostRetriever {
       const rated = { ...item, rating: ratePost(item, plan.factors.length) };
       return { ...rated, ...descriptions[index], ...matchingFields(rated, plan.factors) };
     });
-    sortSearchItems(items, sort);
+    if (sort === 'default') {
+      // Preserve the broad search order for ties in the UI's composite sort.
+      const baseResult = results[plan.queries.indexOf(plan.base)];
+      const ordered = new Map();
+      const remember = post => {
+        if (!ordered.has(post.contentId)) ordered.set(post.contentId, ordered.size);
+      };
+      if (baseResult?.status === 'fulfilled') baseResult.value.posts.forEach(remember);
+      candidates.forEach(item => remember(item.post));
+      items.sort((a, b) => ordered.get(a.post.contentId) - ordered.get(b.post.contentId));
+    } else {
+      sortSearchItems(items, sort);
+    }
     const result = { plan, items, sort, default_compare_tab: plan.sourceComparisons.length >= 2 ? 'source' : 'timeline', meta: { returned: items.length, searches, reviewStatus, partialFailure: searches.some(s => s.mode === 'unavailable'), status: searches.every(s => s.mode === 'unavailable') ? 'unavailable' : items.length ? 'ok' : 'empty' } };
     if (reviewStatus === 'model' && items.length && !result.meta.partialFailure) {
       this.#recentResults.set(cacheKey, { until: Date.now() + 60_000, result });

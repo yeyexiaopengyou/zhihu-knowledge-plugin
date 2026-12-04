@@ -61,9 +61,11 @@ export function createStanceAnalysis(client) {
   const batches = new Map();
   return {
     register(query, posts) {
-      const answers = posts.filter(p => !p.isSample && p.summary && (!p.contentType || p.contentType.toLowerCase() === 'answer'))
-        .slice(0,10).map(p => ({id:p.contentId, title:p.title, body:p.summary.slice(0,1400)}));
-      if (answers.length < 2) return null;
+      const eligible = posts.filter(p => !p.isSample && p.summary?.trim() && (!p.contentType || p.contentType.toLowerCase() === 'answer'));
+      if (eligible.length < 2) return null;
+      // Share the existing excerpt budget across all eligible answers.
+      const excerptLength = Math.min(1400, Math.floor(14000 / eligible.length));
+      const answers = eligible.map(p => ({id:p.contentId, title:p.title, body:p.summary.slice(0, excerptLength)}));
       const id = randomUUID();
       if (batches.size >= 100) batches.delete(batches.keys().next().value);
       batches.set(id, {query, answers, expires: Date.now() + 3600000});
