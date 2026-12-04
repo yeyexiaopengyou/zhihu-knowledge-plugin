@@ -5928,11 +5928,8 @@ body[data-view="hut"] #pet {
   pointer-events: none;
 }
 
-[data-theme="arcade"][data-surface="app"] .hut-room {
-  border-radius: 0;
-  border: 3px solid var(--cyan);
-  box-shadow: 6px 6px 0 var(--ink);
-}
+/* 看山小屋在街机模式下的场景重绘见文件末尾「街机 · 看山小屋场景」一节
+   （房间边框 / 墙 / 地板 / 窗 / 柜子整套都在那里，别在这里只改一半）。 */
 
 [data-theme="dark"][data-surface="app"] .hut-room {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
@@ -7771,4 +7768,350 @@ body[data-view="hut"] #pet {
 [data-theme="arcade"][data-surface="app"] .hut-confirm-cancel {
   background: var(--ink);
   color: var(--cyan);
+}
+
+/* ===========================================================================
+   街机 · 看山小屋场景
+   思路：房间本身就是一台街机框体，而不是「把木屋刷成深色」。
+   - 墙   = 框体内壁：顶部 marquee 灯箱 + 竖向扫描线 + 下半部渐显的霓虹网格
+   - 地板 = 街机厅地面：青色网格 + 墙地交界霓虹压边 + 窗户漏下来的光池
+   - 窗   = 框体屏幕：深底 + 扫描线 + 品红/青双色光晕 + 准星窗棂
+   - 柜子 = 卡带架：深色金属 + 每层一排三色「卡带脊」
+   - 气泡 / HUD / 按钮 = 终端风：方角、青描边、品红硬阴影
+   - 房间下方一条框体操作台（摇杆 + 两颗按钮），纯 CSS 不新增 DOM
+   全节只在 [data-theme="arcade"][data-surface="app"] 下生效，warm / dark 完全不受影响。
+   =========================================================================== */
+
+[data-theme="arcade"][data-surface="app"] .hut-room {
+  border-radius: 0;
+  border: 3px solid var(--cyan);
+  background: var(--ink);
+  box-shadow:
+    6px 6px 0 var(--ink),
+    0 0 0 3px rgba(0, 240, 255, 0.10);
+}
+
+/* 整屏 CRT：扫描线 + 四角压暗，把墙和地板收进同一个空间里。
+   z-index 2 —— 狐狸槽和房间 UI 都是 3，不会被这层糊住。 */
+[data-theme="arcade"][data-surface="app"] .hut-room::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 50% 40%, transparent 40%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+/* ---------- 墙 ---------- */
+[data-theme="arcade"][data-surface="app"] .hut-wall {
+  background:
+    repeating-linear-gradient(to bottom, rgba(232, 240, 255, 0.05) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, #10141E 0%, #0B0E16 62%, #05060A 100%);
+}
+
+/* 顶部 marquee：街机框体上那条发光招牌。
+   letter-spacing 会在末尾多出一格空白，所以配 text-indent 才真居中。 */
+[data-theme="arcade"][data-surface="app"] .hut-wall::before {
+  content: "KANSAN HUT";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel);
+  border-bottom: 3px solid var(--cyan);
+  color: var(--cyan);
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  letter-spacing: 0.42em;
+  text-indent: 0.42em;
+  text-shadow: 0 0 12px rgba(0, 240, 255, 0.65);
+  pointer-events: none;
+}
+
+/* 墙面霓虹网格：越靠下越实，像背景的「无限延伸」 */
+[data-theme="arcade"][data-surface="app"] .hut-wall::after {
+  content: "";
+  position: absolute;
+  inset: 26px 0 0;
+  background-image:
+    repeating-linear-gradient(to right, rgba(0, 240, 255, 0.085) 0 1px, transparent 1px 40px),
+    repeating-linear-gradient(to bottom, rgba(0, 240, 255, 0.085) 0 1px, transparent 1px 40px);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 55%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 55%);
+  pointer-events: none;
+}
+
+/* ---------- 地板 ---------- */
+[data-theme="arcade"][data-surface="app"] .hut-floor {
+  background:
+    repeating-linear-gradient(to right, rgba(0, 240, 255, 0.20) 0 1px, transparent 1px 52px),
+    repeating-linear-gradient(to bottom, rgba(0, 240, 255, 0.10) 0 1px, transparent 1px 30px),
+    linear-gradient(180deg, #0B0E16 0%, #05060A 100%);
+  box-shadow: inset 0 10px 18px rgba(0, 0, 0, 0.7);
+}
+
+/* 墙地交界的霓虹压边 */
+[data-theme="arcade"][data-surface="app"] .hut-floor::before {
+  height: 6px;
+  background: var(--cyan);
+  border-top: 0;
+  box-shadow:
+    0 0 14px rgba(0, 240, 255, 0.75),
+    0 3px 0 rgba(255, 43, 214, 0.35);
+}
+
+/* 窗口漏到地板上的光：给深色地面一点纵深，否则墙和地糊成一块 */
+[data-theme="arcade"][data-surface="app"] .hut-floor::after {
+  content: "";
+  position: absolute;
+  left: 26%;
+  top: 0;
+  width: 42%;
+  height: 78%;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(0, 240, 255, 0.20) 0%, rgba(0, 240, 255, 0.05) 42%, transparent 72%),
+    radial-gradient(ellipse at 34% 0%, rgba(255, 43, 214, 0.12) 0%, transparent 58%);
+}
+
+/* ---------- 窗 = 框体屏幕 ---------- */
+[data-theme="arcade"][data-surface="app"] .hut-window {
+  background: #05060A;
+  border: 3px solid var(--cyan);
+  border-radius: 0;
+  box-shadow:
+    0 0 0 3px var(--panel),
+    0 0 22px rgba(0, 240, 255, 0.35),
+    4px 4px 0 var(--ink);
+}
+
+[data-theme="arcade"][data-surface="app"] .hut-window-glass {
+  background:
+    repeating-linear-gradient(to bottom, rgba(0, 240, 255, 0.12) 0 1px, transparent 1px 3px),
+    radial-gradient(circle at 26% 22%, rgba(255, 43, 214, 0.42), transparent 52%),
+    radial-gradient(circle at 74% 78%, rgba(0, 240, 255, 0.38), transparent 56%),
+    linear-gradient(180deg, #0A1030 0%, #060812 100%);
+  box-shadow: inset 0 0 18px rgba(0, 240, 255, 0.22);
+}
+
+/* 十字窗棂改成准星：细、青色、半透明 */
+[data-theme="arcade"][data-surface="app"] .hut-window-glass::before,
+[data-theme="arcade"][data-surface="app"] .hut-window-glass::after {
+  background: rgba(0, 240, 255, 0.55);
+}
+
+[data-theme="arcade"][data-surface="app"] .hut-window-glass::before {
+  width: 2px;
+}
+
+[data-theme="arcade"][data-surface="app"] .hut-window-glass::after {
+  height: 2px;
+}
+
+/* ---------- 柜子 = 卡带架 ----------
+   边框用 #2C3850 而不是 var(--line)：后者跟墙面几乎同色，柜子会糊进墙里。 */
+[data-theme="arcade"][data-surface="app"] .hut-cabinet {
+  background: linear-gradient(180deg, #1B2333 0%, #111622 58%, #0A0D15 100%);
+  border: 3px solid #2C3850;
+  border-radius: 0;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 240, 255, 0.16),
+    inset 0 0 26px rgba(0, 240, 255, 0.07),
+    4px 4px 0 var(--ink);
+}
+
+[data-theme="arcade"][data-surface="app"] .hut-shelf {
+  position: relative;
+  border-bottom: 3px solid #2C3850;
+  border-radius: 0;
+  background: linear-gradient(180deg, rgba(0, 240, 255, 0.14), rgba(0, 240, 255, 0.02) 78%);
+}
+
+/* 每层站一排「卡带脊」，三色循环 */
+[data-theme="arcade"][data-surface="app"] .hut-shelf::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: 3px;
+  height: 8px;
+  opacity: 0.62;
+  background: repeating-linear-gradient(
+    to right,
+    var(--cyan) 0 6px,
+    transparent 6px 11px,
+    var(--magenta) 11px 17px,
+    transparent 17px 22px,
+    var(--yellow) 22px 28px,
+    transparent 28px 33px
+  );
+}
+
+/* ---------- 狐狸的影子 ---------- */
+[data-theme="arcade"][data-surface="app"] .hut-fox-slot .hut-fox-shadow {
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0) 72%);
+  filter: drop-shadow(0 0 10px rgba(0, 240, 255, 0.22));
+}
+
+/* ---------- 气泡 = 对话终端 ---------- */
+[data-theme="arcade"][data-surface="app"] .hut-fox-slot .hut-speech {
+  border: 2px solid var(--cyan);
+  border-radius: 0;
+  background: #05060A;
+  color: var(--white);
+  font-family: var(--font-ui);
+  font-weight: 500;
+  box-shadow:
+    4px 4px 0 var(--magenta),
+    inset 0 0 0 1px rgba(0, 240, 255, 0.22),
+    0 0 18px rgba(0, 240, 255, 0.25);
+}
+
+/* 顶上那圈小齿边在方角终端上很违和，街机下直接不要 */
+[data-theme="arcade"][data-surface="app"] .hut-speech::before {
+  display: none;
+}
+
+[data-theme="arcade"][data-surface="app"] .hut-speech::after {
+  background: #05060A;
+  border-right: 2px solid var(--cyan);
+  border-bottom: 2px solid var(--cyan);
+  box-shadow: none;
+}
+
+/* 投喂冒字 */
+[data-theme="arcade"][data-surface="app"] .hut-fox-slot .hut-feed-pop {
+  color: var(--yellow);
+  text-shadow: 0 0 10px rgba(255, 230, 0, 0.6), 2px 2px 0 var(--ink);
+}
+
+/* ---------- HUD ---------- */
+[data-theme="arcade"][data-surface="app"] .hut-coins,
+[data-theme="arcade"][data-surface="app"] .hut-intimacy {
+  border-radius: 0;
+  background: var(--panel);
+  border: 2px solid var(--line);
+  color: var(--white);
+  box-shadow: 3px 3px 0 var(--ink);
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+
+[data-theme="arcade"][data-surface="app"] .hut-coin-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 0;
+  background: var(--yellow);
+  border: 2px solid #8a6a00;
+  box-shadow: 0 0 10px rgba(255, 230, 0, 0.55);
+}
+
+/* 心形像素块换成品红（5 层横条结构照抄原样式，只换颜色） */
+[data-theme="arcade"][data-surface="app"] .hut-heart {
+  background-image:
+    linear-gradient(90deg, var(--magenta) 0 3px, transparent 3px 5px, var(--magenta) 5px 8px, transparent 8px 11px, var(--magenta) 11px 14px),
+    linear-gradient(90deg, transparent 0 1px, var(--magenta) 1px 13px, transparent 13px 14px),
+    linear-gradient(90deg, transparent 0 3px, var(--magenta) 3px 11px, transparent 11px 14px),
+    linear-gradient(90deg, transparent 0 5px, var(--magenta) 5px 9px, transparent 9px 14px),
+    linear-gradient(90deg, transparent 0 6px, var(--magenta) 6px 8px, transparent 8px 14px);
+  filter: drop-shadow(0 0 6px rgba(255, 43, 214, 0.6));
+}
+
+/* ---------- 房间里的按钮 ---------- */
+[data-theme="arcade"][data-surface="app"] .hut-pack-open,
+[data-theme="arcade"][data-surface="app"] .hut-shop-open {
+  border-radius: 0;
+  background: var(--panel);
+  border: 2px solid var(--cyan);
+  color: var(--cyan);
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+[data-theme="arcade"][data-surface="app"] .hut-pack-open:hover,
+[data-theme="arcade"][data-surface="app"] .hut-pack-open:focus-visible,
+[data-theme="arcade"][data-surface="app"] .hut-shop-open:hover,
+[data-theme="arcade"][data-surface="app"] .hut-shop-open:focus-visible {
+  background: var(--cyan);
+  color: var(--ink);
+}
+
+[data-theme="arcade"][data-surface="app"] .hut-pack-open:active,
+[data-theme="arcade"][data-surface="app"] .hut-shop-open:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+/* ---------- 房间顶部提示条 ---------- */
+[data-theme="arcade"][data-surface="app"] .hut-room-hint {
+  border-radius: 0;
+  background: #05060A;
+  border: 2px solid var(--cyan);
+  color: var(--white);
+  box-shadow: 3px 3px 0 var(--magenta);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* ---------- 地面食物：加一点冷色描边，别在深底上糊成一团 ---------- */
+[data-theme="arcade"][data-surface="app"] .hut-floor-food {
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.6)) drop-shadow(0 0 8px rgba(0, 240, 255, 0.28));
+}
+
+/* ---------- 返回条把标题盖住了（老 bug，随这次一起修） ----------
+   街机下 `--chrome-height: 46px`，而 `.page-bar` 的 `top` 仍是 `var(--chrome-height)`；
+   简约 / 深色主题里有 `top: 0` 覆盖，街机漏了。hut 视图又把 page-bar 改成
+   `position: relative`，于是 `top: 46px` 变成「画面上整体下移 46px」——
+   注意 relative 只改绘制、不改流布局，标题仍在原来的流位置（y≈103），
+   正好落在返回条自己的盒子里，被它的 `background: var(--bg)` 整块盖住。
+   修法：相对偏移归零（top: auto），再用 margin-top 把它推回原来的视觉位置。
+   返回条位置不变，标题落到它下面。 */
+[data-theme="arcade"][data-surface="app"] #view-hut .page-bar {
+  top: auto;
+  margin-top: var(--chrome-height);
+}
+
+/* ---------- 框体：房间下方一条操作台 ----------
+   宽度 740 是量出来的上限：760 时房间 + 操作台会比视口高 12px，操作台的底边和
+   硬阴影会被裁掉（实测 viewScroll=12）。宁可小一点，也不要一进小屋就出现滚动条。
+   光晕必须写成 `radial-gradient(circle Npx ...)` 的渐隐；
+   写成「实心圆 + 低透明实心圆」会看成两个圆点。 */
+[data-theme="arcade"][data-surface="app"] .hut-stage {
+  width: min(740px, 100%);
+}
+
+[data-theme="arcade"][data-surface="app"] .hut-stage::after {
+  content: "";
+  display: block;
+  height: 44px;
+  margin-top: 10px;
+  border: 3px solid var(--line);
+  background-color: #10141E;
+  background-image:
+    /* 摇杆：底座光晕 + 球头 */
+    radial-gradient(circle 22px at 46px 50%, rgba(255, 43, 214, 0.30), transparent 72%),
+    radial-gradient(circle 9px at 46px 50%, var(--magenta) 96%, transparent 100%),
+    /* 按钮 A */
+    radial-gradient(circle 20px at calc(100% - 46px) 50%, rgba(0, 240, 255, 0.30), transparent 72%),
+    radial-gradient(circle 10px at calc(100% - 46px) 50%, var(--cyan) 96%, transparent 100%),
+    /* 按钮 B */
+    radial-gradient(circle 20px at calc(100% - 90px) 50%, rgba(255, 230, 0, 0.26), transparent 72%),
+    radial-gradient(circle 10px at calc(100% - 90px) 50%, var(--yellow) 96%, transparent 100%),
+    /* 面板底色 */
+    linear-gradient(180deg, #1B2333 0%, #0A0D15 100%);
+  background-repeat: no-repeat;
+  box-shadow:
+    inset 0 2px 0 rgba(0, 240, 255, 0.14),
+    6px 6px 0 var(--ink);
+  pointer-events: none;
 }
