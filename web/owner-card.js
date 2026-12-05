@@ -1,13 +1,10 @@
 /* ==========================================================================
    AI 帖主卡 · 接入层
-   原则：不改 app.js 一行，只把「辩驳已经算好的 owner」渲染进 author-slot。
-   数据来源：POST /api/debate/start 返回的 debate.owner（后端 createDebate 新增字段）
-   渲染时机：renderDebatePersonas(debate) —— 辩驳准备好时 owner 一定已就绪
+   AI 帖主只使用 /api/debate/author 返回的新卡片；不再把辩论数据里的旧 owner 卡片渲染到 author-slot。
    ========================================================================== */
 (function () {
   "use strict";
   var SLOT_ID = "author-slot";
-  var ID_COLOR = "#9C31FF";
   var EMPTY_TEXT = "点开一篇回答，看山会把它拆成一个能对打的分身。";
 
   function el(tag, cls) {
@@ -77,13 +74,6 @@
     return box;
   }
 
-  function row(label, value) {
-    var line = el("p", "owner-row");
-    line.appendChild(text(el("b"), label));
-    line.appendChild(text(el("span"), value));
-    return line;
-  }
-
   function renderEmpty() {
     var box = slot();
     if (!box) return;
@@ -93,100 +83,6 @@
     var wrap = el("div", "owner-root");
     wrap.appendChild(p);
     box.appendChild(wrap);
-  }
-
-  function render(owner) {
-    var box = slot();
-    if (!box || !owner) return;
-    box.classList.add("is-filled");
-    box.replaceChildren();
-
-    var root = el("div", "owner-root");
-
-    // 头部：芯片 + 名字 + 立场 + Hex
-    var head = el("div", "owner-head");
-    head.appendChild(chip());
-    var who = el("div", "owner-who");
-    who.appendChild(text(el("strong", "owner-name"), owner.name || "原答主"));
-    who.appendChild(text(el("span", "owner-sub"), owner.stanceLabel || ""));
-    head.appendChild(who);
-    head.appendChild(text(el("span", "owner-hex"), ID_COLOR));
-    root.appendChild(head);
-
-    // 立场 / 不退让
-    if (owner.belief) root.appendChild(row("STANCE", owner.belief));
-    if (owner.neverYield) root.appendChild(row("NEVER", owner.neverYield));
-
-    // 原话（每条都能跳回原帖）
-    var quotes = Array.isArray(owner.quotes) ? owner.quotes.filter(function (q) { return q && q.text; }) : [];
-    if (quotes.length) {
-      var quoteBox = el("div", "owner-quotes");
-      quoteBox.appendChild(text(el("h3"), "原话"));
-      var list = el("ul");
-      quotes.slice(0, 3).forEach(function (quote) {
-        var li = el("li");
-        var href = "";
-        try { href = typeof safeHttpUrl === "function" ? safeHttpUrl(owner.source && owner.source.url) : ""; } catch (e) { href = ""; }
-        if (href) {
-          var a = el("a");
-          a.href = href;
-          a.target = "_blank";
-          a.rel = "noreferrer noopener";
-          a.style.color = "inherit";
-          a.style.textDecoration = "none";
-          text(a, quote.text);
-          li.appendChild(a);
-        } else {
-          text(li, quote.text);
-        }
-        list.appendChild(li);
-      });
-      quoteBox.appendChild(list);
-      root.appendChild(quoteBox);
-    }
-
-    // 作者公开信息
-    var author = owner.authorInfo || {};
-    var metaParts = [];
-    if (author.name) metaParts.push(author.name);
-    if (Number(author.voteUpCount) > 0) metaParts.push(Number(author.voteUpCount).toLocaleString("zh-CN") + " 赞");
-    if (author.credibilityHint) metaParts.push(author.credibilityHint);
-    if (metaParts.length) {
-      root.appendChild(text(el("p", "owner-meta"), "作者  " + metaParts.join(" · ")));
-    }
-    if (owner.basisNote) {
-      root.appendChild(text(el("p", "owner-meta owner-basis"), owner.basisNote));
-    }
-
-    // 动作
-    var actions = el("div", "owner-actions");
-    var url = "";
-    try { url = typeof safeHttpUrl === "function" ? safeHttpUrl(owner.source && owner.source.url) : ""; } catch (e) { url = ""; }
-    if (url) {
-      var open = el("a", "owner-btn is-ghost");
-      open.href = url;
-      open.target = "_blank";
-      open.rel = "noreferrer noopener";
-      text(open, "打开原帖");
-      magnetize(open);
-      actions.appendChild(open);
-    }
-    var go = text(el("button", "owner-btn"), "用这个分身发起辩驳");
-    go.type = "button";
-    go.addEventListener("click", function () {
-      var start = document.querySelector("#debate-slot .debate-start");
-      if (start && !start.disabled) {
-        start.click();
-        return;
-      }
-      var debateSlot = document.getElementById("debate-slot");
-      if (debateSlot) debateSlot.scrollIntoView({ behavior: "smooth", block: "center" });
-    });
-    magnetize(go);
-    actions.appendChild(go);
-    root.appendChild(actions);
-
-    box.appendChild(root);
   }
 
   function wrap(name, after) {
@@ -199,13 +95,6 @@
     };
     return true;
   }
-
-  // 辩驳准备好 → 帖主卡就位（owner 由 start 一起返回，不多发请求）
-  wrap("renderDebatePersonas", function (debate) {
-    if (slot()?.querySelector(".owner-chat")) return;
-    if (debate && debate.owner) render(debate.owner);
-    else renderEmpty();
-  });
 
   // 换帖 / 清空 → 回到空态，避免残留上一篇
   wrap("resetDebateSlot", function () { authorSeq++; currentAuthor = null; renderEmpty(); });
@@ -678,5 +567,5 @@
     return box;
   }
 
-  window.OwnerCard = { render: render, renderEmpty: renderEmpty, renderAnswer: renderAnswer, renderAuthor: renderAuthor, loadAuthor: loadAuthor };
+  window.OwnerCard = { renderEmpty: renderEmpty, renderAnswer: renderAnswer, renderAuthor: renderAuthor, loadAuthor: loadAuthor };
 })();

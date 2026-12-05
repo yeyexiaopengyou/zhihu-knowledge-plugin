@@ -12,7 +12,7 @@
 //   chat()   = 一个只能引用这些原文的人，回答用户问题、和用户辩论；越界必须承认
 
 // 立场判定与「一句主张」的挑句逻辑和辩驳卡共用一套（stance-plan.js），避免两处判定漂移
-import { claimOf, attitudeOf, objectOf } from "./stance-plan.js";
+import { attitudeOf } from "./stance-plan.js";
 
 const MAX_FULLTEXT = 4000; // 单篇正文进 prompt 的上限（与 llm.js 的输入上限同一量级）
 const MAX_QUOTES = 8; // 帖主卡上展示的引用句上限（每句都带原文位置，可跳转）
@@ -71,6 +71,98 @@ function identityOf(post, siblings) {
     // 本次检索里该作者出现的篇数（不是主页总数，别对外说成"全部回答"）
     answerCount: 1 + siblings.length,
   };
+}
+
+function cleanQuestionTitle(title) {
+  return String(title || "")
+    .replace(/\s*[-—–|｜]\s*[^-—–|｜]{0,100}(?:的回答|回答)\s*$/u, "")
+    .replace(/\s*[-—–|｜]\s*知乎\s*$/iu, "")
+    .trim();
+}
+
+function fallbackAuthorClaim(title, body) {
+  const question = cleanQuestionTitle(title);
+  const source = String(body || "");
+  const candidates = sentences(source).filter((line) => !/(前面有个回答|有人回答|别人说|有个回答说)/u.test(line));
+  const opinion = candidates.find((line) => /(我觉得|我认为|值得|不值得|应该|不该|疑惑|不满|问题|关键|更好|不好|难|重要|喜欢|不喜欢|抠搜|过分|碍事|起不到|缺点|失望)/u.test(line));
+  if (opinion) return `帖主没有明确回答该问题；但从经历可以提炼出的大致观点是：${opinion}`;
+  const grounded = candidates.find((line) => line.length >= 12);
+  if (grounded) return `帖主没有明确回答该问题；但从经历可以提炼出的大致观点是：${grounded}`;
+  return `帖主没有明确回答「${question || "这个问题"}」，正文里也没有足够内容提炼出明确观点。`;
+}
+
+const AUTHOR_STANCE_SYSTEM = [
+  "你负责把知乎问题和答主的回答合起来，提炼一句真正回应问题的大致观点。",
+  "先判断问题真正问什么，再从回答者自己的经历、评价、选择和结果中归纳；不要把铺垫、转述别人的看法或孤立细节误当成结论。",
+  "如果回答没有直接回答问题，不要强行补出一个明确答案；请明确写‘帖主没有明确回答该问题；但从经历可以提炼出的大致观点是……’，后半句只能归纳回答中有依据的倾向。",
+  "不同问题要按问题本身作答：没有明说答案时，可从经历和结果提炼态度、取舍或不满；不得补造数字或量化结论。",
+  "不得添加回答中没有的事实、数字或结论；不确定时说明正文不足以判断。",
+  "只输出 JSON：{\"answer\":\"一条读者不看原文也能懂的回答，约 15–60 字\",\"evidence\":[\"正文中逐字出现的依据句\"]}。evidence 提供 1–3 段原文连续子串。",
+  "观点必须回应问题的核心；证据不足时如实说无法从这篇回答确定，不要用空话代替观点。",
+].join("\n");
+
+function parseAuthorStance(raw) {
+  const value = String(raw || "").trim().replace(/^```(?:json)?\s*/iu, "").replace(/\s*```$/u, "");
+  const match = value.match(/\{[\s\S]*\}/u);
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(match[0]);
+    return {
+      answer: typeof parsed.answer === "string" ? parsed.answer.trim() : "",
+      evidence: Array.isArray(parsed.evidence) ? parsed.evidence.filter((item) => typeof item === "string").map((item) => item.trim()) : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function hasUnsupportedNumbers(answer, body) {
+  const numbers = String(answer || "").match(/\d+(?:[.．]\d+)?|[零〇一二两三四五六七八九十百千万]+/gu) || [];
+  return numbers.some((number) => !String(body || "").includes(number));
+}
+
+function authorStanceIsGrounded(result, title, body) {
+  if (!result || result.answer.length < 8 || result.answer.length > 100) return false;
+  if (hasUnsupportedNumbers(result.answer, body)) return false;
+  if (!result.evidence.length || result.evidence.length > 3) return false;
+  if (result.evidence.some((quote) => quote.length < 8 || !body.includes(quote))) return false;
+  const normalized = result.answer.replace(/[，。！？；、\s「」“”]/gu, "");
+  const evidence = result.evidence.join("").replace(/[，。！？；、\s「」“”]/gu, "");
+  const answerGrams = new Set(Array.from({ length: Math.max(0, normalized.length - 1) }, (_, i) => normalized.slice(i, i + 2)));
+  const usefulGrams = [...answerGrams].filter((gram) => !/^(原帖|没有|明确|主要|问题|回答|作者|分数|扣分|这篇|认为|表达|方面|内容|实际|给分|是|的|在|和|了)$/u.test(gram));
+  if (usefulGrams.length && !usefulGrams.some((gram) => evidence.includes(gram))) return false;
+
+  return true;
+}
+
+export async function refineAuthorStance({ persona, llm, budgetMs = 7000 } = {}) {
+  if (!persona || typeof persona !== "object") throw new TypeError("refineAuthorStance 需要 persona");
+  const title = persona.source?.title || "";
+  const body = persona.knowledge?.usedText || persona.knowledge?.fullText || "";
+  const fallback = fallbackAuthorClaim(title, body);
+  if (typeof llm !== "function" || !body) {
+    return { ...persona.stance, claim: fallback, claimSource: "rule_fallback", claimEvidence: [] };
+  }
+
+  let timer;
+  try {
+    const raw = await Promise.race([
+      Promise.resolve().then(() => llm({
+        system: AUTHOR_STANCE_SYSTEM,
+        user: `【知乎问题】${cleanQuestionTitle(title)}\n\n【答主完整回答】\n${body}`,
+      })),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(null), Math.max(1, Number(budgetMs) || 7000)); }),
+    ]);
+    const result = parseAuthorStance(raw);
+    if (!authorStanceIsGrounded(result, title, body)) {
+      return { ...persona.stance, claim: fallback, claimSource: "rule_fallback", claimEvidence: [] };
+    }
+    return { ...persona.stance, claim: result.answer, claimSource: "model", claimEvidence: result.evidence };
+  } catch {
+    return { ...persona.stance, claim: fallback, claimSource: "rule_fallback", claimEvidence: [] };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // 人格卡主函数
@@ -143,7 +235,7 @@ export function buildAuthorPersona({ post, siblings = [] } = {}) {
       firstLine: sentences(fullText)[0] || "",
       scope: topics,
       // 明确立场：帖主不是「摘要机」，得有一句能立住的主张（用户要求：有立场、可对话）
-      claim: claimOf(fullText, { object: objectOf(fullText), attitude: attitudeOf(fullText) }) || sentences(fullText)[0] || "",
+      claim: fallbackAuthorClaim(post.title, fullText),
       attitude: attitudeOf(fullText),
     },
     limits: {

@@ -64,6 +64,7 @@ export function buildExtractPrompt(question, rows, { wantRebuttals = false } = {
       "每篇输出四个字段：",
       "· side：只能是「支持」「反对」「有条件」「无立场」之一",
       "· claim：他对主问题的**主张**，14–32 字，**必须能独立看懂**（读者没看过原文也要明白在说什么），",
+      "· side 与 claim 必须表达同一个方向：side=支持时 claim 不能主张不做/推迟，side=反对时 claim 不能主张去做/支持；无法确认方向就写 side=有条件或无立场，不要把理由当结论。",
       "  写清楚「该做 / 不该做 / 什么条件下才做」，不许只给一个名词短语或口号",
       "· why：他给出的**理由**，≤20 字，来自原文；原文没给理由就留空字符串",
       "· cond：他附加的**条件或保留**，≤16 字；没有就留空字符串",
@@ -153,6 +154,13 @@ function normalizeSide(value) {
   if (/^(支持|赞成|同意|挺)/u.test(body)) return SIDE_SUPPORT;
   if (/^(反对|不该|不支持|不同意|别)/u.test(body)) return SIDE_OPPOSE;
   if (/(有条件|前提|看情况|视情况|取决于)/u.test(body)) return SIDE_CONDITIONAL;
+  return SIDE_NEUTRAL;
+}
+
+function explicitClaimSide(claim) {
+  const body = tidyClaim(claim);
+  if (/^(不支持|不赞成|反对|不应该|不应|不该|不建议|不值得|不能|不可以|别|不要|先别|先不|没必要|暂缓|推迟|等到)/u.test(body)) return SIDE_OPPOSE;
+  if (/^(支持|赞成|应该|应当|建议|可以|值得|趁早|最好)/u.test(body)) return SIDE_SUPPORT;
   return SIDE_NEUTRAL;
 }
 
@@ -283,8 +291,11 @@ export function clusterStances(question, rows, extracted, { maxCamps = 4 } = {})
     const claim = tidyClaim(raw.claim);
     const check = checkClaim(claim, question, corpusText, { analytical });
     const side = analytical ? normalizeAnalyticalSide(raw.side) : normalizeSide(raw.side);
-    if (!check.ok) {
-      invalid.push({ ...row, claim, side, reason: check.reason });
+    const claimSide = analytical ? SIDE_NEUTRAL : explicitClaimSide(claim);
+    const sideConflict = (side === SIDE_SUPPORT && claimSide === SIDE_OPPOSE)
+      || (side === SIDE_OPPOSE && claimSide === SIDE_SUPPORT);
+    if (!check.ok || sideConflict) {
+      invalid.push({ ...row, claim, side, reason: check.ok ? "side与主张方向冲突" : check.reason });
       return;
     }
     // 无立场的进观众席，不做主张校验（它们本来就不参赛）

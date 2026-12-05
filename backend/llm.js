@@ -5,7 +5,7 @@
 // 换模型 / 换供应商 / 接看山算力都只改这一个文件。
 //
 // 契约：调用方拿到的是 `async ({ system, user }) => string | null`，
-// **永不抛错**；任何一层防线触发、超时、网络失败都返回 null，由上层降级到模板。
+// **永不抛错**；任何一层防线触发、超时、网络失败都返回 null，由上层决定如何呈现失败。
 
 // LLM 调用计数器：给运营看，防止被脚本刷爆额度。只在进程内累计，不落盘、不含任何密钥。
 export const llmStats = {
@@ -92,7 +92,15 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
     ];
   }
 
-  async function runSingleCall({ system, user, messages = null, temperature = null, maxTokens: callMaxTokens = null }) {
+  async function runSingleCall({
+    system, user, messages = null, temperature = null, maxTokens: callMaxTokens = null,
+    timeoutMs: callTimeoutMs = null, queueWaitMs: callQueueWaitMs = null,
+    maxAttempts: callMaxAttempts = null, signal = null,
+  }) {
+    if (signal?.aborted) return null;
+    const effectiveTimeoutMs = positiveInt(callTimeoutMs, timeoutMs);
+    const effectiveQueueWaitMs = nonNegativeInt(callQueueWaitMs, queueWaitMs);
+    const effectiveMaxAttempts = Math.min(3, positiveInt(callMaxAttempts, 3));
     // ⑤ 进程总量上限
     if (llmStats.calls >= maxCalls) {
       llmStats.lastStatus = "budget_exhausted";
@@ -102,6 +110,7 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
     // ④ 平滑最小间隔 + 每分钟限流：先排队等位，避免连发触发上游 429
     let waited = 0;
     for (;;) {
+      if (signal?.aborted) return null;
       const tick = Date.now();
       while (recent.length > 0 && tick - recent[0] > 60000) recent.shift();
       const pacingWait = minIntervalMs > 0 && lastFinishedAt > 0
@@ -110,16 +119,27 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
         ? Math.max(50, recent[0] + 60000 - tick) : 0;
       const wait = Math.max(pacingWait, quotaWait);
       if (wait <= 0) break;
-      if (waited + wait > queueWaitMs) {
+      if (waited + wait > effectiveQueueWaitMs) {
         llmStats.lastStatus = "rate_limited";
         llmStats.rejected += 1;
         return null;
       }
       llmStats.queued += 1;
       llmStats.lastStatus = "queued";
-      await new Promise((resolve) => setTimeout(resolve, wait));
+      await new Promise((resolve) => {
+        const timer = setTimeout(done, wait);
+        const onAbort = () => done();
+        function done() {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        }
+        signal?.addEventListener("abort", onAbort, { once: true });
+        if (signal?.aborted) done();
+      });
       waited += wait;
     }
+    if (signal?.aborted) return null;
     const now = Date.now();
     const payloadMessages = buildMessages({ system, user, messages });
     const effectiveMaxTokens = positiveInt(callMaxTokens, maxTokens);
@@ -127,10 +147,13 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
     recent.push(now);
 
     try {
-      // 3 次尝试：首次 + 两次退避重试（429 用 2s / 3.5s，其它错误立刻重试）
-      for (let attempt = 0; attempt < 3; attempt += 1) {
+      // 默认最多 3 次尝试；长思考调用可传 maxAttempts 降低慢失败后的重复请求。
+      for (let attempt = 0; attempt < effectiveMaxAttempts; attempt += 1) {
+        if (signal?.aborted) return null;
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        const onAbort = () => controller.abort();
+        signal?.addEventListener("abort", onAbort, { once: true });
+        const timer = setTimeout(() => controller.abort(), effectiveTimeoutMs);
         try {
           const response = await fetch(`${baseUrl}/chat/completions`, {
             method: "POST",
@@ -156,7 +179,18 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
               const waits = [2000, 3500];
               const wait = waits[attempt] ?? 0;
               if (wait > 0) {
-                await new Promise((r) => setTimeout(r, wait));
+                await new Promise((resolve) => {
+                  const retryTimer = setTimeout(done, wait);
+                  const onRetryAbort = () => done();
+                  function done() {
+                    clearTimeout(retryTimer);
+                    signal?.removeEventListener("abort", onRetryAbort);
+                    resolve();
+                  }
+                  signal?.addEventListener("abort", onRetryAbort, { once: true });
+                  if (signal?.aborted) done();
+                });
+                if (signal?.aborted) return null;
                 continue;
               }
               return failClosed();
@@ -172,9 +206,11 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
             return text.trim();
           }
         } catch {
+          if (signal?.aborted) return null;
           // 超时或网络异常：重试一次后放弃，由调用方降级；不吞掉上层逻辑
         } finally {
           clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
         }
       }
       return failClosed();
@@ -184,10 +220,23 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
   }
 
   return async function callLlm(args) {
+    if (args?.signal?.aborted) return null;
     if (!official && minIntervalMs <= 0) return runSingleCall(args);
     const run = serialChain.then(() => runSingleCall(args));
     serialChain = run.catch(() => null);
-    return run;
+    if (!args?.signal) return run;
+    return Promise.race([
+      run,
+      new Promise((resolve) => {
+        if (args.signal.aborted) return resolve(null);
+        const onAbort = () => resolve(null);
+        args.signal.addEventListener("abort", onAbort, { once: true });
+        run.then(
+          () => args.signal.removeEventListener("abort", onAbort),
+          () => args.signal.removeEventListener("abort", onAbort),
+        );
+      }),
+    ]);
   };
 }
 

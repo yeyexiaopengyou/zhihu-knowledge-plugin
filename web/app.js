@@ -2001,7 +2001,7 @@ async function gatewayGet(pathAndQuery) {
 
 // 辩驳（POST）用独立超时：后端单轮上限 15s，前端必须留出余量，
 // 否则 8s 就会 abort——请求被中断但服务端的模型调用照跑，token 白烧、界面报错。
-const POST_TIMEOUT_MS = 20000;
+const POST_TIMEOUT_MS = 80000;
 
 // POST 版中转站封装，供 /api/debate/* 使用。返回 { ok, status, code, data }，
 // 不抛异常：辩驳失败只影响辩驳那一块，不要把页面其他部分带崩。
@@ -11448,7 +11448,8 @@ function debatePersonaById(debate, personaId) {
 function debateErrorText(res) {
   const code = res && res.code;
   if (code === "invalid_params") return (res.message && String(res.message).trim()) || "参数有误，请稍后再试。";
-  if (code === "timeout") return "模型响应慢，稍后再试";
+  if (code === "timeout") return "模型还在组织论点，本轮没有推进；可以重试这一轮。";
+  if (code === "model_unavailable" || code === "model_invalid_response") return "模型暂时没能完成发言，本轮没有推进；可以重试这一轮。";
   if (code === "rate_limited") return "太快了，缓一下";
   if (code === "budget_exhausted") return "当天额度用完，本轮按降级处理";
   if (code === "client_timeout" || code === "network_error") {
@@ -12562,7 +12563,7 @@ async function playDebateRound(seq, startIndex) {
     updateDebateChrome();
     return;
   }
-  setDebateBusy(true, "推理中");
+  setDebateBusy(true, "正在组织论点");
   setDebateStatus("");
   try {
     // 第 1 轮开打前，若开局观点提炼仍在飞，先短等（上限 7 秒）让真实观点标签落地，
@@ -12579,10 +12580,6 @@ async function playDebateRound(seq, startIndex) {
     const cached = takeDebatePrefetch(index);
     let result = cached ? await cached.request : await requestDebateRound(seq, index);
     if (!debateIsCurrent(seq)) return;
-    if (cached && !result.ok && !result.stale) {
-      result = await requestDebateRound(seq, index);
-      if (!debateIsCurrent(seq)) return;
-    }
     const status = applyDebateRoundResult(seq, index, result);
     if (status === "ok" && debateCtl.autoplay && !debateCtl.finished) scheduleDebateAutoplay(seq);
   } finally {
