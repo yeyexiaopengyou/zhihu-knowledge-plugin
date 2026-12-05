@@ -900,8 +900,8 @@
     // 被打空 / 终局：卡灰掉 + KO 大字 + 胜方高亮
     (round.hpOut || []).forEach(function (campId) { self2.markCampOut(campId); });
     if (round.hpWinner) self2.markWinner(round.hpWinner);
-    // 第 16 轮打满、没人被打空 → 按血量最低判负（D3）：文案是「判负」，不写成「X 赢」
-    if (round.hpLoser) self2.markLoser(round.hpLoser, round.hpVerdict);
+    // 终局不再给任何一方贴输家标：最后一轮结束后直接端出第四幕思辨总结（showConclusion）。
+    // 引擎侧仍会带 hpLoser / hpVerdict（行为不动），界面不再消费它。
     return this;
   };
 
@@ -957,34 +957,6 @@
       return this;
     }
     this.later(900, function () { self.ko("胜方 · " + label, "win"); });
-    return this;
-  };
-
-  // 打满 16 轮按血量判负：卡面灰掉、贴 JUDGED 标、说清「不是赢，是判负」
-  DebateStage.prototype.markLoser = function (campId, verdict) {
-    if (!campId) return this;
-    this.loserSeen = this.loserSeen || {};
-    if (this.loserSeen[campId]) return this;
-    this.loserSeen[campId] = true;
-    var label = this.campLabelOf(campId);
-    Object.keys(this.sideMap || {}).forEach((self) => {
-      var side = this.sideMap[self];
-      var persona = (this.debate.personas || []).filter(function (p) { return p.personaId === self; })[0];
-      if (!persona || persona.campId !== campId || !side || !side.el) return;
-      side.el.classList.add("is-out");
-      if (!side.el.querySelector(".ds-out-tag")) {
-        side.el.appendChild(text(el("span", "ds-out-tag"), "JUDGED"));
-      }
-    });
-    var why = verdict === "more_stamps"
-      ? "打满 16 轮，这一派血一样低、但吃的章更多，判负"
-      : (verdict === "campid" ? "打满 16 轮，两边持平，按规则判这一派负" : "打满 16 轮，这一派血量最低，判负");
-    if (this.chat && this.chatLog) {
-      this.chatLog.appendChild(systemNote("这局打满：" + label + " 判负（" + why + "）"));
-      stickToLatest(this.chatLog);
-      return this;
-    }
-    this.ko("判负 · " + label);
     return this;
   };
 
