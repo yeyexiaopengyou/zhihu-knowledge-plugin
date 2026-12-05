@@ -795,11 +795,13 @@ html[data-surface="zhihu"] mark.kw {
 
 .query-block { margin-bottom: 8px; }
 
-/* Non-warm questionnaires inherit the palette from the active app theme. */
-html:is([data-theme="dark"], [data-theme="arcade"]) {
+/* 问卷页（角度定制）也从当前主题继承调色板。
+   ★ warm 一定要在里面：早先只写了 dark / arcade，简约模式就落到下面每条规则里
+   写死的橙色兜底（--angle-accent: #b8522e 之类），于是「其它页面都变白了、只有问卷页还是米黄」。 */
+html:is([data-theme="warm"], [data-theme="dark"], [data-theme="arcade"]) {
   --angle-page: var(--bg);
 }
-html:is([data-theme="dark"], [data-theme="arcade"]) #view-questionnaire {
+html:is([data-theme="warm"], [data-theme="dark"], [data-theme="arcade"]) #view-questionnaire {
   --angle-surface: var(--card);
   --angle-text: var(--text);
   --angle-muted: var(--muted);
