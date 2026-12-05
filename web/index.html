@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261204f" />
-  <link rel="stylesheet" href="./cardtape.css?v=20261203f" />
+  <link rel="stylesheet" href="./styles.css?v=20261204h" />
+  <link rel="stylesheet" href="./cardtape.css?v=20261204b" />
   <link rel="stylesheet" href="./cover.css?v=20261121e" />
   <link rel="stylesheet" href="./debate-stage.css?v=32" />
   <link rel="stylesheet" href="./debate-stage-themes.css?v=7" />
@@ -175,11 +175,12 @@
 
     <section id="view-workbench" class="view" data-view="workbench">
       <div class="page-bar" id="workbench-page-bar">
-        <button type="button" class="page-back js-back-results" aria-label="返回结果页">
+        <button type="button" class="page-back js-back-results" aria-label="返回结果页，快捷键 Esc">
           <svg class="page-back-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
             <path d="M10.2 3.2 4.8 8l5.4 4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
           <span>返回结果页</span>
+          <span class="page-back-key" aria-hidden="true">Esc</span>
         </button>
         <button id="tape-open-account" class="text-link" type="button">查看我的卡带</button>
       </div>
@@ -211,11 +212,12 @@
 
     <section id="view-account" class="view" data-view="account">
       <div class="page-bar">
-        <button type="button" class="page-back js-back-results" aria-label="返回结果页">
+        <button type="button" class="page-back js-back-results" aria-label="返回结果页，快捷键 Esc">
           <svg class="page-back-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
             <path d="M10.2 3.2 4.8 8l5.4 4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
           <span>返回结果页</span>
+          <span class="page-back-key" aria-hidden="true">Esc</span>
         </button>
       </div>
       <h1 class="account-title">账户</h1>
@@ -278,8 +280,9 @@
 
     <section id="view-hut" class="view" data-view="hut">
       <div class="page-bar">
-        <button type="button" class="page-back js-back-results" id="hut-back" aria-label="返回账户">
+        <button type="button" class="page-back js-back-results" id="hut-back" aria-label="返回账户，快捷键 Esc">
           <span>返回账户</span>
+          <span class="page-back-key" aria-hidden="true">Esc</span>
         </button>
       </div>
       <h1 class="account-title hut-title">看山小屋</h1>
@@ -500,8 +503,8 @@
   <script src="./pixel-hero.js?v=4"></script>
   <script src="./debate-stage.js?v=42"></script>
   <script src="./cover.js?v=20261125b"></script>
-  <script src="./app.js?v=20261205a"></script>
-  <script src="./debate-collect.js?v=4"></script>
+  <script src="./app.js?v=20261205b"></script>
+  <script src="./debate-collect.js?v=5"></script>
   <dialog id="tape-dialog" class="pane" aria-labelledby="tape-title">
     <h2 id="tape-title">选择要保存的片段</h2>
     <form id="tape-form">
@@ -589,8 +592,8 @@
     <button class="ct-close" type="button" id="ct-close"><span class="zhtan-magnet__inner">关闭 Esc</span></button>
   </div>
 
-  <script src="./owner-card.js?v=20261205a"></script>
-  <script src="./cardtape.js?v=20261203f"></script>
-  <script src="./tapes.js?v=20261205a"></script>
+  <script src="./owner-card.js?v=20261205b"></script>
+  <script src="./cardtape.js?v=20261204g"></script>
+  <script src="./tapes.js?v=20261205b"></script>
 </body>
 </html>

@@ -876,21 +876,21 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.63";
+const PET_BUILD = "0.1.73";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
 /* 跟随鼠标时每一步走的像素（每 64ms 的基准步长）。
    实际速率 = 这个基准 × 坐骑倍数，见 PET_RIDE_SPEED。 */
 const PET_FOLLOW_SPEED = 5.6;
-/* 坐骑的跟随速度倍数：不佩戴 1、滑板车 / 自行车 1.5、敞篷车 / 飞机 2、飞碟 3。
+/* 坐骑的跟随速度倍数：不佩戴 : 滑板车 : 自行车 : 敞篷车 : 飞机 : 飞碟 = 1 : 2 : 2 : 2.5 : 3 : 4。
    只按 id 查表 —— 不能用「有没有坐骑」一刀切，用户量的是每一档。 */
 const PET_RIDE_SPEED = {
-  "kick-scooter": 1.5,
-  "bicycle": 1.5,
-  "convertible": 2,
-  "airplane": 2,
-  "ufo": 3,
+  "kick-scooter": 2,
+  "bicycle": 2,
+  "convertible": 2.5,
+  "airplane": 3,
+  "ufo": 4,
 };
 /* 会飞的坐骑：拖拽松手后不摔，直接飞回右下角并生气。
    其余坐骑照旧掉落 → 落地摔疼 → 揉一揉 → 回家。 */
@@ -1041,6 +1041,7 @@ const KW_FUNCTION = new Set([
 const KW_NOUNS = new Set([
   "跨境通勤", "亲身经历", "事实与进展", "风险与代价", "不同看法", "原因分析", "方法建议",
   "转专业", "小笼包", "茶餐厅", "回乡证", "深港", "尖沙咀", "深圳", "香港",
+  "深圳湾", "早茶",
   "口岸", "时间", "美食", "教程", "方法", "原因", "进展", "新闻", "通报",
   "合同", "实习", "证件", "签注", "医保", "暴雨", "地铁", "海关", "宵夜", "外卖",
   "关口", "早餐", "广告", "房子", "买房", "开店", "租房", "通车", "延误",
@@ -1058,21 +1059,13 @@ const KW_VERBS = new Set([
   "引爆", "取代", "考研", "受控",
 ]);
 
-// ===== 关键词抽取（0df2513 合并时被整块吞掉，这里从 cfb1e7a 恢复） =====
-// 事故现场：合并只留下了调用 mergeKeywordTokens(segmentQueryWords(...))，定义全没了，
-// 首页一加载就 Uncaught ReferenceError，问卷「跳过 / 选择」全都没反应。
-// 只补回当前文件缺失的那些声明（已有的一律不重复定义）。
-const KW_PUNCT = /^[\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+$/;
-
-function keywordDictTerms() {
-  return [...KW_NOUNS, ...KW_VERBS].filter((word) => word.length >= 2);
-}
-
-function isNumeralToken(word) {
-  const token = String(word || "").trim();
-  return /^\d+$/.test(token) || (token.length >= 1 && [...token].every((ch) => KW_NUMERALS.has(ch)));
-}
-
+// ===== 关键词抽取 =====
+// 远端 a0e6e3f 为修「合并把关键词抽取整块吞掉」的 ReferenceError，从 cfb1e7a 原样补回了
+// KW_PUNCT / keywordDictTerms / isNumeralToken / isVerbWord / isContentKeyword / segmentQueryWords /
+// nextContentToken / mergeKeywordTokens / KW_NUMERALS。其中只有 isVerbWord 还有用 ——
+// 其余几个只服务于 postClaimTerms 的旧写法 mergeKeywordTokens(segmentQueryWords(...))，
+// 本文件已改用 kwMergedWords（词典优先切分、允许跨分词器边界取整词），它们没有调用点了。
+// 两套关键词流水线并存只会让人改一半，所以不再保留。
 function isVerbWord(word) {
   const token = String(word || "").trim();
   if (!token || isFunctionWord(token)) return false;
@@ -1081,80 +1074,6 @@ function isVerbWord(word) {
   if (token.length === 2 && KW_VERB_CHARS.has(token[0]) && KW_NOUN_SUFFIX.has(token[1])) return true;
   return false;
 }
-
-function isContentKeyword(word) {
-  return isQuantity(word) || isVerbWord(word) || isNounWord(word);
-}
-
-/* 结果页关键词只保留名词性成分：虚词、形容词、纯动词一律剔除。
-   两点例外，否则「手里有 50 万，要不要辞职去开店？」这种问句会把关键词栏清空：
-   - 数量短语（50万、三年）在中文里是名词性的，保留；
-   - 「辞职 / 考研」这类动宾式在句子里当话题名词用，也保留。 */
-
-function segmentQueryWords(query) {
-  const q = compactText(query);
-  if (!q) return [];
-  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
-    try {
-      const seg = new Intl.Segmenter("zh-Hans", { granularity: "word" });
-      return [...seg.segment(q)].map((item) => item.segment).filter((part) => part && !/^[\s]+$/.test(part));
-    } catch (err) {
-      /* fall through */
-    }
-  }
-  return q.split(/([\s\u3000,，.。!！?？;；:：、·•\-—_~～"'“”‘’()（）[\]【】<>《》/\\|]+)/).filter(Boolean);
-}
-
-function nextContentToken(tokens, i) {
-  for (let j = i + 1; j < tokens.length; j += 1) {
-    if (!/^[\s]+$/.test(tokens[j]) && !/^[，。！？、；：,.!?]+$/.test(tokens[j])) return { token: tokens[j], index: j };
-  }
-  return null;
-}
-
-function mergeKeywordTokens(tokens) {
-  const dict = keywordDictTerms().sort((a, b) => b.length - a.length);
-  const out = [];
-  for (let i = 0; i < tokens.length; i += 1) {
-    const cur = tokens[i];
-    if (KW_PUNCT.test(cur)) continue;
-
-    let joined = "";
-    let dictHit = null;
-    for (let j = i; j < tokens.length && j - i < 6; j += 1) {
-      if (KW_PUNCT.test(tokens[j])) break;
-      joined += tokens[j];
-      if (dict.some((term) => term === joined)) dictHit = { token: joined, index: j };
-    }
-    if (dictHit) {
-      out.push(dictHit.token);
-      i = dictHit.index;
-      continue;
-    }
-
-    const next = nextContentToken(tokens, i);
-    if (next && isNumeralToken(cur) && KW_MEASURE.has(next.token)) {
-      out.push(`${cur}${next.token}`.replace(/\s+/g, ""));
-      i = next.index;
-      continue;
-    }
-    if (next && cur.length === 1 && isVerbWord(cur) && (isNounWord(next.token) || KW_NOUN_SUFFIX.has(next.token))) {
-      out.push(`${cur}${next.token}`);
-      i = next.index;
-      continue;
-    }
-    if (next && KW_ADJECTIVES.has(cur) && isNounWord(next.token)) {
-      out.push(`${cur}${next.token}`);
-      i = next.index;
-      continue;
-    }
-    out.push(cur);
-  }
-  return out;
-}
-
-// 同一批被 merge 吞掉的常量（上面那 8 个函数的依赖）
-const KW_NUMERALS = new Set("一二三四五六七八九十百千万两零半0123456789".split(""));
 
 const KW_ADJECTIVES = new Set([
   "最新", "最大", "最好", "最低", "最高", "常见", "主要", "一般", "相关", "真正", "可能", "适合",
@@ -1254,7 +1173,7 @@ const KW_NUMBER = /^(?:\d+(?:\.\d+)?|[一二三四五六七八九十百千万两
 const KW_HAN = /^\p{Script=Han}+$/u;
 const KW_SUFFIX = /^[省市区县州镇乡村网症期长]$/u;
 const KW_SURNAME = /^[王李张刘陈杨黄赵吴周徐孙马朱胡林何郭高罗郑梁宋谢唐许韩邓曹彭曾肖田董袁潘于蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱戴严莫孔汤向常武乔]$/u;
-const KW_NAME_CONTEXT = /^(?:(?:已|刚|将|近日|已经|突然))?(?:离职|辞职|卸任|就任|出任|当选|去世|回应)/u;
+const KW_NAME_CONTEXT = /^(?:(?:已|刚|将|近日|已经|突然|正式|再次))?(?:(?:宣布|表示|发文|称|说|被|起诉|状告))?(?:离职|辞职|卸任|就任|出任|当选|去世|回应|道歉|获奖|结婚|离婚|复出|退休|起诉|被诉)/u;
 const KW_LATIN = /^\p{Script=Latin}/u;
 const KW_VERSION = /^\d+(?:\.\d+)*(?:[a-z]\d*)?$/iu;
 const KW_ASCII_SUFFIX = /^[a-z]$/iu;
@@ -1284,54 +1203,225 @@ function keywordTokens(query) {
   return tokens;
 }
 
-function extractRankKeywords(query) {
-  const q = compactText(query);
+/* ===== 结果页关键词：按「主谓宾定状补」切分 =====
+   没有模型可用，用规则近似中文句子成分：
+     · 谓：动词性成分（含「辞职 / 考研」这类动宾式），后面跟「得/到/成/完/好/起来」
+       这类补语时并成一个词 —— 谓 + 补
+     · 主 / 宾 / 定：名词性成分。第一个名词算主语，谓语之后的名词算宾语，
+       其余并列名词算定语（不硬拼，避免拼出「香港年轻人」这种过窄的词）
+     · 状：程度 / 时间副词（很、都、已经、现在、可能…）和疑问词不单独成词，直接丢
+     · 虚词：的 / 了 / 吗 / 呢 等丢掉
+   最后按句子顺序输出，最多 4 个；超了先砍定语，再砍靠后的谓语。 */
+const KW_ROLE_MAX = 4;
+const KW_ROLE_DROP = new Set([
+  "很", "太", "更", "最", "都", "就", "才", "也", "还", "又", "再", "已经", "正在", "马上",
+  "一直", "总是", "经常", "常常", "偶尔", "特别", "非常", "比较", "相当", "有点", "稍微",
+  "十分", "大概", "也许", "可能", "其实", "当然", "确实", "真的", "到底", "究竟", "仍然",
+  "依然", "逐渐", "终于", "立刻", "刚刚", "快要", "赶紧", "顺便", "反而", "居然", "竟然",
+]);
+/* 补语标记：跟在前面的谓语后面，合成一个词 */
+const KW_COMPLEMENT = new Set(["得", "到", "成", "完", "好", "住", "掉", "起来", "下去", "出来", "过来", "回来"]);
+
+/* 成分权重：主 > 宾 > 谓 > 定。超过 4 个时按这个顺序砍 */
+function kwRoleWeight(role) {
+  if (role === "subj") return 4;
+  if (role === "obj") return 3;
+  if (role === "pred") return 2;
+  return 1;
+}
+
+/* 是不是动词性成分（含「辞职 / 考研」这类动宾式）。
+   实现见上面「关键词抽取」恢复块里的 isVerbWord（远端 a0e6e3f 从 cfb1e7a 原样补回，
+   两边逻辑逐行一致，这里不再重复定义 —— 重复的 function 声明只会让后一个静默覆盖前一个）。
+   远端另有一套字符串版的 segmentQueryWords / mergeKeywordTokens，是 postClaimTerms 的旧依赖；
+   本文件已改用 kwMergedWords（带词典优先切分），那两个函数现在没有调用点。 */
+
+/* 把一句话切成「已经合并好的词」，返回 [{ text, start, protected }]。
+   protected = 引号里 / 技术词 / 分词器不可用时的整块，这类词不按名词规则过滤。
+   合并规则照抄远端那版（数量短语 / 字母+版本号 / 姓+名 / 省市县后缀），
+   但**先走一遍词典优先的最长匹配**：Intl.Segmenter 会把「考研二战」切成
+   考 / 研二 / 战、把「马斯克」切成 马 / 斯克，关键词栏就会冒出「考」「研二」这种碎片。
+   词典命中时允许跨过分词器给的词边界（只在中日韩文字段里跨，不碰引号 / 技术词）。 */
+function kwMergedWords(text) {
+  const q = compactText(text);
+  if (!q) return [];
   const tokens = keywordTokens(q);
-  const byEnd = new Map(tokens.map((token, i) => [token.end, i]));
-  const found = new Map();
-  for (let i = 0; i < tokens.length; i += 1) {
-    const { word, start, end, quoted, technical, unsegmented } = tokens[i];
-    let protectedTerm = quoted || technical || unsegmented;
-    const next = tokens[i + 1];
+  const locked = tokens.filter((token) => token.quoted || token.technical || token.unsegmented);
+  const out = [];
+  let cursor = 0;
+  let p = 0;
+  while (p < q.length) {
+    /* 游标推到「覆盖 p 或之后」的第一个 token */
+    while (cursor < tokens.length && tokens[cursor].end <= p) cursor += 1;
+    const token = tokens[cursor];
+    const insideLock = Boolean(token) && p >= token.start && p < token.end
+      && Boolean(token.quoted || token.technical || token.unsegmented);
+
+    if (!insideLock) {
+      const term = KW_DICTIONARY.find((word) => q.startsWith(word, p)
+        /* 不许跨进引号 / 技术词那块 */
+        && !locked.some((span) => p < span.end && p + word.length > span.start));
+      if (term) {
+        out.push({ text: term, start: p, protected: false });
+        p += term.length;
+        continue;
+      }
+    }
+
+    if (!token || token.start !== p) { p += 1; continue; }
+
+    const { word, start, end } = token;
+    const next = tokens[cursor + 1];
     let keyword = word;
-    // Merge only whole segments. Never jump over punctuation to form a keyword.
-    const compound = !quoted && KW_DICTIONARY.find(term =>
-      q.startsWith(term, start) && byEnd.has(start + term.length) && isNounKeyword(term));
-    if (compound) {
-      keyword = compound;
-      i = byEnd.get(start + compound.length);
-    } else if (!quoted && next && !next.quoted) {
+    let guarded = Boolean(token.quoted || token.technical || token.unsegmented);
+    let last = cursor;
+    if (!token.quoted && next && !next.quoted) {
       if (KW_NUMBER.test(word) && KW_MEASURE.has(next.word) && !q.slice(end, next.start).trim()) {
         keyword = word + next.word;
-        i += 1;
-      } else if (q.slice(end, next.start) === " " && KW_LATIN.test(word) && KW_VERSION.test(next.word) &&
-        !KW_MEASURE.has(tokens[i + 2]?.word)) {
+        last = cursor + 1;
+      } else if (q.slice(end, next.start) === " " && KW_LATIN.test(word) && KW_VERSION.test(next.word)
+        && !KW_MEASURE.has(tokens[cursor + 2] && tokens[cursor + 2].word)) {
         keyword = q.slice(start, next.end);
-        i += 1;
+        last = cursor + 1;
       } else if (end === next.start && KW_HAN.test(word) && !KW_FUNCTION.has(word)) {
-        if (KW_SUFFIX.test(next.word) || (word.length >= 2 && KW_ASCII_SUFFIX.test(next.word)) ||
-          (KW_SURNAME.test(word) && next.word.length === 2 && KW_HAN.test(next.word) &&
-            KW_NAME_CONTEXT.test(q.slice(next.end)))) {
+        if (KW_SUFFIX.test(next.word)
+          || (word.length >= 2 && KW_ASCII_SUFFIX.test(next.word))
+          || (KW_SURNAME.test(word) && next.word.length === 2 && KW_HAN.test(next.word)
+            && KW_NAME_CONTEXT.test(q.slice(next.end)))) {
           keyword += next.word;
-          protectedTerm ||= KW_ASCII_SUFFIX.test(next.word);
-          i += 1;
+          guarded = guarded || KW_ASCII_SUFFIX.test(next.word);
+          last = cursor + 1;
         } else if (word.length === 1 && /^\p{Script=Han}$/u.test(next.word)) {
-          const third = tokens[i + 2];
-          if (third && next.end === third.start && !third.quoted && !isFunctionWord(next.word) &&
-              (/^[省市区县镇乡村]$/u.test(third.word) ||
-               (KW_SURNAME.test(word) && /^\p{Script=Han}$/u.test(third.word) && KW_NAME_CONTEXT.test(q.slice(third.end))))) {
+          const third = tokens[cursor + 2];
+          if (third && next.end === third.start && !third.quoted && !isFunctionWord(next.word)
+            && (/^[省市区县镇乡村]$/u.test(third.word)
+              || (KW_SURNAME.test(word) && /^\p{Script=Han}$/u.test(third.word)
+                && KW_NAME_CONTEXT.test(q.slice(third.end))))) {
             keyword = q.slice(start, third.end);
-            i += 2;
+            last = cursor + 2;
           }
         }
       }
     }
-    if (!/[\p{L}\p{N}]/u.test(keyword) || (!quoted && (keyword.length < 2 || isFunctionWord(keyword)))) continue;
-    if (!protectedTerm && !isNounKeyword(keyword)) continue;
-    const key = keyword.toLocaleLowerCase();
-    if (!found.has(key)) found.set(key, keyword);
+    out.push({ text: keyword, start, protected: guarded });
+    p = tokens[last].end;
   }
-  return [...found.values()].sort((a, b) => b.length - a.length).slice(0, 8);
+  return out;
+}
+
+function kwClauseUnits(clause, clauseIndex) {
+  const tokens = kwMergedWords(clause).map((item) => item.text);
+  const units = [];
+  let seenPred = false;
+  let seenNoun = false;
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = String(tokens[i] || "").trim();
+    if (!token) continue;
+    if (KW_ROLE_DROP.has(token) || isFunctionWord(token)) continue;
+
+    if (isQuantity(token)) {
+      units.push({ text: token, role: "obj", clause: clauseIndex, at: i });
+      seenNoun = true;
+      continue;
+    }
+
+    /* 字母 / 数字整块（iPhone 15、GPT-4、50万）当名词用：
+       分词器把它们并成一整块，再按名词规则过滤会被整条丢掉。 */
+    if (/[\p{Script=Latin}\d]/u.test(token)) {
+      const role = seenPred ? "obj" : (seenNoun ? "attr" : "subj");
+      units.push({ text: token, role, clause: clauseIndex, at: i });
+      seenNoun = true;
+      continue;
+    }
+
+    if (isVerbWord(token) || KW_TOPIC_VERBS.has(token)) {
+      /* 「推荐 / 建议 / 影响」这类泛动词当关键词没信息量，扔掉；
+         「探店 / 买房 / 辞职」这种动宾式留着（用户就是拿它当话题搜的）。 */
+      if (KW_NON_NOUN.has(token) && !KW_TOPIC_VERBS.has(token)) continue;
+      /* 谓 + 补：「开店」「说得通」这类把补语并进谓语 */
+      let merged = token;
+      let end = i;
+      while (end + 1 < tokens.length && KW_COMPLEMENT.has(tokens[end + 1])) {
+        merged += tokens[end + 1];
+        end += 1;
+      }
+      units.push({ text: merged, role: "pred", clause: clauseIndex, at: i });
+      i = end;
+      seenPred = true;
+      continue;
+    }
+
+    if (isNounKeyword(token)) {
+      const role = seenPred ? "obj" : (seenNoun ? "attr" : "subj");
+      units.push({ text: token, role, clause: clauseIndex, at: i });
+      seenNoun = true;
+      continue;
+    }
+
+    /* 分词器 / 合并规则会把「吃早茶」拼成一个整词，整词既不是名词也不是动词，
+       整条就被丢了。这里把尾巴上的名词性成分捞回来（→「早茶」）。
+       只在纯汉字词上捞：带空格 / 字母的词这样切会切出「 15」这种垃圾。 */
+    if (token.length >= 3 && KW_HAN.test(token)) {
+      for (let cut = 1; cut <= token.length - 2; cut += 1) {
+        const tail = token.slice(cut);
+        if (!isNounKeyword(tail)) continue;
+        units.push({ text: tail, role: seenPred ? "obj" : (seenNoun ? "attr" : "subj"), clause: clauseIndex, at: i });
+        seenNoun = true;
+        break;
+      }
+    }
+  }
+  return units;
+}
+
+function extractRoleKeywords(q) {
+  const clauses = String(q).split(/[，。！？；、,.!?;:：\n\r]+/).filter(Boolean);
+  let units = [];
+  clauses.forEach((clause, index) => {
+    units = units.concat(kwClauseUnits(clause, index));
+  });
+
+  /* 去重 + 去掉被更长词包含的碎片（「深圳」和「深圳湾」只留长的那个） */
+  const seen = new Set();
+  const dedup = [];
+  units.forEach((unit) => {
+    const id = unit.text.toLocaleLowerCase();
+    if (seen.has(id)) return;
+    seen.add(id);
+    dedup.push(unit);
+  });
+  const kept = dedup.filter((unit) => !dedup.some((other) => other !== unit
+    && other.text.length > unit.text.length && other.text.includes(unit.text)));
+  if (kept.length <= KW_ROLE_MAX) return kept.map((unit) => unit.text);
+
+  const ranked = kept.slice().sort((a, b) => kwRoleWeight(b.role) - kwRoleWeight(a.role)
+    || a.clause - b.clause || a.at - b.at);
+  const keep = new Set(ranked.slice(0, KW_ROLE_MAX));
+  /* 砍完仍按句子顺序输出，不能按权重顺序 —— 关键词栏是从左到右排重要度的 */
+  return kept.filter((unit) => keep.has(unit)).map((unit) => unit.text);
+}
+
+function extractRankKeywords(query) {
+  const q = compactText(query);
+  if (q.length < 2) return [];
+
+  /* 主路径：按主谓宾定状补切分（最多 4 个，按句子顺序输出） */
+  const units = extractRoleKeywords(q);
+  if (units.length) return units;
+
+  /* 兜底：整句都被判成虚词时，退回「合并规则 + 名词性过滤」。
+     kwMergedWords 里已经是远端那套合并规则（词典整词 / 数量短语 / 字母+版本号 /
+     姓+名 / 省市县后缀），所以这里不用再写一遍循环，直接复用。 */
+  const fallback = [];
+  kwMergedWords(q).forEach((item) => {
+    const token = String(item.text || "").trim();
+    if (!/[\p{L}\p{N}]/u.test(token)) return;
+    if (!item.protected && (token.length < 2 || isFunctionWord(token))) return;
+    if (!item.protected && !isNounKeyword(token)) return;
+    if (fallback.some((word) => word.toLocaleLowerCase() === token.toLocaleLowerCase())) return;
+    fallback.push(token);
+  });
+  return fallback.sort((a, b) => b.length - a.length).slice(0, 8);
 }
 
 /* ---------------- 卡带 → 用这张的关键词再探一次 ---------------- */
@@ -2197,7 +2287,9 @@ function isTimelineContentTerm(word) {
 }
 
 function postClaimTerms(text) {
-  const tokens = mergeKeywordTokens(segmentQueryWords(text));
+  /* 原来这里是 mergeKeywordTokens(segmentQueryWords(text))；远端删掉那两个函数后
+     换成 kwMergedWords —— 同样的「合并好的词表」，而且带词典优先切分。 */
+  const tokens = kwMergedWords(text).map((item) => item.text);
   const out = [];
   const seen = new Set();
   for (const token of tokens) {
@@ -4111,9 +4203,10 @@ function syncAccountBackLabel() {
   const dest = accountReturnView();
   const label = dest === "workbench" ? "返回帖子" : dest === "results" ? "返回结果页" : "返回";
   document.querySelectorAll("#view-account .js-back-results").forEach((btn) => {
-    const span = btn.querySelector("span");
+    /* 键帽也是 span，得排掉，否则「返回帖子」会被写到 Esc 那格上 */
+    const span = btn.querySelector("span:not(.page-back-key)");
     if (span) setText(span, label);
-    btn.setAttribute("aria-label", label);
+    btn.setAttribute("aria-label", label + "，快捷键 Esc");
   });
 }
 
@@ -5355,7 +5448,7 @@ function applyPetWornLook() {
       skinEl.hidden = true;
       skinEl.style.animation = "none";
     }
-    drawPetFaceOverlay();
+    refreshPetFacePose();
     return;
   }
   if (body && !side) {
@@ -5366,14 +5459,14 @@ function applyPetWornLook() {
     if (anim) showPetSheet(skinEl, anim.src, anim.frames, anim.fps, 0, true, true);
     else if (skinEl) skinEl.hidden = true;
     place(rideEl, ride);
-    drawPetFaceOverlay();
+    refreshPetFacePose();
     return;
   }
   if (bodyEl) bodyEl.classList.remove("is-pet-sheet");
   if (canvas) canvas.style.visibility = "";
   place(rideEl, ride);
   place(skinEl, skin);
-  drawPetFaceOverlay();
+  refreshPetFacePose();
 }
 
 function showHutShopTab(name) {
@@ -13660,9 +13753,11 @@ function openWorkbench(post, sourceEl) {
   arcadeReadPostId = id;
   arcadeReadAt = Date.now();
   if (state.view === "results") arcadeResultsScroll = captureArcadeResultsScroll();
+  /* 从结果页点卡片、或从桌宠面板点「AI 帖主 / AI 辩驳」进来，都走同一个原位展开。
+     只排除「已经站在工作台上」——那种情况没有可展开的起点。 */
   const canExpand = Boolean(
     sourceEl
-    && state.view === "results"
+    && state.view !== "workbench"
     && canPlayExpandMotion()
   );
   if (canExpand) {
@@ -13995,10 +14090,22 @@ function petFaceInk(mood) {
   return pts;
 }
 
+/* 是否正戴着交通工具（滑板车 / 自行车 / 敞篷车 / 飞机 / 飞碟）。
+   骑乘时脸由车辆贴图自己画，情绪只出气泡文案，不再叠表情层。 */
+function petRiding() {
+  return !!String(hutWorn.ride || "");
+}
+
 function drawPetFaceOverlay() {
   const el = $("pet-face");
   const bodyEl = $("pet-body");
   if (!el || !bodyEl) return;
+  /* 戴着交通工具时表情层整个让位：车辆贴图（或原生 canvas）自己那张脸就够了，
+     再按裸脸坐标往上点五官只会和车身、坐姿对不上。 */
+  if (petRiding()) {
+    bodyEl.classList.remove("is-face-overlay");
+    return;
+  }
   const sheetMode = bodyEl.classList.contains("is-pet-sheet");
   if (!sheetMode || !hutWorn.skin) {
     bodyEl.classList.remove("is-face-overlay");
@@ -14094,11 +14201,14 @@ function flashWorkbenchSlot(el) {
   slotFlashTimer = window.setTimeout(() => el.classList.remove("is-flash"), 1600);
 }
 
-function openWorkbenchSlot(key) {
+function openWorkbenchSlot(key, originEl) {
   const id = PET_WORKBENCH_SLOTS[key];
   if (!id || !questionnaireFlow?.complete) return;
   grantArcadeTool(key);
-  closePetMood();
+  /* 面板一关就是 display:none，按钮 rect 立刻归零，原位展开就丢了起点。
+     所以先「看不见但保留布局」，等 openWorkbench 同步量完矩形再真正收掉。 */
+  const panel = $("pet-mood");
+  if (panel) panel.style.visibility = "hidden";
   closePetMenu();
   const reveal = () => {
     const slot = $(id);
@@ -14106,13 +14216,22 @@ function openWorkbenchSlot(key) {
     slot.scrollIntoView({ behavior: "smooth", block: "center" });
     flashWorkbenchSlot(slot);
   };
+  const restorePanel = () => {
+    closePetMood();
+    if (panel) panel.style.visibility = "";
+  };
   if (state.view === "workbench") {
+    restorePanel();
     reveal();
     return;
   }
   const post = state.posts.find(item => item.contentId === state.activePostId) || state.posts[0];
-  if (!post) return;
-  openWorkbench(post);
+  if (!post) {
+    restorePanel();
+    return;
+  }
+  openWorkbench(post, originEl);
+  restorePanel();
   window.setTimeout(reveal, VIEW_MS);
 }
 
@@ -14294,6 +14413,15 @@ function setFollowing(on) {
   }
 }
 
+/* 换装（戴上 / 脱下交通工具）后重画一次脸：
+   骑乘时压回中性，脱下时恢复之前选的表情。只在静止姿态下动手，别打断走 / 跳 / 拖拽。 */
+function refreshPetFacePose() {
+  if (pet.mode === "idle" || pet.mode === "stare" || pet.mode === "react") {
+    drawFox(petRiding() ? "idle" : (pet.mood || "idle"));
+  }
+  drawPetFaceOverlay();
+}
+
 function applyMood(name) {
   if (!MOODS.includes(name)) return;
   pet.mood = name;
@@ -14301,7 +14429,8 @@ function applyMood(name) {
     btn.setAttribute("aria-pressed", btn.dataset.mood === name ? "true" : "false");
   });
   if (pet.mode === "idle" || pet.mode === "stare" || pet.mode === "react") {
-    drawFox(name);
+    /* 骑着交通工具时只弹气泡，脸保持中性（表情层也已经被 drawPetFaceOverlay 挡掉） */
+    drawFox(petRiding() ? "idle" : name);
     syncPetClass();
   }
   const lines = MOOD_LINES[name] || ["嗯"];
@@ -14423,7 +14552,8 @@ function thinkPet(ts) {
   }
   if (ts < pet.nextThink) return;
   pet.mode = "stare";
-  drawFox(pet.mood === "sleep" ? "sleep" : Math.random() < 0.5 ? "blink" : "nod");
+  /* 骑乘时不画情绪脸（含 sleep），只保留眨眼 / 点头这种身体动作 */
+  drawFox(!petRiding() && pet.mood === "sleep" ? "sleep" : Math.random() < 0.5 ? "blink" : "nod");
   pet.actionUntil = ts + 480 + Math.random() * 900;
   syncPetClass();
   pet.nextThink = ts + 5000 + Math.random() * 6000;
@@ -14506,7 +14636,7 @@ function tickPet(ts) {
     facePetTowardPointer();
     const t = followTarget();
     if (t) {
-      /* 跟随速率按坐骑分档：不佩戴 1、滑板车 / 自行车 1.5、敞篷车 / 飞机 2、飞碟 3。
+      /* 跟随速率按坐骑分档：不佩戴 1、滑板车 / 自行车 2、敞篷车 2.5、飞机 3、飞碟 4。
          基准仍是 PET_FOLLOW_SPEED（每 64ms 的步长），这里按帧时间 dt 摊平，
          所以倍数只是「同样的步长更频繁」，不会变成一格一格地跳。
          以前这里是 `hutWorn.ride ? 11.2 : 5.6`，一戴就变 2 倍、车越大越离谱。 */
@@ -14648,7 +14778,7 @@ function bindPet() {
         showView("hut");
         return;
       }
-      openWorkbenchSlot(slotBtn.dataset.slot);
+      openWorkbenchSlot(slotBtn.dataset.slot, slotBtn);
       return;
     }
     const moodBtn = event.target.closest("[data-mood]");
@@ -15021,28 +15151,46 @@ function bindChrome() {
     if (event.target === $("connect-dialog")) closeConnectDialog();
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      if (isArcadeReadPlaying()) {
-        skipArcadeRead();
-        return;
-      }
-      closeConnectDialog();
-      closePetMenu();
-      closePetMood();
-      closeFilterPopover();
-      if (state.view === "hut") {
-        if (isHutShopOpen()) {
-          closeHutShop();
-          return;
-        }
-        if (isHutPackOpen()) {
-          closeHutPack();
-          return;
-        }
-        showView(hutReturnView());
-        return;
-      }
+    if (event.key !== "Escape") return;
+    if (isArcadeReadPlaying()) {
+      skipArcadeRead();
+      return;
     }
+    /* 卡带是独立一层，Esc 归它自己（先退编辑、再关卡带），这里不要再把视图翻走 */
+    if (document.body.classList.contains("ct-locked")) return;
+    const hadOverlay =
+      !$("connect-dialog").classList.contains("hidden") ||
+      !$("pet-menu").classList.contains("hidden") ||
+      !$("pet-mood").classList.contains("hidden") ||
+      isFilterPopoverOpen();
+    closeConnectDialog();
+    closePetMenu();
+    closePetMood();
+    closeFilterPopover();
+    /* 刚才有浮层：这一下只关浮层，别顺手把页面也退掉 */
+    if (hadOverlay) return;
+    if (state.view === "hut") {
+      if (isHutShopOpen()) {
+        closeHutShop();
+        return;
+      }
+      if (isHutPackOpen()) {
+        closeHutPack();
+        return;
+      }
+      showView(hutReturnView());
+      return;
+    }
+    /* 工作台 Esc = 左下角「返回结果页」，按钮保留不动，只是多一个快捷键 */
+    if (state.view === "workbench") {
+      const target = event.target;
+      const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (!typing) showView("results");
+      return;
+    }
+    /* 账户页 Esc = 左上角那颗返回（目标页可能是结果页，也可能是帖子/工作台，
+       和按钮共用 accountReturnView()，别在这里另写一套判定） */
+    if (state.view === "account") showView(accountReturnView());
   });
   const arcadeRead = $("arcade-read");
   if (arcadeRead) arcadeRead.addEventListener("click", skipArcadeRead);

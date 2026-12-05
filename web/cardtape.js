@@ -156,6 +156,8 @@
   let editEl;
   let searchInput;
   let goBtn;
+  /* 「鼠标离开卡片 → 0.5s 后恢复自转」的定时器句柄，0 表示没有待恢复的 */
+  let hoverResumeTimer = 0;
 
   const state = {
     open: false,
@@ -166,6 +168,9 @@
     flipped: false,
     query: "",
     hits: [],
+    /* 搜索命中里的第几张（state.hits 的下标）。-1 = 还没跳转过，
+       ← / → 这时走普通的一格旋转；>= 0 时改成在命中的卡片之间跳。 */
+    hitCursor: -1,
     editingId: "",
     dragging: false,
     dragStartX: 0,
@@ -173,6 +178,17 @@
     moved: 0,
     clickTimer: 0,
     deleting: false,
+    /* 自动旋转：spin 是 rAF 句柄，spinAllowed 是「这场允不允许自转」，
+       搜索跳转之后置 false，直到重新打开卡带。 */
+    spin: 0,
+    spinLast: 0,
+    spinAllowed: false,
+    /* hoverPaused：这次停下是「鼠标压在卡片上」造成的，鼠标一离开卡片就要
+       0.5s 后接着转；箭头 / 拖拽 / 聚焦造成的停不算。 */
+    hoverPaused: false,
+    hoverX: 0,
+    hoverY: 0,
+    hoverSet: false,
   };
 
   function cardSize() {
@@ -205,12 +221,134 @@
     const target = -index * STEP;
     const delta = ((target - state.angle) % 360 + 540) % 360 - 180;
     state.angle += delta;
+    /* 累加浮点残差会留下 3.4e-14 这种角度，DOM 里就成了 rotateY(3.37508e-14deg)。
+       差得极小就直接贴到目标值，视觉上完全一致，但读出来是干净的整数。 */
+    if (Math.abs(state.angle - target) < 1e-6) state.angle = target;
     applyAngle();
   }
 
   function nearestIndex() {
     const raw = Math.round(-state.angle / STEP) % CAPACITY;
     return (raw + CAPACITY) % CAPACITY;
+  }
+
+  /* ---------------- 自动旋转 ---------------- */
+  /* 进卡带后转盘绕圆心慢慢转：6°/s，一圈 60 秒，慢到能看清卡面。
+     鼠标压在卡片上 → 跳到那张卡 + 停住；鼠标离开卡片（往上往下都算）→ 0.5s 后接着转。
+     搜索跳转之后 spinAllowed 置 false，这一场就不再自转了。 */
+  const SPIN_DEG_PER_SEC = 6;
+  /* 离开卡片多久恢复自转。太短会抖，太长就是用户说的「停顿时间太久」 */
+  const HOVER_RESUME_MS = 500;
+
+  function canSpin() {
+    if (!state.open) return false;
+    if (!state.spinAllowed) return false;
+    if (prefersMotionReduce()) return false;
+    if (state.dragging) return false;
+    if (state.focus >= 0 || state.flipped) return false;
+    if (editEl && editEl.classList.contains("is-on")) return false;
+    return true;
+  }
+
+  function startSpin() {
+    if (state.spin) return;
+    if (!canSpin()) return;
+    cancelSpinResume();
+    state.hoverPaused = false;
+    state.spinLast = 0;
+    state.spin = window.requestAnimationFrame(tickSpin);
+  }
+
+  function stopSpin() {
+    if (state.spin) {
+      window.cancelAnimationFrame(state.spin);
+      state.spin = 0;
+      state.spinLast = 0;
+    }
+    state.hoverPaused = false;
+    cancelSpinResume();
+  }
+
+  function cancelSpinResume() {
+    if (!hoverResumeTimer) return;
+    window.clearTimeout(hoverResumeTimer);
+    hoverResumeTimer = 0;
+  }
+
+  function scheduleSpinResume() {
+    if (hoverResumeTimer) return;
+    hoverResumeTimer = window.setTimeout(function () {
+      hoverResumeTimer = 0;
+      startSpin();
+    }, HOVER_RESUME_MS);
+  }
+
+  function tickSpin(now) {
+    if (!canSpin()) { state.spin = 0; return; }
+    if (!state.spinLast) state.spinLast = now;
+    const dt = Math.min(0.1, (now - state.spinLast) / 1000);
+    state.spinLast = now;
+    state.angle -= SPIN_DEG_PER_SEC * dt;
+    applyAngle();
+    state.spin = window.requestAnimationFrame(tickSpin);
+  }
+
+  /* 光标底下是哪张卡：取「没被隐藏、包围盒包含该点、离正前方最近」的那张。
+     3D 下卡片会互相压叠，包围盒可能同时命中好几张，所以用角度挑最靠前的。 */
+  function seatAtPoint(x, y) {
+    if (!ring) return -1;
+    let best = -1;
+    let bestAngle = Infinity;
+    ring.querySelectorAll(".ct-seat").forEach((seat, i) => {
+      if (seat.classList.contains("is-behind")) return;
+      const box = seat.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      if (x < box.left || x > box.right || y < box.top || y > box.bottom) return;
+      const world = (i * STEP + state.angle) % 360;
+      const norm = Math.abs(((world + 540) % 360) - 180);
+      if (norm < bestAngle) { bestAngle = norm; best = i; }
+    });
+    return best;
+  }
+
+  /* 鼠标落到某张卡上：跳到那张卡 + 暂停自转；离开卡片 0.5s 后接着转。
+     只在「正在自转」或「刚被鼠标压停」时接管，且跳转要求指针真的移动过 28px ——
+     跳转会把卡片挪走，光标底下可能瞬间换成另一张，不加阈值会连锁跳个不停。 */
+  const HOVER_JUMP_MIN_MOVE = 28;
+
+  function hoverJump(event) {
+    /* 已经停下来（拖过、点过、搜过、聚焦）就不再跟着鼠标跳 ——
+       否则用户想点卡面按钮，鼠标一挪转盘就跟着转，按钮永远点不到。 */
+    if (!state.spin && !state.hoverPaused) return;
+    if (!state.spinAllowed) return;
+    if (state.focus >= 0 || state.flipped) return;
+    if (editEl && editEl.classList.contains("is-on")) return;
+    const index = seatAtPoint(event.clientX, event.clientY);
+    if (index < 0) {
+      /* 光标已经不在任何卡片上了（从上边、下边、侧面离开都算）→ 0.5s 后接着转。
+         这里就是「停顿时间太久」的修复点：以前只有离开整个舞台才恢复。 */
+      if (state.hoverPaused) scheduleSpinResume();
+      return;
+    }
+    /* 还压在卡片上：保持停住，撤掉待恢复的定时器 */
+    if (state.hoverPaused) {
+      cancelSpinResume();
+      return;
+    }
+    if (state.hoverSet) {
+      const moved = Math.hypot(event.clientX - state.hoverX, event.clientY - state.hoverY);
+      if (moved < HOVER_JUMP_MIN_MOVE) return;
+    }
+    stopSpin();
+    clearFocus();
+    rotateTo(index);
+    paintSeats();
+    /* stopSpin 会把 hoverPaused 清掉，这里重新标上：这次的停是「鼠标压着卡」造成的，
+       鼠标一离开就该接着转 */
+    state.hoverPaused = true;
+    state.hoverX = event.clientX;
+    state.hoverY = event.clientY;
+    state.hoverSet = true;
   }
 
   /* ---------------- 卡片节点 ---------------- */
@@ -471,8 +609,12 @@
   }
 
   function step(direction) {
+    stopSpin();
     clearFocus();
-    state.angle -= direction * STEP;
+    /* 自转时角度是任意值（比如 -12.3°），直接 -36 会一直歪着。
+       先把角度吸附到最近的座位上再走一格。 */
+    const base = Math.round(state.angle / STEP) * STEP;
+    state.angle = base - direction * STEP;
     applyAngle();
     paintSeats();
   }
@@ -480,6 +622,7 @@
   function onCardClick(index) {
     if (state.moved > DRAG_THRESHOLD) return;
     if (!state.cards[index]) return;
+    stopSpin();
     window.clearTimeout(state.clickTimer);
     state.clickTimer = window.setTimeout(() => {
       if (state.focus === index) {
@@ -509,6 +652,7 @@
   function openEdit(index) {
     const card = state.cards[index];
     if (!card) return;
+    stopSpin();
     state.editingId = card.id;
     editEl.classList.remove("is-compact");
     editEl.classList.add("is-on");
@@ -650,22 +794,74 @@
     const query = state.query.trim().toLowerCase();
     if (!query) {
       state.hits = [];
+      state.hitCursor = -1;
       hitEl.classList.remove("is-on");
+      /* 清空搜索框 = 这一场的「搜索跳转」结束，把自转还回去。
+         否则用户搜过一次、把内容删掉以后转盘就再也不转了。
+         聚焦 / 翻面 / 拖拽时 canSpin() 仍会拦住，不会误转。 */
+      if (!state.spinAllowed) {
+        state.spinAllowed = true;
+        state.hoverSet = false;
+        state.hoverPaused = false;
+        cancelSpinResume();
+        startSpin();
+      }
       paintSeats();
       return;
     }
     state.hits = state.cards.map((card, index) => (matches(card, query) ? index : -1)).filter(index => index >= 0);
+    state.hitCursor = -1;
     if (!state.hits.length) {
       hitEl.textContent = `没有卡片命中「${state.query.trim()}」`;
+    } else if (jump) {
+      state.hitCursor = 0;
+      updateHitLabel();
     } else {
-      hitEl.textContent = `命中 ${state.hits.length} 张 · ${jump ? "已转到第一张" : "回车跳转"}`;
+      hitEl.textContent = `命中 ${state.hits.length} 张 · 回车跳转${hintArrows()}`;
     }
     hitEl.classList.add("is-on");
     if (jump && state.hits.length) {
       clearFocus();
       rotateTo(state.hits[0]);
+      /* 搜索跳转之后这一场不再自转，否则刚转到的卡片会被慢慢转走 */
+      stopSpin();
+      state.spinAllowed = false;
     }
     paintSeats();
+  }
+
+  function hintArrows() {
+    /* 只有「已经跳转过」才提箭头 —— 光敲字还没回车时，← → 走的是普通的一格旋转 */
+    return state.hits.length > 1 && state.hitCursor >= 0 ? " · ← → 逐张切换" : "";
+  }
+
+  /* 「命中 N 张 · 已转到第 k 张 · ← → 逐张切换」 */
+  function updateHitLabel() {
+    if (!hitEl || !state.hits.length) return;
+    const total = state.hits.length;
+    const cur = state.hitCursor >= 0 ? state.hitCursor + 1 : 1;
+    hitEl.textContent = `命中 ${total} 张 · 已转到第 ${cur} 张${hintArrows()}`;
+  }
+
+  /* 命中里前后跳：右箭头 1→2→…→N→1，左箭头 N→…→2→1→N。
+     返回 false 表示当前没有「搜索跳转」上下文，调用方退回普通的一格旋转。 */
+  function stepHit(direction) {
+    const total = state.hits.length;
+    if (total < 2) return false;
+    if (state.hitCursor < 0) return false;
+    const next = (state.hitCursor + direction + total) % total;
+    state.hitCursor = next;
+    stopSpin();
+    clearFocus();
+    rotateTo(state.hits[next]);
+    paintSeats();
+    updateHitLabel();
+    return true;
+  }
+
+  function navStep(direction) {
+    if (stepHit(direction)) return;
+    step(direction);
   }
 
   /* ---------------- 打开 / 关闭 ---------------- */
@@ -739,6 +935,7 @@
   function finishTapeClose() {
     if (!layer) return;
     state.open = false;
+    stopSpin();
     cancelTapeReveal(false);
     layer.classList.remove("is-on");
     document.body.classList.remove("ct-locked");
@@ -755,11 +952,103 @@
     return null;
   }
 
-  function playTapeReveal(origin, opening) {
+  /* 街机模式下给展开的圆边描一圈电流 —— 和「切到街机模式」的转场是同一套观感。
+     半径每帧从 layer 的 computed clip-path 读，天然跟裁切同步，不用自己复算缓动。 */
+  function arcHash(a, b) {
+    let x = (Math.imul((a | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul((b | 0) + 0x165667b1, 0xc2b2ae35)) >>> 0;
+    x = Math.imul(x ^ (x >>> 16), 0x7feb9d19) >>> 0;
+    return (x >>> 0) / 4294967296;
+  }
+
+  function playTapeArc(x, y, radius) {
+    if (document.documentElement.getAttribute("data-theme") !== "arcade") return;
+    if (prefersMotionReduce()) return;
+    const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+    const w = window.innerWidth || 1;
+    const h = window.innerHeight || 1;
+    const seed = Math.floor(Math.random() * 99991) + 1;
+    const canvas = document.createElement("canvas");
+    canvas.className = "ct-arc";
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:240;";
+    document.body.append(canvas);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) { canvas.remove(); return; }
+    let raf = 0;
+    const stop = () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      raf = 0;
+      canvas.remove();
+    };
+    const paint = (r) => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const p = radius ? Math.min(1, r / radius) : 1;
+      const flicker = 0.82 + arcHash(seed, Math.floor(p * 48)) * 0.18;
+      const ring = (rr, width, color, alpha, additive) => {
+        ctx.globalCompositeOperation = additive ? "lighter" : "source-over";
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(0.5, rr), 0, Math.PI * 2);
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = alpha;
+        ctx.stroke();
+      };
+      /* 亮侧（米白）用不透明青打底，暗侧靠 additive 辉光，两边都看得见 */
+      ring(r, 18, "rgba(0,132,198,0.40)", 1, false);
+      ring(r, 9, "rgba(0,200,238,0.90)", 1, false);
+      ring(r, 3, "rgba(232,255,255,0.98)", 1, false);
+      ring(r, 54, "rgba(0,240,255,1)", 0.09 * flicker, true);
+      ring(r, 26, "rgba(0,240,255,1)", 0.18 * flicker, true);
+      ring(r, 12, "rgba(120,250,255,1)", 0.38 * flicker, true);
+      /* 圆是按整像素裁的，暗底上边界有锯齿；内侧补一圈柔光糊过去 */
+      ring(r - 4, 14, "rgba(0,240,255,1)", 0.26 * flicker, true);
+      ring(r - 8, 30, "rgba(0,240,255,1)", 0.12 * flicker, true);
+      /* 抖动电弧：贴着分界线内外跳，光靠几个同心圆会像「一圈光带」而不是电流 */
+      const segs = 72;
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i += 1) {
+        const a = (i / segs) * Math.PI * 2;
+        const j = (arcHash(seed + i, Math.floor(p * 30) + i) - 0.5) * 18;
+        const rr = Math.max(0.5, r + j);
+        const px = x + Math.cos(a) * rr;
+        const py = y + Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.globalCompositeOperation = "source-over";
+      ctx.lineWidth = 4.5;
+      ctx.strokeStyle = "rgba(0,240,255,1)";
+      ctx.globalAlpha = 0.45 * flicker;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+    };
+    const tick = () => {
+      const raw = (layer && getComputedStyle(layer).clipPath) || "";
+      const match = raw.match(/circle\(([-0-9.]+)px/i);
+      const r = match ? Number(match[1]) : radius;
+      paint(r);
+      /* clip 收满后行内样式被清掉，computed 变 none，r 兜到 radius，这里自然收尾 */
+      if (r >= radius - 0.5) { stop(); return; }
+      raf = window.requestAnimationFrame(tick);
+    };
+    paint(0);
+    raf = window.requestAnimationFrame(tick);
+    /* 兜底：后台标签页 rAF 会停，别把 canvas 永久留在页面上 */
+    window.setTimeout(stop, REVEAL_MS + 600);
+  }
+
+  function playTapeReveal(origin, opening, fromZero) {
     if (!layer || !origin) return;
     const radius = origin.r != null ? origin.r : revealRadius(origin.x, origin.y);
     cancelTapeReveal(true);
-    const startR = currentClipRadius(layer, opening ? 0 : radius);
+    /* fromZero：换带时上一次展开的终值已经被 commitStyles 写成行内样式，
+       照 currentClipRadius 读会从满圆接着长，几乎看不出动。强制从 0 起。 */
+    const startR = fromZero ? 0 : currentClipRadius(layer, opening ? 0 : radius);
     const endR = opening ? radius : 0;
     layer.classList.toggle("is-reveal", opening);
     layer.classList.toggle("is-reveal-out", !opening);
@@ -772,6 +1061,7 @@
       ],
       { duration: REVEAL_MS, easing: REVEAL_EASE, fill: "forwards" },
     );
+    if (opening) playTapeArc(origin.x, origin.y, radius);
     tapeReveal = { x: origin.x, y: origin.y, r: radius, anim, closing: !opening };
     const done = function () {
       if (!tapeReveal || tapeReveal.anim !== anim) return;
@@ -780,6 +1070,10 @@
         layer.classList.add("is-reveal");
         layer.classList.remove("is-reveal-out");
         tapeReveal.anim = null;
+        /* fill:forwards 会让动画终值一直挂着，computed 永远停在 circle(满圆)：
+           既让下一次展开从满圆接着长（看不出动），也让电弧一上来就判定「已收满」立刻消失。
+           收尾必须 cancel 掉，行内样式被清空后 computed 才是 none。 */
+        try { anim.cancel(); } catch (err) {}
       } else {
         finishTapeClose();
       }
@@ -793,7 +1087,9 @@
     clearFocus();
     state.query = "";
     state.hits = [];
+    state.hitCursor = -1;
     state.deleting = false;
+    state.hoverSet = false;
     if (searchInput) searchInput.value = "";
     if (hitEl) hitEl.classList.remove("is-on");
     if (picker) picker.classList.remove("is-open");
@@ -801,6 +1097,9 @@
     reload();
     applyAngle();
     if (goBtn) goBtn.disabled = true;
+    /* 每次进卡带都重新允许自转（上一场的搜索跳转不该影响这一场） */
+    state.spinAllowed = true;
+    startSpin();
   }
 
   function open(tape, originEl) {
@@ -836,6 +1135,7 @@
     if (!layer) return;
     if (!state.open && !(tapeReveal && layer.classList.contains("is-on"))) return;
     state.open = false;
+    stopSpin();
     closeEdit();
     const saved = tapeReveal;
     const origin = saved && saved.x != null
@@ -893,6 +1193,9 @@
 
     picker.querySelectorAll(".ct-cell").forEach(cell => {
       cell.addEventListener("click", () => {
+        /* 菜单一收单元格就不可见了，先把中心点量下来当展开原点 */
+        const box = cell.getBoundingClientRect();
+        const origin = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
         state.tape = cell.dataset.tape === "debate" ? "debate" : "owner";
         state.angle = 0;
         clearFocus();
@@ -903,6 +1206,8 @@
         picker.classList.remove("is-open");
         reload();
         applyAngle();
+        /* 换带也走一次原位展开：从刚点的单元格圆着长出来，和打开卡带同一套曲线 */
+        if (box.width && box.height && !prefersMotionReduce()) playTapeReveal(origin, true, true);
       });
     });
 
@@ -924,8 +1229,8 @@
         tilt: 1.5,
       });
     }
-    document.getElementById("ct-arrow-prev").addEventListener("click", () => step(-1));
-    document.getElementById("ct-arrow-next").addEventListener("click", () => step(1));
+    document.getElementById("ct-arrow-prev").addEventListener("click", () => navStep(-1));
+    document.getElementById("ct-arrow-next").addEventListener("click", () => navStep(1));
 
     // 点击舞台空白处取消聚焦
     stage.addEventListener("click", event => {
@@ -945,12 +1250,13 @@
         return;
       }
       event.preventDefault();
-      step(event.deltaY > 0 ? 1 : -1);
+      navStep(event.deltaY > 0 ? 1 : -1);
     }, { passive: false });
 
     // 拖拽旋转
     stage.addEventListener("pointerdown", event => {
       if (event.button !== 0) return;
+      stopSpin();
       state.dragging = true;
       state.moved = 0;
       state.dragStartX = event.clientX;
@@ -959,7 +1265,10 @@
     });
 
     stage.addEventListener("pointermove", event => {
-      if (!state.dragging) return;
+      if (!state.dragging) {
+        hoverJump(event);
+        return;
+      }
       const dx = event.clientX - state.dragStartX;
       state.moved = Math.max(state.moved, Math.abs(dx));
       state.angle = state.dragStartAngle + dx * 0.22;
@@ -974,6 +1283,9 @@
       const snapped = Math.round(state.angle / STEP) * STEP;
       state.angle = snapped;
       applyAngle();
+      /* 单击（不是拖拽）也会把自转停掉；松手后 0.5s 接着转。
+         如果这一下把卡片聚焦了，canSpin() 会拦住，不会误转。 */
+      if (state.moved <= DRAG_THRESHOLD && state.spinAllowed) scheduleSpinResume();
       window.setTimeout(() => { state.moved = 0; }, 40);
     };
     /* ★ 卡面按钮的点，必须在这里自己按坐标判，不能指望 DOM 冒泡。
@@ -994,7 +1306,15 @@
       endDrag();
     });
     stage.addEventListener("pointercancel", endDrag);
-    stage.addEventListener("pointerleave", endDrag);
+    stage.addEventListener("pointerleave", () => {
+      endDrag();
+      /* 鼠标离开舞台 = 不在看某张卡了，自转立刻接着走（搜索跳转后 spinAllowed
+         已经是 false，这里自然不会再转）。hoverSet 也清掉，下次进来重新判位置。 */
+      state.hoverSet = false;
+      state.hoverPaused = false;
+      cancelSpinResume();
+      startSpin();
+    });
 
     // 搜索
     searchInput.addEventListener("input", () => {
@@ -1038,8 +1358,8 @@
         return;
       }
       if (editEl.classList.contains("is-on")) return;
-      if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
-      else if (event.key === "ArrowRight") { event.preventDefault(); step(1); }
+      if (event.key === "ArrowLeft") { event.preventDefault(); navStep(-1); }
+      else if (event.key === "ArrowRight") { event.preventDefault(); navStep(1); }
     });
 
     // 尺寸变化重建
