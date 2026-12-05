@@ -394,6 +394,12 @@
        按钮带 data-ct-action，点击由舞台的坐标判定统一分发（见 actionAt）。 */
     const words = cardKeywords(card);
     const actions = el("div", "ct-actions");
+    const openPost = el("button", "ct-retry");
+    openPost.type = "button";
+    openPost.dataset.ctAction = "open-workbench";
+    openPost.append(el("span", "ct-retry-label", "进工作台 · 辩驳 / 帖主"));
+    openPost.title = "若卡带片段带有原帖链接，则取官方原帖后打开 AI 辩驳与 AI 帖主";
+    actions.append(openPost);
     const retry = el("button", "ct-retry");
     retry.type = "button";
     retry.dataset.ctAction = "retry";
@@ -441,6 +447,14 @@
     }
   }
 
+  function openWorkbenchFromCard(card) {
+    close();
+    const bridge = window.ZhitanCardBridge;
+    if (bridge && typeof bridge.openWorkbench === "function") {
+      bridge.openWorkbench(card);
+    }
+  }
+
   /* 找出「最接近正前方」的那个座位。
      ★ 为什么要自己算：转盘是 preserve-3d，Chrome 做命中测试时会把正面的 .ct-face
      判在它自己的按钮/文本上面（elementsFromPoint 能看到按钮，elementFromPoint 和
@@ -475,6 +489,7 @@
       const r = btn.getBoundingClientRect();
       if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
       if (btn.dataset.ctAction === "retry") return () => retryFromCard(card, cardKeywords(card));
+      if (btn.dataset.ctAction === "open-workbench") return () => openWorkbenchFromCard(card);
     }
     return null;
   }

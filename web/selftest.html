@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261205e" />
+  <link rel="stylesheet" href="./styles.css?v=20261205f" />
   <link rel="stylesheet" href="./cardtape.css?v=20261205d" />
   <link rel="stylesheet" href="./cover.css?v=20261121e" />
   <link rel="stylesheet" href="./debate-stage.css?v=32" />
@@ -129,10 +129,16 @@
       <div class="results-layout">
         <aside class="user-rail" aria-labelledby="user-rail-title">
           <h2 id="user-rail-title" class="rail-title">用户</h2>
-          <p class="user-name">演示访客</p>
-          <p class="user-status">示意账户 · 未连接知乎</p>
+          <div class="zhihu-user-row">
+            <img class="zhihu-user-avatar js-zhihu-avatar" alt="" hidden />
+            <div>
+              <p class="user-name js-zhihu-name">演示访客</p>
+              <p class="user-status js-zhihu-status">示意账户 · 未连接知乎</p>
+            </div>
+          </div>
           <button type="button" class="btn-secondary js-connect-zhihu">连接知乎账户</button>
-          <p class="user-hint">正式版需用户授权后才能读取知乎账户信息。演示不会收集密码。</p>
+          <button type="button" class="btn-secondary js-logout-zhihu hidden" hidden>退出知乎账户</button>
+          <p class="user-hint js-zhihu-hint">连接后可只读查看你的公开收藏夹；授权不会发帖，也不会改你的知乎收藏。</p>
           <p class="mode-now">显示：<strong id="rail-mode-label">简约温馨</strong></p>
           <button type="button" id="replay-entry" class="text-link">重看进入动效</button>
         </aside>
@@ -236,14 +242,34 @@
           </button>
         </div>
       </section>
+      <section class="account-card" id="zhihu-favlists" aria-labelledby="zhihu-favlists-title" hidden>
+        <h2 id="zhihu-favlists-title">知乎公开收藏夹</h2>
+        <p class="tape-lead js-favlists-lead">连接知乎账户后，这里会只读列出你的公开收藏夹。</p>
+        <p class="zhihu-favlists-status js-favlists-status" role="status"></p>
+        <div class="zhihu-favlists-list js-favlists-list"></div>
+        <div class="zhihu-favlist-items js-favlist-items" hidden>
+          <div class="zhihu-favlist-items-bar">
+            <button type="button" class="text-link js-favlist-back">← 返回收藏夹列表</button>
+            <h3 class="zhihu-favlist-items-title js-favlist-items-title"></h3>
+          </div>
+          <p class="zhihu-favlists-status js-favlist-items-status" role="status"></p>
+          <div class="zhihu-favlist-item-list js-favlist-item-list"></div>
+        </div>
+      </section>
       <div class="account-grid">
-        <article class="account-card">
+        <article class="account-card" id="zhihu-account-card">
           <h2>用户</h2>
-          <p class="user-name">演示访客</p>
-          <p class="user-status">示意账户 · 未连接知乎</p>
+          <div class="zhihu-user-row">
+            <img class="zhihu-user-avatar js-zhihu-avatar" alt="" hidden />
+            <div>
+              <p class="user-name js-zhihu-name">演示访客</p>
+              <p class="user-status js-zhihu-status">示意账户 · 未连接知乎</p>
+            </div>
+          </div>
           <p id="account-arcade-stats" class="account-arcade-stats" hidden></p>
           <button type="button" class="btn-primary js-connect-zhihu">连接知乎账户</button>
-          <p class="user-hint">正式版需要你在知乎开放平台完成授权后，才能读取公开账户信息。本演示不会打开真实授权页，也不会收集账号或密码。</p>
+          <button type="button" class="btn-secondary js-logout-zhihu hidden" hidden>退出知乎账户</button>
+          <p class="user-hint js-zhihu-hint">连接后可只读查看你的公开收藏夹，并从收藏条目进入 AI 辩驳 / AI 帖主。知探不会往知乎收藏夹写入内容。</p>
         </article>
         <article class="account-card">
           <h2>显示模式</h2>
@@ -319,7 +345,7 @@
   <div id="connect-dialog" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="connect-dialog-title">
     <div class="dialog-card">
       <h2 id="connect-dialog-title">连接知乎账户</h2>
-      <p>正式版需用户授权后才能读取知乎账户信息。演示阶段不会进行真实 OAuth，也不会收集密码。</p>
+      <p id="connect-dialog-body">将打开知乎授权页。授权后只读你的公开资料与公开收藏夹，不会发帖，也不会改你的知乎收藏。</p>
       <button type="button" id="connect-dialog-close" class="btn-primary">知道了</button>
     </div>
   </div>
@@ -356,9 +382,9 @@
   </div>
 
   <script src="./pixel-hero.js?v=4"></script>
-  <script src="./debate-stage.js?v=42"></script>
+  <script src="./debate-stage.js?v=43"></script>
   <script src="./cover.js?v=20261125b"></script>
-  <script src="./app.js?v=20261205l"></script>
+  <script src="./app.js?v=20261205m"></script>
   <script src="./debate-collect.js?v=5"></script>
   <dialog id="tape-dialog" class="pane" aria-labelledby="tape-title">
     <h2 id="tape-title">选择要保存的片段</h2>
@@ -448,7 +474,7 @@
   </div>
 
   <script src="./owner-card.js?v=20261205d"></script>
-  <script src="./cardtape.js?v=20261204g"></script>
+  <script src="./cardtape.js?v=20261205a"></script>
   <script src="./tapes.js?v=20261205b"></script>
 <script>
 window.addEventListener("load", function () {

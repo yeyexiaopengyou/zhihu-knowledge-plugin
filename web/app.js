@@ -11,7 +11,11 @@ const ARCADE_READ_RECENT_MS = 8000;
 const GATEWAY_ORIGIN = location.pathname.startsWith("/app/")
   ? location.origin
   : "http://127.0.0.1:3000";
+const GATEWAY_IS_APP = location.pathname.startsWith("/app/");
 const GATEWAY_TIMEOUT_MS = 8000;
+const ZHIHU_SESSION_STORAGE_KEY = "zhitan_zhihu_session_id";
+const ZHIHU_AUTH_MESSAGE_SOURCE = "zhitan-zhihu-auth";
+const ZHIHU_WORKBENCH_TYPES = new Set(["answer", "article"]);
 const WEB_SEARCH_LIMIT = 20;
 const SAMPLE_NOTE = "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。";
 const QUERY_STOP_WORDS = new Set(["的", "了", "吗", "呢", "是", "在", "有", "和", "与", "或", "啊", "吧", "么", "呀", "嘛"]);
@@ -879,7 +883,7 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.77";
+const PET_BUILD = "0.1.78";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
@@ -919,6 +923,14 @@ const state = {
   /* 本地中转站（127.0.0.1:3000）连不上时置 true：界面要明说「后端没启动」，
      而不是静默退回示意数据，否则用户只会看到「连不上知乎」。 */
   gatewayDown: false,
+  zhihuSessionId: "",
+  zhihuUser: null,
+  zhihuAuthMeta: null,
+  zhihuFavlists: [],
+  zhihuFavlistToken: "",
+  zhihuFavlistTitle: "",
+  zhihuFavlistItems: [],
+  zhihuAuthBusy: false,
   rankKeywords: [],
   defaultRankKeywords: [],
   keywordSourceQuery: "",
@@ -1989,12 +2001,47 @@ function markGatewayReachable() {
   window.setTimeout(renderEntryFollow, 0);
 }
 
+function readStoredZhihuSessionId() {
+  try {
+    return String(sessionStorage.getItem(ZHIHU_SESSION_STORAGE_KEY) || "").trim();
+  } catch (err) {
+    return "";
+  }
+}
+
+function persistZhihuSessionId(sessionId) {
+  const value = String(sessionId || "").trim();
+  state.zhihuSessionId = value;
+  try {
+    if (value) sessionStorage.setItem(ZHIHU_SESSION_STORAGE_KEY, value);
+    else sessionStorage.removeItem(ZHIHU_SESSION_STORAGE_KEY);
+  } catch (err) {
+    /* ignore quota / private mode */
+  }
+}
+
+function gatewayAuthHeaders(extra) {
+  const headers = { ...(extra || {}) };
+  const sessionId = String(state.zhihuSessionId || "").trim();
+  if (sessionId) headers["X-Zhihu-Session"] = sessionId;
+  return headers;
+}
+
+function gatewayRequestInit(init) {
+  const base = init || {};
+  return {
+    ...base,
+    credentials: GATEWAY_IS_APP ? "include" : (base.credentials || "omit"),
+    headers: gatewayAuthHeaders(base.headers || {}),
+  };
+}
+
 async function gatewayGet(pathAndQuery) {
   const ctrl = new AbortController();
   const timer = window.setTimeout(() => ctrl.abort(), GATEWAY_TIMEOUT_MS);
   let res;
   try {
-    res = await fetch(`${GATEWAY_ORIGIN}${pathAndQuery}`, { signal: ctrl.signal });
+    res = await fetch(`${GATEWAY_ORIGIN}${pathAndQuery}`, gatewayRequestInit({ signal: ctrl.signal }));
   } catch (err) {
     /* fetch 直接抛：DNS / 拒绝连接 / 超时 —— 后端没起来。 */
     markGatewayDown();
@@ -2017,12 +2064,12 @@ async function gatewayPost(pathAndQuery, body) {
   const ctrl = new AbortController();
   const timer = window.setTimeout(() => ctrl.abort(), POST_TIMEOUT_MS);
   try {
-    const res = await fetch(`${GATEWAY_ORIGIN}${pathAndQuery}`, {
+    const res = await fetch(`${GATEWAY_ORIGIN}${pathAndQuery}`, gatewayRequestInit({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body || {}),
       signal: ctrl.signal,
-    });
+    }));
     let data = null;
     try {
       data = await res.json();
@@ -3503,6 +3550,15 @@ function syncResultsCompact() {
   syncColumnStick();
 }
 
+let resultsCompactRaf = 0;
+function scheduleResultsCompact() {
+  if (resultsCompactRaf) return;
+  resultsCompactRaf = window.requestAnimationFrame(function () {
+    resultsCompactRaf = 0;
+    syncResultsCompact();
+  });
+}
+
 function resetPageScroll() {
   const root = document.scrollingElement || document.documentElement;
   if (root) root.scrollTop = 0;
@@ -3516,6 +3572,7 @@ function resetPageScroll() {
 
 let stickScrollY = 0;
 let stickResizeObserver = null;
+let stickHeightCache = new Map();
 
 function resultsStickEnabled() {
   return (state.view === "results" || state.view === "workbench")
@@ -3560,8 +3617,10 @@ function columnStickNodes() {
 }
 
 function clearColumnStickStyles(nodes) {
-  (nodes || allStickNodes()).forEach((el) => {
+  const list = nodes || allStickNodes();
+  list.forEach((el) => {
     el.style.top = "";
+    stickHeightCache.delete(el);
   });
 }
 
@@ -3596,7 +3655,11 @@ function syncColumnStick(options) {
   const footer = resultsStickBottomGap();
   const vh = window.innerHeight;
   cols.forEach((el) => {
-    const height = el.offsetHeight;
+    let height = reclamp ? 0 : stickHeightCache.get(el);
+    if (!height) {
+      height = el.offsetHeight;
+      stickHeightCache.set(el, height);
+    }
     const maxTop = header;
     const minTop = Math.min(maxTop, vh - footer - height);
     if (height <= vh - header - footer) {
@@ -3604,8 +3667,7 @@ function syncColumnStick(options) {
       return;
     }
     const prev = parseFloat(el.style.top);
-    const computed = parseFloat(getComputedStyle(el).top);
-    const base = Number.isFinite(prev) ? prev : (Number.isFinite(computed) ? computed : maxTop);
+    const base = Number.isFinite(prev) ? prev : maxTop;
     const next = Math.min(maxTop, Math.max(minTop, base - delta));
     el.style.top = next + "px";
   });
@@ -7770,6 +7832,12 @@ function showView(name, opts) {
   if (name === "account" && state.view !== "account") {
     rememberAccountFrom(state.view);
     syncAccountBackLabel();
+    void refreshZhihuStatus({ quiet: true }).then(() => {
+      if (state.zhihuUser) return refreshZhihuFavlists();
+      renderZhihuAccountChrome();
+      renderZhihuFavlists();
+      return null;
+    });
   }
   /* 目标视图可能还挂着上一次「圆形展开」的残留：is-reveal 让它变成 position:fixed 的整层，
      clipPath 停在 circle(0px) 则整页看不见（账户页最容易被这么搞成空白）。
@@ -7864,6 +7932,13 @@ function showView(name, opts) {
     renderKwBar();
     revealQueryTitle(state.query, true);
     revealBrandChars(true);
+    if (!(opts && opts.skipCascade)) {
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          window.setTimeout(() => playResultsEnterCascade(true), 80);
+        });
+      });
+    }
   }
   setBubble(bubbleForView(name));
   closePetMenu();
@@ -10676,10 +10751,25 @@ function softWheelDelta(event) {
   return { dx: dx, dy: dy };
 }
 
+function isSoftScrollRoot(el) {
+  if (!el) return false;
+  const root = document.scrollingElement || document.documentElement;
+  return el === root || el === document.documentElement || el === document.body;
+}
+
+function isOwnerOrDebateWheelTarget(target) {
+  if (!target || !target.closest) return false;
+  return Boolean(target.closest("#author-slot, .owner-root, .owner-chat-log, .owner-reading-text, .debate-root, .ds-stage, .ds-msgs, .ds-chat-log, .dm-panel, #debate-modal"));
+}
+
 function onSoftScrollWheel(event) {
   if (!wantsSoftAppMotion()) return;
   if (event.ctrlKey || event.defaultPrevented) return;
   if (event.target && event.target.closest && event.target.closest("input, textarea, select, [contenteditable], [contenteditable='true']")) return;
+  if (isOwnerOrDebateWheelTarget(event.target)) {
+    cancelSoftScrollInertia();
+    return;
+  }
   if (typeof kwDrag !== "undefined" && kwDrag && kwDrag.moved) return;
   if (document.body && document.body.classList.contains("is-pet-drag")) return;
   if (document.querySelector(".kw-pill.is-dragging")) return;
@@ -10695,6 +10785,10 @@ function onSoftScrollWheel(event) {
   if (typeof isDebateModalOpen === "function" && isDebateModalOpen()) {
     const modal = typeof debateModal === "function" ? debateModal() : $("debate-modal");
     if (modal && scroller !== modal && !modal.contains(scroller)) return;
+  }
+  if (!isSoftScrollRoot(scroller)) {
+    cancelSoftScrollInertia();
+    return;
   }
   event.preventDefault();
   let session = softScrollMap.get(scroller);
@@ -10836,6 +10930,20 @@ function syncSoftEnterMotion() {
     softEnterObserver.disconnect();
     softEnterObserver = null;
   }
+}
+
+function playResultsEnterCascade(force) {
+  if (!isSoftMotionTheme() || prefersUiMotionReduce()) {
+    collectSoftEnterCards().forEach((el) => {
+      clearSoftEnterPending(el);
+      el.dataset.softEnter = "done";
+    });
+    return;
+  }
+  if (!force && !resultsViewIsVisible()) return;
+  if (!force && performance.now() - lastCascadeAt < 200) return;
+  playContrastCascade(40);
+  playSoftEnterCards(collectSoftEnterCards(), POST_ENTER_MOTION);
 }
 
 function cancelWarmResultMotions() {
@@ -11055,6 +11163,9 @@ window.ZhitanCardBridge = {
   },
   replay(payload) {
     return replayFromCard(payload);
+  },
+  openWorkbench(card) {
+    return openWorkbenchFromCard(card);
   },
 };
 
@@ -13323,24 +13434,119 @@ function stopArcadeDotField() {
   arcadeDotField = null;
 }
 
-function layoutArcadeDotField(session) {
-  const w = Math.max(1, window.innerWidth || 1);
-  const h = Math.max(1, window.innerHeight || 1);
-  const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
-  session.w = w;
-  session.h = h;
-  session.dpr = dpr;
-  const canvas = session.canvas;
+function arcadeDotPixelRatio(theme) {
+  const raw = Number(window.devicePixelRatio) || 1;
+  const cap = theme === "arcade" ? 2 : 1.5;
+  return Math.max(1, Math.min(cap, raw));
+}
+
+function paintOneArcadeDot(ctx, session, x, y, heat) {
+  const rest = session.rest || ARCADE_DOT_REST;
+  const hot = session.hot || ARCADE_DOT_HOT;
+  const size = session.size || ARCADE_DOT_SIZE;
+  const t = heat || 0;
+  let r = rest[0];
+  let g = rest[1];
+  let b = rest[2];
+  let a = rest[3];
+  if (t > 0.001) {
+    r = Math.round(rest[0] + (hot[0] - rest[0]) * t);
+    g = Math.round(rest[1] + (hot[1] - rest[1]) * t);
+    b = Math.round(rest[2] + (hot[2] - rest[2]) * t);
+    a = Math.round(rest[3] + (hot[3] - rest[3]) * t);
+  }
+  ctx.fillStyle = "rgba(" + r + "," + g + "," + b + "," + (a / 255) + ")";
+  if (session.round) {
+    ctx.beginPath();
+    ctx.arc(x, y, size / 2, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.fillRect(Math.round(x - size / 2), Math.round(y - size / 2), size, size);
+  }
+}
+
+function sizeArcadeDotSurface(canvas, ctx, session) {
+  const w = session.w;
+  const h = session.h;
+  const dpr = session.dpr;
   if (canvas) {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     canvas.style.width = w + "px";
     canvas.style.height = h + "px";
   }
-  if (session.ctx) {
-    session.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    session.ctx.imageSmoothingEnabled = session.theme !== "arcade";
+  if (ctx) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = session.theme !== "arcade";
   }
+}
+
+function rebuildArcadeDotRestLayer(session) {
+  if (!session) return;
+  if (!session.restCanvas) {
+    session.restCanvas = document.createElement("canvas");
+    session.restCtx = session.restCanvas.getContext("2d", { alpha: true });
+  }
+  const ctx = session.restCtx;
+  sizeArcadeDotSurface(session.restCanvas, ctx, session);
+  if (!ctx) return;
+  ctx.clearRect(0, 0, session.w, session.h);
+  const dots = session.dots || [];
+  for (let i = 0; i < dots.length; i += 1) {
+    const dot = dots[i];
+    paintOneArcadeDot(ctx, session, dot.x0, dot.y0, 0);
+  }
+}
+
+function arcadeDotIsLive(dot) {
+  if (!dot) return false;
+  const ox = dot.x - dot.x0;
+  const oy = dot.y - dot.y0;
+  return Math.abs(dot.vx) > 0.02 || Math.abs(dot.vy) > 0.02 || ox * ox + oy * oy > 0.15 || dot.heat > 0.01;
+}
+
+function stepOneArcadeDot(dot, dt, tx, ty, heat) {
+  const ax = (tx - dot.x) * ARCADE_DOT_STIFF;
+  const ay = (ty - dot.y) * ARCADE_DOT_STIFF;
+  dot.vx = (dot.vx + ax * dt) * Math.pow(ARCADE_DOT_DAMP, dt);
+  dot.vy = (dot.vy + ay * dt) * Math.pow(ARCADE_DOT_DAMP, dt);
+  dot.x += dot.vx * dt;
+  dot.y += dot.vy * dt;
+  if (heat >= dot.heat) dot.heat = heat;
+  else dot.heat += (heat - dot.heat) * Math.min(1, 0.12 * dt);
+  const dx = dot.x - tx;
+  const dy = dot.y - ty;
+  return Math.abs(dot.vx) > 0.02 || Math.abs(dot.vy) > 0.02 || dx * dx + dy * dy > 0.15 || Math.abs(dot.heat - heat) > 0.01;
+}
+
+function forEachArcadeDotNearPointer(session, fn) {
+  const dots = session.dots;
+  const gap = session.gap || ARCADE_DOT_GAP;
+  const cols = session.cols || 0;
+  const rows = session.rows || 0;
+  if (!dots || !dots.length || !cols || !rows) return;
+  const radius = ARCADE_DOT_PUSH_R + gap;
+  const minCol = Math.max(0, Math.floor((session.px - 12 - radius) / gap));
+  const maxCol = Math.min(cols - 1, Math.ceil((session.px - 12 + radius) / gap));
+  const minRow = Math.max(0, Math.floor((session.py - 12 - radius) / gap));
+  const maxRow = Math.min(rows - 1, Math.ceil((session.py - 12 + radius) / gap));
+  for (let row = minRow; row <= maxRow; row += 1) {
+    const base = row * cols;
+    for (let col = minCol; col <= maxCol; col += 1) {
+      const index = base + col;
+      if (index >= 0 && index < dots.length) fn(dots[index]);
+    }
+  }
+}
+
+function layoutArcadeDotField(session) {
+  const w = Math.max(1, window.innerWidth || 1);
+  const h = Math.max(1, window.innerHeight || 1);
+  const dpr = arcadeDotPixelRatio(session.theme);
+  session.w = w;
+  session.h = h;
+  session.dpr = dpr;
+  sizeArcadeDotSurface(session.canvas, session.ctx, session);
   const gap = session.gap || ARCADE_DOT_GAP;
   const cols = Math.ceil(w / gap) + 1;
   const rows = Math.ceil(h / gap) + 1;
@@ -13363,7 +13569,10 @@ function layoutArcadeDotField(session) {
   session.dots = dots;
   session.cols = cols;
   session.rows = rows;
+  session.liveDots = [];
+  rebuildArcadeDotRestLayer(session);
 }
+
 
 function startArcadeDotLoop() {
   const session = arcadeDotField;
@@ -13392,22 +13601,31 @@ function startArcadeDotLoop() {
 }
 
 function stepArcadeDotField(session, dt) {
-  const dots = session.dots;
   const hasPointer = session.hasPointer;
   const px = session.px;
   const py = session.py;
   const r = ARCADE_DOT_PUSH_R;
   const r2 = r * r;
   let busy = false;
-  for (let i = 0; i < dots.length; i += 1) {
-    const dot = dots[i];
-    let tx = dot.x0;
-    let ty = dot.y0;
-    let heat = 0;
-    if (hasPointer) {
+  const seen = new Set();
+  const live = [];
+
+  function apply(dot, tx, ty, heat) {
+    if (seen.has(dot)) return;
+    seen.add(dot);
+    const unsettled = stepOneArcadeDot(dot, dt, tx, ty, heat);
+    if (unsettled) busy = true;
+    if (unsettled || arcadeDotIsLive(dot)) live.push(dot);
+  }
+
+  if (hasPointer) {
+    forEachArcadeDotNearPointer(session, function (dot) {
       const dx = dot.x0 - px;
       const dy = dot.y0 - py;
       const dist2 = dx * dx + dy * dy;
+      let tx = dot.x0;
+      let ty = dot.y0;
+      let heat = 0;
       if (dist2 < r2) {
         const dist = Math.sqrt(dist2) || 0.0001;
         const falloff = 1 - dist / r;
@@ -13416,67 +13634,44 @@ function stepArcadeDotField(session, dt) {
         ty = dot.y0 + (dy / dist) * push;
         heat = falloff;
       }
-    }
-    const ax = (tx - dot.x) * ARCADE_DOT_STIFF;
-    const ay = (ty - dot.y) * ARCADE_DOT_STIFF;
-    dot.vx = (dot.vx + ax * dt) * Math.pow(ARCADE_DOT_DAMP, dt);
-    dot.vy = (dot.vy + ay * dt) * Math.pow(ARCADE_DOT_DAMP, dt);
-    dot.x += dot.vx * dt;
-    dot.y += dot.vy * dt;
-    if (heat >= dot.heat) dot.heat = heat;
-    else dot.heat += (heat - dot.heat) * Math.min(1, 0.12 * dt);
-    const ox = dot.x - dot.x0;
-    const oy = dot.y - dot.y0;
-    const moving = Math.abs(dot.vx) > 0.02 || Math.abs(dot.vy) > 0.02 || ox * ox + oy * oy > 0.15 || dot.heat > 0.01;
-    if (!moving && !hasPointer) {
-      dot.x = dot.x0;
-      dot.y = dot.y0;
-      dot.vx = 0;
-      dot.vy = 0;
-      dot.heat = 0;
-    } else {
-      busy = true;
-    }
+      apply(dot, tx, ty, heat);
+    });
   }
-  if (hasPointer) busy = true;
+
+  const prev = session.liveDots || [];
+  for (let i = 0; i < prev.length; i += 1) {
+    const dot = prev[i];
+    if (seen.has(dot)) continue;
+    apply(dot, dot.x0, dot.y0, 0);
+  }
+  session.liveDots = live;
   return busy;
 }
+
 
 function paintArcadeDotField(session, force) {
   const ctx = session.ctx;
   if (!ctx) return;
   const w = session.w;
   const h = session.h;
-  ctx.clearRect(0, 0, w, h);
-  const rest = session.rest || ARCADE_DOT_REST;
-  const hot = session.hot || ARCADE_DOT_HOT;
-  const size = session.size || ARCADE_DOT_SIZE;
-  const dots = session.dots;
-  for (let i = 0; i < dots.length; i += 1) {
-    const dot = dots[i];
-    const t = dot.heat;
-    let r = rest[0];
-    let g = rest[1];
-    let b = rest[2];
-    let a = rest[3];
-    if (t > 0.001) {
-      r = Math.round(rest[0] + (hot[0] - rest[0]) * t);
-      g = Math.round(rest[1] + (hot[1] - rest[1]) * t);
-      b = Math.round(rest[2] + (hot[2] - rest[2]) * t);
-      a = Math.round(rest[3] + (hot[3] - rest[3]) * t);
-    }
-    ctx.fillStyle = "rgba(" + r + "," + g + "," + b + "," + (a / 255) + ")";
-    if (session.round) {
-      ctx.beginPath();
-      ctx.arc(dot.x, dot.y, size / 2, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      const x = Math.round(dot.x - size / 2);
-      const y = Math.round(dot.y - size / 2);
-      ctx.fillRect(x, y, size, size);
-    }
+  const dpr = session.dpr || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, Math.round(w * dpr), Math.round(h * dpr));
+  if (session.restCanvas) ctx.drawImage(session.restCanvas, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const live = session.liveDots || [];
+  if (!live.length) return;
+  const pad = (session.size || ARCADE_DOT_SIZE) + 2;
+  const hole = pad * 2;
+  for (let i = 0; i < live.length; i += 1) {
+    const dot = live[i];
+    if (!arcadeDotIsLive(dot)) continue;
+    ctx.clearRect(dot.x0 - pad, dot.y0 - pad, hole, hole);
+    ctx.clearRect(dot.x - pad, dot.y - pad, hole, hole);
+    paintOneArcadeDot(ctx, session, dot.x, dot.y, dot.heat);
   }
 }
+
 
 function cloneArcadeSharedNode(el, className) {
   const node = el.cloneNode(true);
@@ -13934,7 +14129,50 @@ function openWorkbench(post, sourceEl) {
   resetArcadeWorkbenchScroll();
 }
 
-function openConnectDialog() {
+
+function zhihuAuthReasonText(reason) {
+  switch (String(reason || "")) {
+    case "oauth_not_configured":
+      return "本机还没配置知乎 OAuth 应用（需要 ZHIHU_OAUTH_APP_ID / APP_KEY / REDIRECT_URI）。配好并重启中转站后即可真实授权；回调地址建议用 http://127.0.0.1:3000/api/auth/zhihu/callback。";
+    case "not_authenticated":
+      return "尚未连接知乎账户。";
+    case "invalid_oauth_state":
+      return "登录状态已失效，请重新连接。";
+    case "permission_denied":
+      return "你取消了授权，或未授予所需权限。";
+    case "auth_error":
+      return "授权没有完成，请稍后再试。";
+    case "missing_credentials":
+      return "中转站还缺知乎数据接口密钥，暂时读不到公开收藏。";
+    case "rate_or_quota_limited":
+    case "quota_exhausted":
+      return "知乎接口暂时限流，请稍后再试。";
+    case "timeout":
+    case "network_error":
+      return "连不上知乎开放平台，请检查网络后重试。";
+    case "popup_blocked":
+      return "浏览器拦截了授权窗口。请允许本页弹窗后重试。";
+    default:
+      return reason ? "暂时无法连接知乎账户。" : "";
+  }
+}
+
+function isZhihuWorkbenchType(item) {
+  const type = String((item && item.contentType) || "").toLowerCase();
+  if (ZHIHU_WORKBENCH_TYPES.has(type)) return true;
+  const key = sourceKeyFromUrl((item && item.url) || "");
+  return key.startsWith("answer:") || key.startsWith("article:");
+}
+
+function setConnectDialogMessage(title, body) {
+  const titleEl = $("connect-dialog-title");
+  const bodyEl = $("connect-dialog-body");
+  if (titleEl) setText(titleEl, title || "连接知乎账户");
+  if (bodyEl) setText(bodyEl, body || "");
+}
+
+function openConnectDialog(title, body) {
+  setConnectDialogMessage(title, body);
   $("connect-dialog").classList.remove("hidden");
   $("connect-dialog-close").focus();
 }
@@ -13942,6 +14180,343 @@ function openConnectDialog() {
 function closeConnectDialog() {
   $("connect-dialog").classList.add("hidden");
 }
+
+function renderZhihuAccountChrome() {
+  const user = state.zhihuUser;
+  const connected = Boolean(user);
+  const name = connected ? String(user.name || "知乎用户") : "演示访客";
+  const status = connected
+    ? (String(user.headline || "").trim() || "已连接知乎 · 仅读取公开资料与公开收藏")
+    : "示意账户 · 未连接知乎";
+  const hint = connected
+    ? "下方「知乎公开收藏夹」只读。点开回答/文章后可走 AI 辩驳与 AI 帖主；不会写入知乎收藏。"
+    : "连接后可只读查看你的公开收藏夹，并从收藏条目进入 AI 辩驳 / AI 帖主。知探不会往知乎收藏夹写入内容。";
+  document.querySelectorAll(".js-zhihu-name").forEach((el) => setText(el, name));
+  document.querySelectorAll(".js-zhihu-status").forEach((el) => setText(el, status));
+  document.querySelectorAll(".js-zhihu-hint").forEach((el) => setText(el, hint));
+  document.querySelectorAll(".js-zhihu-avatar").forEach((img) => {
+    const avatar = connected ? String(user.avatar || "").trim() : "";
+    if (avatar && /^https?:\/\//i.test(avatar)) {
+      img.src = avatar;
+      img.alt = name;
+      img.hidden = false;
+    } else {
+      img.removeAttribute("src");
+      img.alt = "";
+      img.hidden = true;
+    }
+  });
+  document.querySelectorAll(".js-connect-zhihu").forEach((btn) => {
+    btn.hidden = connected;
+    btn.classList.toggle("hidden", connected);
+    btn.disabled = Boolean(state.zhihuAuthBusy);
+    setText(btn, state.zhihuAuthBusy ? "连接中…" : "连接知乎账户");
+  });
+  document.querySelectorAll(".js-logout-zhihu").forEach((btn) => {
+    btn.hidden = !connected;
+    btn.classList.toggle("hidden", !connected);
+    btn.disabled = Boolean(state.zhihuAuthBusy);
+  });
+  const panel = $("zhihu-favlists");
+  if (panel) {
+    panel.hidden = !connected;
+    if (!connected) {
+      state.zhihuFavlists = [];
+      state.zhihuFavlistToken = "";
+      state.zhihuFavlistTitle = "";
+      state.zhihuFavlistItems = [];
+    }
+  }
+}
+
+function renderZhihuFavlists() {
+  const list = document.querySelector(".js-favlists-list");
+  const itemsWrap = document.querySelector(".js-favlist-items");
+  const itemList = document.querySelector(".js-favlist-item-list");
+  const status = document.querySelector(".js-favlists-status");
+  const itemStatus = document.querySelector(".js-favlist-items-status");
+  const itemsTitle = document.querySelector(".js-favlist-items-title");
+  if (!list || !itemsWrap || !itemList) return;
+
+  const showingItems = Boolean(state.zhihuFavlistToken);
+  list.hidden = showingItems;
+  itemsWrap.hidden = !showingItems;
+  if (status) setText(status, showingItems ? "" : (status.dataset.note || ""));
+  if (itemStatus) setText(itemStatus, itemStatus.dataset.note || "");
+  if (itemsTitle) setText(itemsTitle, state.zhihuFavlistTitle || "收藏夹内容");
+
+  if (!showingItems) {
+    list.replaceChildren();
+    for (const fav of state.zhihuFavlists || []) {
+      const btn = makeEl("button", "zhihu-favlist-card");
+      btn.type = "button";
+      btn.dataset.favToken = String(fav.urlToken || "");
+      const title = makeEl("p", "zhihu-favlist-card-title");
+      setText(title, fav.title || "未命名收藏夹");
+      const meta = makeEl("p", "zhihu-favlist-card-meta");
+      const bits = [];
+      if (fav.isPublic === false) bits.push("非公开（接口仍可能只返回公开项）");
+      if (fav.itemCount != null) bits.push(`${fav.itemCount} 条`);
+      if (fav.description) bits.push(String(fav.description).slice(0, 48));
+      setText(meta, bits.join(" · ") || "公开收藏夹");
+      btn.append(title, meta);
+      btn.addEventListener("click", () => {
+        void openZhihuFavlist(fav);
+      });
+      list.append(btn);
+    }
+    return;
+  }
+
+  itemList.replaceChildren();
+  for (const item of state.zhihuFavlistItems || []) {
+    const supported = isZhihuWorkbenchType(item);
+    const row = makeEl("article", "zhihu-fav-item" + (supported ? "" : " is-disabled"));
+    const title = makeEl("p", "zhihu-fav-item-title");
+    setText(title, item.title || "无标题");
+    const meta = makeEl("p", "zhihu-fav-item-meta");
+    const bits = [];
+    if (item.contentType) bits.push(String(item.contentType));
+    if (item.authorName) bits.push(String(item.authorName));
+    if (item.summary) bits.push(String(item.summary).slice(0, 72));
+    setText(meta, bits.join(" · "));
+    row.append(title, meta);
+    if (supported) {
+      const actions = makeEl("div", "zhihu-fav-item-actions");
+      const go = makeEl("button", "btn-secondary");
+      go.type = "button";
+      setText(go, "打开并进入辩驳 / 帖主");
+      go.addEventListener("click", (event) => {
+        event.preventDefault();
+        void openZhihuFavItem(item);
+      });
+      actions.append(go);
+      row.append(actions);
+      row.addEventListener("click", (event) => {
+        if (event.target.closest("button")) return;
+        void openZhihuFavItem(item);
+      });
+    } else {
+      const note = makeEl("p", "zhihu-fav-item-meta");
+      setText(note, "视频、想法等类型暂不支持直接开辩驳 / 帖主，这里只展示摘要。");
+      row.append(note);
+    }
+    itemList.append(row);
+  }
+}
+
+async function refreshZhihuFavlists() {
+  const status = document.querySelector(".js-favlists-status");
+  if (!state.zhihuUser && !state.zhihuSessionId) {
+    renderZhihuFavlists();
+    return;
+  }
+  if (status) {
+    status.dataset.note = "正在读取公开收藏夹…";
+    setText(status, status.dataset.note);
+  }
+  try {
+    const data = await gatewayGet("/api/user/favlists?limit=20");
+    const reason = data && data.meta ? data.meta.fallbackReason : "";
+    state.zhihuFavlists = Array.isArray(data && data.favlists) ? data.favlists : [];
+    if (status) {
+      if (!state.zhihuFavlists.length) {
+        status.dataset.note = reason
+          ? zhihuAuthReasonText(reason)
+          : "暂时没有公开收藏夹，或账号未公开它们。";
+      } else {
+        status.dataset.note = `共 ${state.zhihuFavlists.length} 个公开收藏夹（只读）`;
+      }
+    }
+  } catch (err) {
+    state.zhihuFavlists = [];
+    if (status) status.dataset.note = "连不上本地中转站，读不了收藏夹。";
+  }
+  renderZhihuFavlists();
+}
+
+async function openZhihuFavlist(fav) {
+  const token = String((fav && fav.urlToken) || "").trim();
+  if (!token) return;
+  state.zhihuFavlistToken = token;
+  state.zhihuFavlistTitle = String((fav && fav.title) || "收藏夹内容");
+  state.zhihuFavlistItems = [];
+  const itemStatus = document.querySelector(".js-favlist-items-status");
+  if (itemStatus) {
+    itemStatus.dataset.note = "正在读取收藏内容…";
+    setText(itemStatus, itemStatus.dataset.note);
+  }
+  renderZhihuFavlists();
+  try {
+    const data = await gatewayGet(`/api/user/favlists/${encodeURIComponent(token)}/items?offset=0&limit=20`);
+    const reason = data && data.meta ? data.meta.fallbackReason : "";
+    state.zhihuFavlistItems = Array.isArray(data && data.items) ? data.items : [];
+    if (itemStatus) {
+      if (!state.zhihuFavlistItems.length) {
+        itemStatus.dataset.note = reason
+          ? zhihuAuthReasonText(reason)
+          : "这个收藏夹暂时没有可展示的公开内容。";
+      } else {
+        itemStatus.dataset.note = `共 ${state.zhihuFavlistItems.length} 条（摘要来自知乎收藏接口，点开后会再取原帖）`;
+      }
+    }
+  } catch (err) {
+    state.zhihuFavlistItems = [];
+    if (itemStatus) itemStatus.dataset.note = "读取收藏内容失败，请稍后重试。";
+  }
+  renderZhihuFavlists();
+}
+
+function backZhihuFavlists() {
+  state.zhihuFavlistToken = "";
+  state.zhihuFavlistTitle = "";
+  state.zhihuFavlistItems = [];
+  const itemStatus = document.querySelector(".js-favlist-items-status");
+  if (itemStatus) itemStatus.dataset.note = "";
+  renderZhihuFavlists();
+}
+
+async function openZhihuFavItem(item) {
+  if (!item || !isZhihuWorkbenchType(item)) {
+    openConnectDialog("暂不支持该类型", "视频、想法等类型目前还不能直接开 AI 辩驳 / AI 帖主，只能先看摘要。");
+    return;
+  }
+  const url = String(item.url || "").trim();
+  if (!url) {
+    openConnectDialog("缺少原帖链接", "这条收藏没有可用的原文链接，无法取完整原帖。");
+    return;
+  }
+  const title = String(item.title || "").trim();
+  const launch = { view: "workbench", url, title, query: title };
+  try {
+    await openEntryWorkbench(launch);
+  } catch (err) {
+    openConnectDialog("打不开这篇", "取原帖失败。原帖可能已删除，或中转站暂时读不到官方数据。");
+  }
+}
+
+async function applyZhihuAuthSuccess(payload) {
+  const sessionId = String((payload && payload.sessionId) || "").trim();
+  if (!sessionId) return false;
+  persistZhihuSessionId(sessionId);
+  if (payload.user) state.zhihuUser = payload.user;
+  state.zhihuAuthMeta = payload.meta || { authMode: "oauth" };
+  renderZhihuAccountChrome();
+  await refreshZhihuStatus({ quiet: true });
+  await refreshZhihuFavlists();
+  return true;
+}
+
+async function refreshZhihuStatus(opts) {
+  const quiet = Boolean(opts && opts.quiet);
+  try {
+    const data = await gatewayGet("/api/auth/zhihu/status");
+    state.zhihuAuthMeta = data && data.meta ? data.meta : null;
+    if (data && data.authenticated && data.user) {
+      state.zhihuUser = data.user;
+    } else {
+      state.zhihuUser = null;
+      if (state.zhihuSessionId) persistZhihuSessionId("");
+    }
+  } catch (err) {
+    if (!quiet) {
+      /* keep last known chrome; gateway may be down */
+    }
+  }
+  renderZhihuAccountChrome();
+}
+
+async function startZhihuConnect() {
+  if (state.zhihuAuthBusy) return;
+  state.zhihuAuthBusy = true;
+  renderZhihuAccountChrome();
+  try {
+    const data = await gatewayGet("/api/auth/zhihu/login");
+    const reason = data && data.meta ? data.meta.fallbackReason : "";
+    const authorizeUrl = data && data.authorizeUrl;
+    if (!authorizeUrl) {
+      openConnectDialog("还不能连接", zhihuAuthReasonText(reason || "oauth_not_configured"));
+      return;
+    }
+    const popup = window.open(authorizeUrl, "zhitan-zhihu-oauth", "popup=yes,width=520,height=720");
+    if (!popup) {
+      openConnectDialog("需要允许弹窗", zhihuAuthReasonText("popup_blocked"));
+      return;
+    }
+    openConnectDialog("请在新窗口完成授权", "授权成功后会自动回到知探。若一直没有反应，关闭授权窗口后再点一次连接。");
+  } catch (err) {
+    openConnectDialog("连不上中转站", "请先启动本地中转站（start-backend.cmd），再试连接知乎账户。");
+  } finally {
+    state.zhihuAuthBusy = false;
+    renderZhihuAccountChrome();
+  }
+}
+
+async function logoutZhihuAccount() {
+  if (state.zhihuAuthBusy) return;
+  state.zhihuAuthBusy = true;
+  renderZhihuAccountChrome();
+  try {
+    await gatewayPost("/api/auth/zhihu/logout", {});
+  } catch (err) {
+    /* still clear local session */
+  }
+  persistZhihuSessionId("");
+  state.zhihuUser = null;
+  state.zhihuAuthMeta = null;
+  state.zhihuFavlists = [];
+  state.zhihuFavlistToken = "";
+  state.zhihuFavlistTitle = "";
+  state.zhihuFavlistItems = [];
+  state.zhihuAuthBusy = false;
+  renderZhihuAccountChrome();
+  renderZhihuFavlists();
+}
+
+function onZhihuAuthMessage(event) {
+  const data = event && event.data;
+  if (!data || data.source !== ZHIHU_AUTH_MESSAGE_SOURCE) return;
+  if (event.origin && event.origin !== GATEWAY_ORIGIN && !String(event.origin).startsWith("http://127.0.0.1")) {
+    /* 扩展页 opener 收到的 origin 应是中转站；其它来源忽略 */
+    if (event.origin !== "http://127.0.0.1:3000" && event.origin !== "http://localhost:3000") return;
+  }
+  void (async () => {
+    if (data.authenticated && data.sessionId) {
+      const ok = await applyZhihuAuthSuccess(data);
+      if (ok) {
+        closeConnectDialog();
+        if (state.view !== "account") showView("account");
+        openConnectDialog("已连接知乎账户", "可以在账户页查看公开收藏夹；点开回答/文章后就能用 AI 辩驳和 AI 帖主。");
+      }
+      return;
+    }
+    openConnectDialog("没有连上", zhihuAuthReasonText(data.fallbackReason || "auth_error"));
+  })();
+}
+
+async function openWorkbenchFromCard(card) {
+  const entries = Array.isArray(card && card.entries) ? card.entries : [];
+  let url = "";
+  for (const entry of entries) {
+    const candidate = String((entry && entry.url) || "").trim();
+    const key = sourceKeyFromUrl(candidate);
+    if (key.startsWith("answer:") || key.startsWith("article:")) {
+      url = candidate;
+      break;
+    }
+  }
+  if (!url) {
+    openConnectDialog("这张卡没有原帖链接", "当前卡带只保存了摘要片段。可以用「关键词再探一次」，或从知乎公开收藏夹打开原帖后再辩驳 / 找帖主。");
+    return;
+  }
+  const title = String((card && card.title) || "").trim();
+  try {
+    await openEntryWorkbench({ view: "workbench", url, title, query: title });
+  } catch (err) {
+    openConnectDialog("打不开原帖", "按卡带里的链接取原帖失败，原帖可能已删除。");
+  }
+}
+
 
 function wantsArcadeFoxOutline() {
   const root = document.documentElement;
@@ -15226,7 +15801,7 @@ function bindArcadeSparks() {
 
 function bindChrome() {
   syncChromeHeight();
-  window.addEventListener("scroll", syncResultsCompact, { passive: true });
+  window.addEventListener("scroll", scheduleResultsCompact, { passive: true });
   window.addEventListener("resize", () => {
     syncChromeHeight();
     syncResultsCompact();
@@ -15306,12 +15881,19 @@ function bindChrome() {
   });
   $("replay-entry").addEventListener("click", () => replayCover());
   document.querySelectorAll(".js-connect-zhihu").forEach((btn) => {
-    btn.addEventListener("click", openConnectDialog);
+    btn.addEventListener("click", () => { void startZhihuConnect(); });
+  });
+  document.querySelectorAll(".js-logout-zhihu").forEach((btn) => {
+    btn.addEventListener("click", () => { void logoutZhihuAccount(); });
+  });
+  document.querySelectorAll(".js-favlist-back").forEach((btn) => {
+    btn.addEventListener("click", () => backZhihuFavlists());
   });
   $("connect-dialog-close").addEventListener("click", closeConnectDialog);
   $("connect-dialog").addEventListener("click", (event) => {
     if (event.target === $("connect-dialog")) closeConnectDialog();
   });
+  window.addEventListener("message", onZhihuAuthMessage);
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     if (isArcadeReadPlaying()) {
@@ -15761,6 +16343,12 @@ async function init() {
   }
   bindChrome();
   bindPet();
+  persistZhihuSessionId(readStoredZhihuSessionId());
+  renderZhihuAccountChrome();
+  void refreshZhihuStatus({ quiet: true }).then(() => {
+    if (state.zhihuUser) return refreshZhihuFavlists();
+    return null;
+  });
   try {
     await loadSamples();
   } catch (err) {

@@ -23,7 +23,32 @@ const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const FAVLIST_TOKEN_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 export class OfficialSearchError extends Error {
-  constructor(reason) { super(reason); this.reason = reason; }
+  constructor(reason, details = null) {
+    super(reason);
+    this.reason = reason;
+    this.details = details;
+  }
+}
+
+function sanitizeOAuthDetails(payload, httpStatus) {
+  const details = {};
+  if (Number.isInteger(httpStatus)) details.httpStatus = httpStatus;
+  const officialCode = payload?.Code ?? payload?.code;
+  if (typeof officialCode === "number" && Number.isSafeInteger(officialCode)) {
+    details.officialCode = officialCode;
+  }
+  const oauthErr = typeof payload?.error === "string" ? payload.error.trim().toLowerCase() : "";
+  if (/^[a-z0-9_.-]{1,80}$/i.test(oauthErr)) details.oauthError = oauthErr;
+  const message = payload?.Message || payload?.message
+    || (payload?.Data && typeof payload.Data === "object" ? payload.Data.message : "")
+    || (typeof payload?.Data === "string" ? payload.Data : "");
+  if (typeof message === "string") {
+    const trimmed = message.trim().slice(0, 120);
+    if (trimmed && !/(token|secret|bearer|authorization|app_key|access_)/i.test(trimmed)) {
+      details.message = trimmed;
+    }
+  }
+  return Object.keys(details).length ? details : null;
 }
 
 function responseError(payload) {
@@ -37,6 +62,12 @@ function responseError(payload) {
   if (code === "NETWORK_ERROR") return "network_error";
   if (typeof payload?.error === "string") {
     const oauthErr = payload.error.trim().toLowerCase();
+    if (oauthErr === "redirect_uri_mismatch" || oauthErr === "invalid_redirect_uri") {
+      return "redirect_uri_mismatch";
+    }
+    if (oauthErr === "invalid_request" || oauthErr === "unsupported_grant_type") {
+      return "invalid_request";
+    }
     if (["invalid_grant", "invalid_client", "unauthorized_client", "invalid_token"].includes(oauthErr)) {
       return "auth_error";
     }
@@ -155,24 +186,42 @@ export function createOfficialClient({
     try {
       const response = await fetchImpl(new URL(url), { ...options, signal, redirect: "error" });
       if (!response.ok) {
-        await response.body?.cancel();
-        const reason = (response.status === 400 || response.status === 401) ? "auth_error"
-          : response.status === 403 ? "permission_denied"
-          : response.status === 429 ? "rate_or_quota_limited" : "http_error";
-        throw new OfficialSearchError(reason);
+        let payload = null;
+        try { payload = await readJson(response); } catch { payload = null; }
+        const oauthErr = typeof payload?.error === "string" ? payload.error.trim().toLowerCase() : "";
+        const reason = oauthErr === "redirect_uri_mismatch" || oauthErr === "invalid_redirect_uri" ? "redirect_uri_mismatch"
+          : payload ? responseError(payload)
+          : (response.status === 400 || response.status === 401) ? "auth_error"
+            : response.status === 403 ? "permission_denied"
+            : response.status === 429 ? "rate_or_quota_limited" : "http_error";
+        throw new OfficialSearchError(reason, sanitizeOAuthDetails(payload, response.status));
       }
       const payload = await readJson(response);
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-        throw new OfficialSearchError("invalid_response");
+        throw new OfficialSearchError("invalid_response", sanitizeOAuthDetails(payload, response.status));
+      }
+      // Official token success examples have no Code. If a token is present,
+      // accept it even when an undocumented Code such as 20000 is attached.
+      try {
+        normalizeOAuthTokenResponse(payload);
+        return payload;
+      } catch {
+        // Not a token payload; continue with Code/error handling (userinfo etc.).
       }
       if (typeof payload.Code === "number" && payload.Code !== 0) {
-        throw new OfficialSearchError(payload.Code === 20001 ? "auth_error" : responseError(payload));
+        throw new OfficialSearchError(
+          payload.Code === 20001 ? "auth_error" : responseError(payload),
+          sanitizeOAuthDetails(payload, response.status),
+        );
       }
       if (typeof payload.code === "number" && payload.code !== 0) {
-        throw new OfficialSearchError(payload.code === 20001 ? "auth_error" : responseError(payload));
+        throw new OfficialSearchError(
+          payload.code === 20001 ? "auth_error" : responseError(payload),
+          sanitizeOAuthDetails(payload, response.status),
+        );
       }
       if (typeof payload.error === "string" && payload.error.trim()) {
-        throw new OfficialSearchError(responseError(payload));
+        throw new OfficialSearchError(responseError(payload), sanitizeOAuthDetails(payload, response.status));
       }
       return payload;
     } catch (error) {
@@ -243,11 +292,11 @@ export function createOfficialClient({
     }) {
       if (!appId || !appKey) throw new OfficialSearchError("oauth_not_configured");
       if (!code || typeof code !== "string" || !code.trim()) throw new OfficialSearchError("auth_error");
+      // Official token form uses `code` only; do not also send authorization_code.
       const body = new URLSearchParams({
         app_id: appId,
         app_key: appKey,
         grant_type: "authorization_code",
-        authorization_code: code.trim(),
         code: code.trim(),
       });
       if (redirectUri) body.set("redirect_uri", redirectUri);

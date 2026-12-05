@@ -249,7 +249,8 @@ test("官方客户端 OAuth 换 token 与用户数据请求：携带 X-OAuth-Tok
   assert.equal(calls[0].method, "POST");
   assert.equal(calls[0].redirect, "error");
   assert.match(calls[0].body, /grant_type=authorization_code/);
-  assert.match(calls[0].body, /authorization_code=auth-code-123/);
+  assert.match(calls[0].body, /(?:^|&)code=auth-code-123(?:&|$)/);
+  assert.doesNotMatch(calls[0].body, /authorization_code=/);
 
   const profile = await client.fetchOAuthUserProfile({ oauthToken: testOAuthToken });
   assertProfileSchema(profile);
