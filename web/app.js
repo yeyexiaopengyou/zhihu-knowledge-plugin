@@ -16811,6 +16811,7 @@ init();
   "use strict";
 
   var STORAGE_KEY = "zhitan-onboarding-seen-v1";
+  var SCENE_ORDER = ["entry", "questionnaire", "results", "workbench", "debate", "cardtape", "account", "hut"];
   var SCENE_LABELS = {
     entry: "入口页",
     questionnaire: "情景问卷",
@@ -16820,6 +16821,89 @@ init();
     cardtape: "3D 收藏卡带",
     account: "账户与主题",
     hut: "看山小屋",
+  };
+
+  var SCENE_TRANSITIONS = {
+    entry: {
+      next: "questionnaire",
+      label: "进入知探 · 情景问卷 →",
+      go: function () {
+        var btn = document.getElementById("enter-from-zhihu");
+        if (btn) btn.click();
+      },
+    },
+    questionnaire: {
+      next: "results",
+      label: "开始填写问卷 ✓",
+      go: null,
+    },
+    results: {
+      next: "workbench",
+      label: "下一站：精读工作台 →",
+      go: function () {
+        var card = document.querySelector("#result-list > article:first-child");
+        if (card) card.click();
+      },
+    },
+    workbench: {
+      next: "debate",
+      label: "下一站：AI 辩驳舞台 →",
+      go: function () {
+        var tryStart = function (attempt) {
+          var startBtn = document.querySelector("#debate-slot .debate-start");
+          if (startBtn && !startBtn.disabled) {
+            startBtn.click();
+            return;
+          }
+          if (attempt < 10) {
+            window.setTimeout(function () { tryStart(attempt + 1); }, 220);
+          }
+        };
+        tryStart(0);
+      },
+    },
+    debate: {
+      next: "cardtape",
+      label: "下一站：3D 收藏卡带 →",
+      go: function () {
+        var closeBtn = document.querySelector("#debate-modal .dm-close");
+        if (closeBtn) closeBtn.click();
+        window.setTimeout(function () {
+          if (window.ZhitanCardtape && typeof window.ZhitanCardtape.open === "function") {
+            var counts = typeof window.ZhitanCardtape.counts === "function" ? window.ZhitanCardtape.counts() : null;
+            var tape = counts && !counts.debate && counts.owner ? "owner" : "debate";
+            window.ZhitanCardtape.open(tape);
+          } else {
+            var nav = document.getElementById("nav-account");
+            if (nav) nav.click();
+          }
+        }, 260);
+      },
+    },
+    cardtape: {
+      next: "account",
+      label: "下一站：账户与主题 →",
+      go: function () {
+        if (window.ZhitanCardtape && typeof window.ZhitanCardtape.close === "function") {
+          window.ZhitanCardtape.close();
+        } else {
+          var closeBtn = document.getElementById("ct-close");
+          if (closeBtn) closeBtn.click();
+        }
+        window.setTimeout(function () {
+          var nav = document.getElementById("nav-account");
+          if (nav) nav.click();
+        }, 320);
+      },
+    },
+    account: {
+      next: "hut",
+      label: "终站：看山小屋 →",
+      go: function () {
+        var hutBtn = document.getElementById("nav-hut");
+        if (hutBtn) hutBtn.click();
+      },
+    },
   };
 
   function readSeen() {
@@ -16963,7 +17047,7 @@ init();
           fallback: [".angle-footer"],
           title: "生成匹配结果或一键跳过",
           desc: "选好视角点提交进入双栏结果页；想直接看全局概览，也可以点左侧「跳过，直接查看」。",
-          tip: "进入结果页后，依然可以随时拖动关键词微调权重。",
+          tip: "点「开始填写问卷」先收起引导，你选好提交或跳过进入结果页后，第 3 站引导会自动接着弹出。",
         },
       ];
     }
@@ -17182,7 +17266,7 @@ init();
           fallback: [".hut-entry-block"],
           title: "走进刘看山的像素小屋",
           desc: "点击此处原位展开「看山小屋」，把探索知乎赚来的阅历金币花在这里，给刘看山买零食、换装扮、涨亲密度。",
-          tip: "小屋会从这个按钮原位展开，按 Esc 或点右上角「账户」即可原位收起。",
+          tip: "小屋会从这个按钮原位展开，点右上角「← 返回账户」或按 Esc 即可原位收起。",
         },
       ];
     }
@@ -17203,6 +17287,13 @@ init();
           title: "金币商城兑换 & 背包拖拽投喂同步换装",
           desc: "点「金币商城」用阅历金币买美食、永久形象和坐骑；点「背包」投喂美食会放到地板上，记得拖到刘看山身上它才会吃掉加亲密度（超 8 秒自动收回）。",
           tip: "在背包佩戴形象或坐骑后，全站右下角的桌宠刘看山也会同步换装！",
+        },
+        {
+          targets: ["#hut-back-visible"],
+          optional: true,
+          title: "随时原位返回账户页 · 导览完成",
+          desc: "点击小屋右上角「← 返回账户」或按 Esc，小屋就会优雅原位收回。到这里 8 站全流程新手引导就全部完成啦！",
+          tip: "以后随时可右键右下角刘看山，或按 Shift + ? 重看当前页引导。",
         },
       ];
     }
@@ -17255,7 +17346,7 @@ init();
           '</div>' +
         '</div>' +
         '<div class="zt-tour-kbd">' +
-          '<span>← / → 切换 · Esc 跳过</span>' +
+          '<span>← / → 切换 · Esc 停在本页</span>' +
           '<span>Shift+? 重看</span>' +
         '</div>' +
       '</div>';
@@ -17281,9 +17372,10 @@ init();
     ui.popover.addEventListener("click", function (e) { e.stopPropagation(); });
     ui.prevBtn.addEventListener("click", function (e) { e.stopPropagation(); controller.go(controller.index - 1); });
     ui.nextBtn.addEventListener("click", function (e) { e.stopPropagation(); controller.next(); });
-    ui.closeBtn.addEventListener("click", function (e) { e.stopPropagation(); controller.stop(true); });
+    ui.closeBtn.addEventListener("click", function (e) { e.stopPropagation(); controller.pendingNextScene = ""; controller.stop(true); });
     ui.svg.addEventListener("click", function () {
       if (Date.now() - controller.openedAt < 340) return;
+      controller.pendingNextScene = "";
       controller.stop(true);
     });
     return ui;
@@ -17303,6 +17395,7 @@ init();
     scrollTimer: 0,
     openedAt: 0,
     lastBoxSig: "",
+    pendingNextScene: "",
 
     start: function (sceneName, opts) {
       opts = opts || {};
@@ -17316,6 +17409,10 @@ init();
         filtered.push(step);
       }
       if (!filtered.length) return false;
+
+      if (this.pendingNextScene === targetScene) {
+        this.pendingNextScene = "";
+      }
 
       var nodes = ensureTourUI();
       this.active = true;
@@ -17354,7 +17451,14 @@ init();
     next: function () {
       if (!this.active) return;
       if (this.index + 1 >= this.steps.length) {
+        var trans = SCENE_TRANSITIONS[this.scene];
         this.stop(true);
+        if (trans && trans.next) {
+          this.pendingNextScene = trans.next;
+          if (typeof trans.go === "function") trans.go();
+        } else {
+          this.pendingNextScene = "";
+        }
         return;
       }
       this.go(this.index + 1);
@@ -17394,7 +17498,9 @@ init();
       if (!this.active || !ui) return;
       var total = this.steps.length;
       var label = SCENE_LABELS[this.scene] || "知探";
-      ui.kicker.textContent = label + " · " + (this.index + 1) + " / " + total;
+      var stageNum = SCENE_ORDER.indexOf(this.scene) + 1;
+      var stagePrefix = stageNum > 0 ? ("第 " + stageNum + "/" + SCENE_ORDER.length + " 站 · ") : "";
+      ui.kicker.textContent = stagePrefix + label + " · " + (this.index + 1) + " / " + total;
       ui.title.textContent = step.title;
       ui.desc.textContent = step.desc;
       if (step.tip) {
@@ -17404,7 +17510,10 @@ init();
         ui.tip.hidden = true;
       }
       ui.prevBtn.hidden = this.index === 0;
-      ui.nextBtn.textContent = this.index === total - 1 ? "知道了 ✓" : "下一步 →";
+      var trans = SCENE_TRANSITIONS[this.scene];
+      ui.nextBtn.textContent = this.index === total - 1
+        ? (trans ? trans.label : "完成全部引导 ✓")
+        : "下一步 →";
 
       ui.dots.replaceChildren();
       for (var i = 0; i < total; i += 1) {
@@ -17580,12 +17689,25 @@ init();
       if (this.active && this.scene !== scene) {
         this.stop(false);
       }
-      if (this.seen.has(scene) || isCoverBlocking()) return;
-      var wait = typeof delayMs === "number" ? delayMs : (scene === "cardtape" ? 860 : (scene === "hut" || scene === "account" ? 680 : 540));
+      var isChained = Boolean(this.pendingNextScene && this.pendingNextScene === scene);
+      if ((!isChained && this.seen.has(scene)) || isCoverBlocking()) return;
+      var wait = typeof delayMs === "number"
+        ? delayMs
+        : (scene === "cardtape" ? 860 : (scene === "debate" ? 780 : (scene === "hut" || scene === "account" ? 680 : 560)));
       this.autoTimer = window.setTimeout(function () {
         var nowScene = currentScene();
-        if (nowScene !== scene || controller.active || controller.seen.has(nowScene) || isCoverBlocking()) return;
-        controller.start(nowScene);
+        var chainedNow = Boolean(controller.pendingNextScene && controller.pendingNextScene === nowScene);
+        if (nowScene !== scene || controller.active || (!chainedNow && controller.seen.has(nowScene)) || isCoverBlocking()) return;
+        // 辩驳舞台刚打开时可能还在拉取数据，等主界面元素就绪再弹出
+        if (nowScene === "debate") {
+          var dm = document.getElementById("debate-modal");
+          var ready = dm && dm.querySelector(".ds-fuse-stage, .ds-chat-members, .ds-hp-row, .dm-next, .dm-ctl");
+          if (!ready) {
+            controller.scheduleAuto(420);
+            return;
+          }
+        }
+        controller.start(nowScene, { force: chainedNow });
       }, wait);
     },
   };
@@ -17637,7 +17759,7 @@ init();
         lastScene = nextScene;
         if (controller.active) controller.stop(false);
         controller.scheduleAuto();
-      } else if (!isCoverBlocking() && !controller.active && !controller.seen.has(nextScene)) {
+      } else if (!isCoverBlocking() && !controller.active && (!controller.seen.has(nextScene) || controller.pendingNextScene === nextScene)) {
         controller.scheduleAuto(520);
       }
     };
@@ -17672,6 +17794,7 @@ init();
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopImmediatePropagation();
+          controller.pendingNextScene = "";
           controller.stop(true);
         } else if (event.key === "ArrowRight" || event.key === "Enter") {
           event.preventDefault();

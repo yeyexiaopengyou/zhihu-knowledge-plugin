@@ -6025,8 +6025,25 @@ body[data-view="hut"] #pet {
   margin-top: 12px;
 }
 
+.hut-head-row {
+  width: min(720px, 100%);
+  margin: 0 auto 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .hut-title {
-  margin: 0 0 16px;
+  margin: 0;
+}
+
+.hut-back-btn {
+  flex: 0 0 auto;
+}
+
+[data-theme="arcade"][data-surface="app"] .hut-head-row {
+  width: min(740px, 100%);
 }
 
 .hut-stage {

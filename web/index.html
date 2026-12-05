@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261206d" />
+  <link rel="stylesheet" href="./styles.css?v=20261206g" />
   <link rel="stylesheet" href="./cardtape.css?v=20261205d" />
   <link rel="stylesheet" href="./cover.css?v=20261121e" />
   <link rel="stylesheet" href="./debate-stage.css?v=32" />
@@ -311,7 +311,13 @@
           <span class="page-back-key" aria-hidden="true">Esc</span>
         </button>
       </div>
-      <h1 class="account-title hut-title">看山小屋</h1>
+      <div class="hut-head-row">
+        <h1 class="account-title hut-title">看山小屋</h1>
+        <button type="button" class="page-back js-back-results hut-back-btn" id="hut-back-visible" aria-label="返回账户，快捷键 Esc">
+          <span>← 返回账户</span>
+          <span class="page-back-key" aria-hidden="true">Esc</span>
+        </button>
+      </div>
       <div class="hut-stage">
         <div class="hut-room" aria-label="看山小屋场景">
           <div class="hut-wall">
@@ -528,7 +534,7 @@
   <script src="./pixel-hero.js?v=4"></script>
   <script src="./debate-stage.js?v=43"></script>
   <script src="./cover.js?v=20261206f"></script>
-  <script src="./app.js?v=20261206f"></script>
+  <script src="./app.js?v=20261206h"></script>
   <script src="./debate-collect.js?v=5"></script>
   <dialog id="tape-dialog" class="pane" aria-labelledby="tape-title">
     <h2 id="tape-title">选择要保存的片段</h2>
