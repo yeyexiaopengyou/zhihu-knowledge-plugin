@@ -70,7 +70,9 @@ export function readConfig(env = process.env) {
       maxSessions: integer(env, "ZHIHU_OAUTH_MAX_SESSIONS", 200, 10, 2000),
     },
     userOwnerFallback: booleanFlag(env, "ZHIHU_USER_OWNER_FALLBACK", false),
+    // Local default stays 127.0.0.1. Public/AiWorks sets HOST=0.0.0.0 via env.
     host: env.HOST?.trim() || "127.0.0.1",
+    // Local default 3000; AiWorks/CloudBase bootstrap injects PORT=9000.
     port: integer(env, "PORT", 3000, 1, 65535),
     timeoutMs: integer(env, "ZHIHU_TIMEOUT_MS", 5000, 100, 60000),
     cacheTtlMs: integer(env, "POST_CACHE_TTL_SECONDS", 300, 1, 86400) * 1000,

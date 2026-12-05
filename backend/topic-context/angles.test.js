@@ -77,7 +77,17 @@ test('页内问卷从生成、可选筛选到实际查帖', async t => {
   });
   await t.test('单选可取消，多选信源分别检索，自定义角度参与匹配', async () => {
     await save({ selections: { q2: ['a1'], q3: ['a1'] } });
-    assert.deepEqual((await findPosts()).plan.sourceComparisons, []);
+    {
+      const single = await findPosts();
+      assert.deepEqual(single.plan.sourceComparisons, []);
+      assert.deepEqual(single.plan.situationSourceAngles.map(s => [s.label, s.selected]), [
+        ['公交公司公告', true], ['乘客反馈', false], ['媒体调查', false],
+      ]);
+      for (const angle of single.plan.situationSourceAngles) {
+        assert.ok(searches.includes(angle.query));
+        assert.ok(single.items.some(i => i.matchedQueries.includes(angle.query)));
+      }
+    }
     const ctx = await save({ selections: { q1: ['a1', 'a2'], q2: [], q3: ['a1', 'a2'] }, custom_angles: ['周末末班车', '周末末班车'] });
     assert.equal(ctx.answers.some(a => a.questionId === 'q2'), false);
     assert.deepEqual(ctx.custom_angles, ['周末末班车']);

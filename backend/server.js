@@ -205,6 +205,18 @@ export function createApiServer({ config = readConfig(), service, webService, us
   });
   const server = http.createServer(async (req, res) => {
     const pathname = (req.url || "").split("?")[0];
+    // Public Demo: judges open the deploy origin root; send them to the web UI.
+    if (req.method === "GET" && (pathname === "/" || pathname === "")) {
+      const q = (req.url || "").includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
+      res.writeHead(302, { Location: "/app/" + q, "Cache-Control": "no-store" });
+      res.end();
+      return;
+    }
+    if (req.method === "GET" && pathname === "/app") {
+      res.writeHead(308, { Location: "/app/" + ((req.url || "").includes("?") ? req.url.slice(req.url.indexOf("?")) : "") });
+      res.end();
+      return;
+    }
     if (req.method === "GET" && pathname.startsWith("/app/")) {
       const file = pathname.slice(5) || "index.html";
       const type = appAssetType(file);

@@ -91,9 +91,22 @@ export function buildSearchPlan(context) {
   const sourceComparisons = sources.length < 2 ? [] : sources.map(a => ({
     label: a.value, query: [a.value, base].join(' ').slice(0, 300)
   }));
-  const queries = [...new Set([...sourceComparisons.map(s => s.query), ...groups.filter(g => g.length).map(queryFor), base])];
+  // Always classify every sibling option of an answered source_comparison question (even when only one is checked).
+  // sourceComparisons itself still requires 2+ selections so the 信源对照 tab does not appear for a single pick.
+  const situationSourceAngles = (context.sourceAngles || []).map(a => ({
+    label: a.value,
+    query: [a.value, base].join(' ').slice(0, 300),
+    selected: !!a.selected,
+    questionId: a.questionId,
+  }));
+  const queries = [...new Set([
+    ...sourceComparisons.map(s => s.query),
+    ...situationSourceAngles.map(s => s.query),
+    ...groups.filter(g => g.length).map(queryFor),
+    base,
+  ])];
   const problems = [{ question: focusedQuestion, query: queries[0], source: factors[0]?.source || null, sources: factors.map(f => f.source) }];
-  return { sourceComparisons, schemaVersion: 'TopicSearchPlanV1', topicKey: topic.key, contextRevision: context.revision, base, focusedQuestion, factors: selections, problems, queries, excludedInputs: ['note'], mode: factors.length ? 'contextual' : 'topic_only' };
+  return { sourceComparisons, situationSourceAngles, schemaVersion: 'TopicSearchPlanV1', topicKey: topic.key, contextRevision: context.revision, base, focusedQuestion, factors: selections, problems, queries, excludedInputs: ['note'], mode: factors.length ? 'contextual' : 'topic_only' };
 }
 
 export async function createLocalPostsSearch(file) {

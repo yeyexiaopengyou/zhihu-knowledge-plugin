@@ -1,13 +1,16 @@
 const THEME_KEY = "zhihu-knowledge-display-mode";
 const PROGRESS_KEY = "zhihu-knowledge-arcade-progress";
 /* 临时本地演示：小屋商店把金币当成无穷——兑换不检查、不扣除，界面仍显示已存余额。改 false 即恢复原扣费。 */
-const HUT_COINS_INFINITE_DEMO = true;
+/* Judge/public build: must be false. */
+const HUT_COINS_INFINITE_DEMO = false;
 const HUD_LEVEL_CAP = 30;
 const VIEW_MS = 420;
 const ARCADE_READ_MS = 520;
 const ARCADE_READ_RECENT_MS = 8000;
-const GATEWAY_ORIGIN = location.pathname.startsWith("/app/") &&
-  ["127.0.0.1", "localhost"].includes(location.hostname) ? location.origin : "http://127.0.0.1:3000";
+/* Same-origin when UI is served under /app/ (local OR public). Extension pages still use local gateway. */
+const GATEWAY_ORIGIN = location.pathname.startsWith("/app/")
+  ? location.origin
+  : "http://127.0.0.1:3000";
 const GATEWAY_TIMEOUT_MS = 8000;
 const WEB_SEARCH_LIMIT = 20;
 const SAMPLE_NOTE = "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。";
@@ -2169,7 +2172,31 @@ function questionWasHit(post, question, factors) {
   return dims.some((value) => labels.has(value));
 }
 
+function officialSourceQueryForOption(label) {
+  const text = compactText(label || "");
+  if (!text) return "";
+  const planBase = compactText(questionnaireFlow?.plan?.base || "");
+  return [text, planBase].filter(Boolean).join(" ").slice(0, 300);
+}
+
 function otherOptionHits(post, question) {
+  const matched = post?.matching?.matchedQueries || [];
+  const angles = questionnaireFlow?.plan?.situationSourceAngles || [];
+  const official = question.others.filter((option) => {
+    const label = compactText(option.label || "");
+    if ([...label].length < 2) return false;
+    const query = officialSourceQueryForOption(label);
+    if (query && matched.includes(query)) return true;
+    // Prefer plan-provided sibling queries when present (same classification as 信源对照).
+    return angles.some((angle) => (
+      compactText(angle.label) === label
+      && !angle.selected
+      && angle.query
+      && matched.includes(angle.query)
+    ));
+  });
+  if (official.length) return official;
+  // Literal label-in-text fallback for non-source questions / older payloads.
   const hay = postSituationText(post).toLocaleLowerCase();
   if (!hay) return [];
   return question.others.filter((option) => {
@@ -2455,7 +2482,14 @@ function findTimeClaimSplit(posts) {
 }
 
 function noTimelineSplitReason(posts) {
+  const DAY = 86400000;
+  const now = Date.now();
   const dated = (posts || []).filter((post) => Date.parse(post.createTime || post.editTime || "") || 0);
+  const allRecent = dated.length > 0 && dated.every((post) => {
+    const t = Date.parse(post.createTime || post.editTime || "") || 0;
+    return t > 0 && (now - t) <= 60 * DAY;
+  });
+  if (allRecent) return "这些说法都还比较新，没有明显的新旧对照。";
   const span = dateRangeLabel(dated.length ? dated : posts) || yearSpan(dated.length ? dated : posts);
   return span ? `这批看法没有明显的新旧之别。时间跨度：${span}。` : "这批看法没有明显的新旧之别。";
 }
@@ -2514,7 +2548,9 @@ async function requestStance() {
 function stanceEmptyReason(data, pending) {
   if (pending) return "正在根据回答原文梳理争议点…";
   if (data?.status === "unavailable") return "暂时无法从原文核验立场，未生成分组。这次是核验失败，不是已经比过、得出同向结论。";
-  return "从原文还看不出可核验的两组对立观点，未硬切两侧。接口没有分开说明这是看法同向，还是材料不够。";
+  if (data?.reason === "same_direction") return "这批回答的看法大体同向，没有硬切成两侧。";
+  if (data?.reason === "insufficient") return "这批材料还不够判断出两组不同立场，没有硬切成两侧。";
+  return "从原文还看不出可核验的两组对立观点，未硬切两侧。";
 }
 function buildStanceContrast() {
   const data = stanceBatch?.data;

@@ -1,0 +1,11 @@
+{
+  "name": "zhitan-aiworks",
+  "version": "0.1.0",
+  "private": true,
+  "description": "知探 AiWorks delivery wrapper — start the Node gateway that also serves /app/",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node backend/server.js",
+    "test": "npm --prefix backend test"
+  }
+}

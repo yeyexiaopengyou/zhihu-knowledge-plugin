@@ -158,7 +158,17 @@ export class TopicContextService {
     const custom_angles = r.custom_angles || [];
     const knownFacts = r.status === 'skipped' ? [] : (r.knownFacts || []);
     const attributes = r.status === 'answered' ? [...knownFacts, ...answers.filter(a => !a.unknown).map(a => ({ name: a.questionId, value: a.value, ...(a.searchTerms ? { searchTerms: a.searchTerms } : {}), source: { type: 'user_answer', questionId: a.questionId, optionId: a.optionId, questionnaireVersion: r.questionnaire.version } }))] : [];
-    return { custom_angles, overview: r.status === 'skipped' || (r.status === 'answered' && !answers.some(a => !a.unknown) && !custom_angles.length), schemaVersion: 'TopicContextV1', topic: r.topic, originalQuery: r.manualQuery || r.topic.label, perspective, answerSemantics, status: r.status, revision: r.revision, questionnaireVersion: r.questionnaire.version, knownFacts, answers, attributes, note: r.note || '', noteSource: r.note ? { type: 'user_text', trusted: false } : null, summary: [...custom_angles, ...attributes.map(a => `${a.source.type === 'question_text' ? '问题中已提供' : r.questionnaire.questions.find(q => q.id === a.name).text}：${a.value}`)].join('；'), unknownFactors: r.questionnaire.questions.filter(q => !answers.some(a => a.questionId === q.id && !a.unknown)).map(q => q.text), updatedAt: r.updatedAt };
+    // Sibling options of answered 信源对比 questions, so 视角对照 can classify unselected angles even when only one source is checked.
+    const sourceAngles = r.status === 'answered' ? r.questionnaire.questions.flatMap(q => {
+      if (!q.source_comparison) return [];
+      const selected = [r.selections[q.id]].flat().filter(Boolean);
+      if (!selected.some(id => q.options.some(o => o.id === id && !o.unknown))) return [];
+      return q.options.filter(o => !o.unknown).map(o => ({
+        questionId: q.id, question: q.text, optionId: o.id, value: o.label, selected: selected.includes(o.id),
+        ...(o.searchTerms && { searchTerms: o.searchTerms }),
+      }));
+    }) : [];
+    return { custom_angles, sourceAngles, overview: r.status === 'skipped' || (r.status === 'answered' && !answers.some(a => !a.unknown) && !custom_angles.length), schemaVersion: 'TopicContextV1', topic: r.topic, originalQuery: r.manualQuery || r.topic.label, perspective, answerSemantics, status: r.status, revision: r.revision, questionnaireVersion: r.questionnaire.version, knownFacts, answers, attributes, note: r.note || '', noteSource: r.note ? { type: 'user_text', trusted: false } : null, summary: [...custom_angles, ...attributes.map(a => `${a.source.type === 'question_text' ? '问题中已提供' : r.questionnaire.questions.find(q => q.id === a.name).text}：${a.value}`)].join('；'), unknownFactors: r.questionnaire.questions.filter(q => !answers.some(a => a.questionId === q.id && !a.unknown)).map(q => q.text), updatedAt: r.updatedAt };
   }
   async get(token, key) { return this.repo.transaction(state => { const topics = this.session(state, token).topics; const r = Object.hasOwn(topics, key) && topics[key]; if (!r) fail('not_found', '当前会话没有该主题', 404); return this.context(r); }); }
   async update(token, body) {
