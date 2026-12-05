@@ -876,7 +876,7 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.72";
+const PET_BUILD = "0.1.73";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
@@ -1059,6 +1059,22 @@ const KW_VERBS = new Set([
   "引爆", "取代", "考研", "受控",
 ]);
 
+// ===== 关键词抽取 =====
+// 远端 a0e6e3f 为修「合并把关键词抽取整块吞掉」的 ReferenceError，从 cfb1e7a 原样补回了
+// KW_PUNCT / keywordDictTerms / isNumeralToken / isVerbWord / isContentKeyword / segmentQueryWords /
+// nextContentToken / mergeKeywordTokens / KW_NUMERALS。其中只有 isVerbWord 还有用 ——
+// 其余几个只服务于 postClaimTerms 的旧写法 mergeKeywordTokens(segmentQueryWords(...))，
+// 本文件已改用 kwMergedWords（词典优先切分、允许跨分词器边界取整词），它们没有调用点了。
+// 两套关键词流水线并存只会让人改一半，所以不再保留。
+function isVerbWord(word) {
+  const token = String(word || "").trim();
+  if (!token || isFunctionWord(token)) return false;
+  if (KW_VERBS.has(token)) return true;
+  if (token.length === 1 && KW_VERB_CHARS.has(token)) return true;
+  if (token.length === 2 && KW_VERB_CHARS.has(token[0]) && KW_NOUN_SUFFIX.has(token[1])) return true;
+  return false;
+}
+
 const KW_ADJECTIVES = new Set([
   "最新", "最大", "最好", "最低", "最高", "常见", "主要", "一般", "相关", "真正", "可能", "适合",
 ]);
@@ -1215,18 +1231,10 @@ function kwRoleWeight(role) {
 }
 
 /* 是不是动词性成分（含「辞职 / 考研」这类动宾式）。
-   远端把 keywordTokens 换成带位置信息的分词器后，原来那套字符串版的
-   segmentQueryWords / mergeKeywordTokens 被删了，这里按新分词器重写一份，
-   同时把远端那几条合并规则（词典整词、数量短语、字母+版本号、姓+名、省市县后缀）
-   原样搬过来 —— 两边都不能丢。 */
-function isVerbWord(word) {
-  const token = String(word || "").trim();
-  if (!token || isFunctionWord(token)) return false;
-  if (KW_VERBS.has(token)) return true;
-  if (token.length === 1 && KW_VERB_CHARS.has(token)) return true;
-  if (token.length === 2 && KW_VERB_CHARS.has(token[0]) && KW_NOUN_SUFFIX.has(token[1])) return true;
-  return false;
-}
+   实现见上面「关键词抽取」恢复块里的 isVerbWord（远端 a0e6e3f 从 cfb1e7a 原样补回，
+   两边逻辑逐行一致，这里不再重复定义 —— 重复的 function 声明只会让后一个静默覆盖前一个）。
+   远端另有一套字符串版的 segmentQueryWords / mergeKeywordTokens，是 postClaimTerms 的旧依赖；
+   本文件已改用 kwMergedWords（带词典优先切分），那两个函数现在没有调用点。 */
 
 /* 把一句话切成「已经合并好的词」，返回 [{ text, start, protected }]。
    protected = 引号里 / 技术词 / 分词器不可用时的整块，这类词不按名词规则过滤。
@@ -12184,13 +12192,13 @@ function scheduleDebateAutoplay(seq) {
 
 function maybeRefineCamps(debate, seq) {
   const stance = debate && debate.stance;
-  if (!stance || !stance.ok || stance.refined) return;
-  if ((stance.camps || []).length < 2) return;
-  if (debate.refineTried) return;
+  if (!stance || !stance.ok || stance.refined) return null;
+  if ((stance.camps || []).length < 2) return null;
+  if (debate.refineTried) return debateCtl.refinePromise || null;
   debate.refineTried = true;
-  // 异步打磨：模型给每派起一句人类一眼看懂的口号（「趁早辞职搏一把」这种）。
-  // 失败/超时就保持规则标签，绝不阻塞开局。
-  gatewayPost("/api/debate/refine", { debate }).then((res) => {
+  // 异步打磨：模型读正文抽真实观点替换规则阵营名；挂到 debateCtl.refinePromise，
+  // 这样如果用户在打磨完成前就点第一轮，第一轮会先短等它落地，避免并发抢额度和丢弃提炼结果。
+  const task = gatewayPost("/api/debate/refine", { debate }).then((res) => {
     if (!res || !res.ok || !res.data || !res.data.refined) return;
     if (!debateIsCurrent(seq) || !debateCtl.debate) return;
     if ((debateCtl.debate.rounds || []).length > 0) return; // 已经开打就别换名字
@@ -12205,10 +12213,15 @@ function maybeRefineCamps(debate, seq) {
       roundTotal: fresh.roundTotal || debateCtl.debate.roundTotal,
     });
     debateCtl.total = debateRoundTotal(debateCtl.debate);
+    assignDebateSides(debateCtl.debate);
     renderDebatePersonas(debateCtl.debate); // 舞台 key 会因 refined 变化而重建
     updateDebateChrome();
     syncDebateControls();
-  }).catch(() => { /* 打磨失败不影响任何东西 */ });
+  }).catch(() => { /* 打磨失败不影响任何东西 */ }).finally(() => {
+    if (debateCtl.refinePromise === task) debateCtl.refinePromise = null;
+  });
+  debateCtl.refinePromise = task;
+  return task;
 }
 
 function syncDebateControls() {
@@ -12428,6 +12441,7 @@ async function requestDebateStart(seq) {
   debateCtl.total = debateRoundTotal(debate);
   debateCtl.sides = {};
   debateCtl.prefetch = null;
+  debateCtl.refinePromise = null;
   assignDebateSides(debate);
   if (debate.hint) console.log("[debate hint]", debate.hint);
   // 散场：数据没形成对立面 → 舞台会渲染散场卡，这里同步把轮次控件按住并说明原因
@@ -12551,6 +12565,17 @@ async function playDebateRound(seq, startIndex) {
   setDebateBusy(true, "推理中");
   setDebateStatus("");
   try {
+    // 第 1 轮开打前，若开局观点提炼仍在飞，先短等（上限 7 秒）让真实观点标签落地，
+    // 既避免和第 1 轮并发撞 429，也让第一轮辩手直接围绕真实观点交锋。
+    if (index === 1 && debateCtl.refinePromise && ((debateCtl.debate && debateCtl.debate.rounds) || []).length === 0) {
+      setDebateStatus("正在提炼各方核心观点…");
+      await Promise.race([
+        debateCtl.refinePromise,
+        new Promise((resolve) => window.setTimeout(resolve, 7000)),
+      ]);
+      if (!debateIsCurrent(seq)) return;
+      setDebateStatus("");
+    }
     const cached = takeDebatePrefetch(index);
     let result = cached ? await cached.request : await requestDebateRound(seq, index);
     if (!debateIsCurrent(seq)) return;
@@ -15879,7 +15904,9 @@ init();
                   if (!debateCtl.debate || debateCtl.debate.debateId !== currentDebateId) return;
                   var saveCb = function () {
                     var btn = document.querySelector(".dm-digest") || document.getElementById("tape-debate");
-                    if (window.ZhitanTapes && typeof window.ZhitanTapes.debate === "function" && btn) {
+                    if (window.DebateCollect && typeof window.DebateCollect.open === "function") {
+                      window.DebateCollect.open(btn);
+                    } else if (window.ZhitanTapes && typeof window.ZhitanTapes.debate === "function" && btn) {
                       window.ZhitanTapes.debate(btn);
                     }
                   };

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createDebateEngine, buildDiscussionMessages, buildOwnerAnswerAsync,
-  buildDigest, handleDebate,
+  summarizeSelectedEntries, buildDigest, handleDebate,
 } from "../debate.js";
 import {
   stageForDeepRound, buildDeepDebaterSystem, parseDeepDebaterAnswer,
@@ -256,4 +256,75 @@ test("HTTP 入口：/api/debate/start 默认深度 8 轮模式，playMode=fallac
   const concluded = JSON.parse(concludeRes.body);
   assert.equal(concluded.generatedBy, "rule");
   assert.ok(concluded.act4);
+
+  const sel = [
+    { label: "第 2 轮 · 乙方 → 甲方", text: "淡季四个月房租照付才是击穿50万现金流的关键风险。" },
+    { label: "决策分界线", text: "若在职且背房贷 → 先用周末摊位测两个月真实复购率，别直接裸辞。" },
+  ];
+  const aiSum = await summarizeSelectedEntries({
+    topicQuery: QUESTION,
+    selected: sel,
+    llm: async () => JSON.stringify({
+      summary: ["50万开店的核心风险在于淡季固定房租击穿现金流。", "在职且有房贷时应先用周末摊位测两个月复购，避免盲目裸辞。"],
+      clash: "低租金窗口抢位 vs 淡季现金流安全垫",
+      note: "签约前先测两个月复购并预留半年零收入备用金。",
+    }),
+  });
+  assert.equal(aiSum.generatedBy, "llm");
+  assert.equal(aiSum.summary.length, 2);
+  assert.match(aiSum.clash, /现金流/);
+
+  const sumRes = mockRes();
+  await handleDebate(mockReq({ topicQuery: QUESTION, selected: sel, ruleOnly: true }), sumRes, "/api/debate/summarize-selection");
+  assert.equal(sumRes.statusCode, 200);
+  const sumBody = JSON.parse(sumRes.body);
+  assert.equal(sumBody.generatedBy, "rule");
+  assert.equal(sumBody.summary.length, 2);
+  assert.ok(!sumBody.summary[0].includes("第 2 轮"), "规则降级也应剥离聊天流水账前缀");
+
+  const emptySumRes = mockRes();
+  await handleDebate(mockReq({ topicQuery: QUESTION, selected: [] }), emptySumRes, "/api/debate/summarize-selection");
+  assert.equal(emptySumRes.statusCode, 400);
+});
+
+test("分析/因果题 AI 观点抽取：为什么戴拿奥特曼的人气远远不如迪迦奥特曼 产出贴题视角而非「觉得该干/别干」", async () => {
+  const q = "为什么戴拿奥特曼的人气远远不如迪迦奥特曼";
+  const uPost = (contentId, summary, votes) => ({
+    contentId, title: q, summary,
+    url: `https://www.zhihu.com/question/99/answer/${contentId}`,
+    authorName: `${contentId}答主`, tags: [], voteUpCount: votes,
+  });
+  const posts = [
+    uPost("u0", "迪迦和戴拿都是平成三杰，但国内口碑和国民度差距非常明显。", 500),
+    uPost("u1", "迪迦当年在各大省级卫视和央视黄金档轮播多年，戴拿引进渠道少得多，曝光度本身差了一大截，非常重要。", 360),
+    uPost("u2", "迪迦作为平成第一部有极强的先入为主光环，大古人设也更符合大众审美，没必要否认情怀加成。", 290),
+    uPost("u3", "戴拿前期风格偏夸张喜剧，大结局又直接被黑洞吞噬过于压抑，劝退了不少低龄观众，别怪热度低。", 240),
+    uPost("u4", "其实戴拿的单元回质量很值得肯定，只是宣发和播放平台完全不如迪迦，才显得人气落差大。", 190),
+  ];
+  const seenPrompts = [];
+  const llm = async ({ user }) => {
+    seenPrompts.push(user);
+    return JSON.stringify({
+      stances: [
+        { i: 1, side: "播出渠道差距", claim: "迪迦当年电视台覆盖广，戴拿引进渠道太少导致曝光不足", why: "省级卫视和央视黄金档轮播差距", cond: "" },
+        { i: 2, side: "先入为主效应", claim: "迪迦作为平成首作占据了情怀先机，大古人设更讨喜", why: "先入为主光环与主角气质差异", cond: "" },
+        { i: 3, side: "剧情风格受众窄", claim: "戴拿前期偏搞笑结局又太悲壮，导致低龄受众流失严重", why: "基调反差大且结局压抑", cond: "" },
+        { i: 4, side: "播出渠道差距", claim: "戴拿本身单元回质量不差，主要是宣发和平台不如迪迦", why: "播放平台落差拉大国民度差距", cond: "" },
+      ],
+      rebuttals: [
+        "盖亚引进渠道同样不如迪迦，但核心粉丝讨论度依然很高，不能只归咎于电视台",
+        "戴拿结局留白恰恰是平成三杰里最浪漫的一笔，并不是低龄观众流失的唯一原因",
+      ],
+    });
+  };
+  const engine = createDebateEngine({ llm });
+  const debate = engine.createDebate({ posts, sourceContentId: "u0", playMode: "deep" });
+  await engine.refineCamps(debate);
+  assert.equal(seenPrompts.length, 1);
+  assert.match(seenPrompts[0], /原因分析或评价对比类问题/);
+  assert.equal(debate.stance.refined, true, `refine 应成功，实际错误: ${debate.stance.refineError}`);
+  const labels = debate.stance.camps.map((c) => c.label);
+  assert.deepEqual(labels, ["播出渠道差距", "先入为主效应", "剧情风格受众窄"]);
+  assert.equal(debate.stance.axis, "播出渠道差距 vs 先入为主效应");
+  assert.ok(!/觉得该干|觉得别干|出国/u.test(JSON.stringify(debate.stance)));
 });

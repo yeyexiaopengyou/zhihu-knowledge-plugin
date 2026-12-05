@@ -54,75 +54,116 @@
     return id || "?";
   }
 
-  /* ---------------- 候选清单 ---------------- */
+  var SYSTEM_NOISE = /^(?:这场辩驳涉及\s*\d+|共交锋\s*\d+\s*轮|以上只是把话说清楚|几方真正没谈拢的是|最常见的谬误是|8\s*轮里判出)/u;
+
+  function activeOwnerSummary(debate) {
+    try {
+      if (typeof debateCtl !== "undefined" && debateCtl && debateCtl.ownerSummary) return debateCtl.ownerSummary;
+    } catch (e) {}
+    return (debate && debate.act4Summary) || null;
+  }
+
+  /* ---------------- 候选清单（高信噪比，去掉系统统计与流水账杂音） ---------------- */
   function buildGroups(debate, digest) {
     var groups = [];
+    var seenText = {};
+    function uniquePush(list, item) {
+      var body = String((item && item.text) || "").trim();
+      if (body.length < 10 || SYSTEM_NOISE.test(body)) return;
+      var key = body.slice(0, 32);
+      if (seenText[key]) return;
+      seenText[key] = 1;
+      list.push(item);
+    }
 
-    var sourceItems = [];
-    ((digest && digest.sources) || []).forEach(function (source) {
-      var quotes = source && source.keptQuotes && source.keptQuotes.length ? source.keptQuotes : [source && source.belief];
-      quotes.filter(Boolean).forEach(function (quote) {
-        sourceItems.push({ text: quote, label: "原话 · " + ((source && source.name) || "答主"), url: (source && source.url) || "" });
+    // 1. 第四幕 AI 思辨总结（最凝练、最值得收藏的决策与洞察）
+    var ownerSummary = activeOwnerSummary(debate);
+    var act4 = (digest && digest.act4) || (ownerSummary && ownerSummary.act4) || null;
+    var conclusionItems = [];
+    if (act4) {
+      if (act4.lead) uniquePush(conclusionItems, { text: act4.lead, label: "核心结论" });
+      (act4.decisionBoundaries || []).forEach(function (row) {
+        if (!row || !row.condition || !row.recommendation) return;
+        uniquePush(conclusionItems, {
+          text: "若" + row.condition + " → " + row.recommendation,
+          label: "决策分界线" + (row.name ? " · " + row.name : ""),
+          url: row.sourceUrl || "",
+        });
       });
-    });
-    if (sourceItems.length) groups.push({ key: "source", title: "原帖原话", hint: "没被切碎的原文", items: sourceItems });
+      (act4.coreDisagreements || []).forEach(function (row) {
+        if (!row || !row.essence) return;
+        uniquePush(conclusionItems, {
+          text: (row.topic ? row.topic + "：" : "") + row.essence,
+          label: "核心分歧",
+        });
+      });
+      (act4.consensus || []).forEach(function (row) {
+        if (!row || !row.text) return;
+        uniquePush(conclusionItems, { text: row.text, label: "共同底线" });
+      });
+      (act4.openQuestions || []).forEach(function (row) {
+        if (!row || !row.question) return;
+        uniquePush(conclusionItems, {
+          text: row.question + (row.why ? "（" + row.why + "）" : ""),
+          label: "待核实问题",
+        });
+      });
+    } else if (digest && digest.takeawaysBy === "llm" && Array.isArray(digest.takeaways)) {
+      digest.takeaways.forEach(function (line) {
+        uniquePush(conclusionItems, { text: line, label: "AI 思辨精华" });
+      });
+    }
+    if (conclusionItems.length) {
+      groups.push({ key: "take", title: "第四幕 · AI 思辨精华", hint: "提炼后的核心结论与决策边界", items: conclusionItems, off: true });
+    }
 
-    var stanceItems = ((debate && debate.personas) || []).map(function (persona) {
-      return {
-        text: persona.belief || persona.stanceLabel || "",
-        label: "立场 · " + (persona.name || persona.personaId),
-      };
-    }).filter(function (item) { return item.text; });
-    if (stanceItems.length) groups.push({ key: "stance", title: "各方立场", hint: "分身的一句话站位", items: stanceItems, off: true });
-
-    var sayItems = [];
+    // 2. 有实质内容的辩论交锋与你的追问（过滤掉过短碎句和无意义重复）
     var myItems = [];
+    var sayItems = [];
     ((debate && debate.rounds) || []).forEach(function (round) {
       var utter = (round && round.utterance) || {};
-      if (!utter.text) return;
-      var item = {
-        text: utter.text,
-        label: "第 " + round.index + " 轮 · " + personaName(debate, round.attacker) + " → " + personaName(debate, round.target)
-          + (utter.tactic ? " · " + utter.tactic : ""),
-      };
-      if (round.attacker === "user") myItems.push(item);
-      else sayItems.push(item);
+      var body = String(utter.text || "").trim();
+      if (body.length < 14) return;
+      var speaker = personaName(debate, round.attacker);
+      var persona = ((debate && debate.personas) || []).filter(function (p) { return p && p.personaId === round.attacker; })[0];
+      var srcUrl = (utter.sourceCitation && utter.sourceCitation.url) || (persona && persona.source && persona.source.url) || "";
+      if (round.attacker === "user" || round.byUser) {
+        uniquePush(myItems, { text: body, label: "你的追问" });
+      } else {
+        var tag = speaker + (utter.tactic ? " · " + utter.tactic : "") + (utter.generatedBy === "excerpt" ? "（原帖摘录）" : "");
+        uniquePush(sayItems, { text: body, label: tag, url: srcUrl });
+      }
     });
-    if (sayItems.length) groups.push({ key: "say", title: "分身发言", hint: "整句原话，不是碎片", items: sayItems, off: true });
-    if (myItems.length) groups.push({ key: "mine", title: "你的发言", hint: "你自己下场那几轮", items: myItems, off: true });
+    if (myItems.length) groups.push({ key: "mine", title: "你的追问", hint: "你主动提出的问题与条件", items: myItems, off: true });
+    if (sayItems.length) groups.push({ key: "say", title: "深度交锋发言", hint: "勾选有启发的那几条，保存时会由 AI 提炼", items: sayItems, off: true });
 
+    // 3. 各方核心观点（每人 1 条主观点 + 原帖链接，不堆砌杂乱的开头碎句）
+    var stanceItems = [];
+    ((debate && debate.personas) || []).forEach(function (persona) {
+      if (!persona) return;
+      var claim = persona.headline || persona.claim || persona.neverYield || persona.belief || "";
+      uniquePush(stanceItems, {
+        text: claim,
+        label: (persona.name || persona.personaId) + (persona.camp ? " · " + persona.camp : ""),
+        url: (persona.source && persona.source.url) || "",
+      });
+    });
+    if (stanceItems.length) groups.push({ key: "stance", title: "各方核心立场", hint: "对应真实原帖", items: stanceItems, off: true });
+
+    // 4. 逻辑谬误提醒（仅当本场确实判出时展示）
     var stampItems = [];
     ((debate && debate.rounds) || []).forEach(function (round) {
       ((round && round.stamps) || []).forEach(function (stamp) {
-        if (!stamp) return;
-        stampItems.push({
-          text: "「" + (stamp.evidenceText || "") + "」→ " + (stamp.fallacy || "谬误"),
-          label: "第 " + round.index + " 轮 · 判据",
+        if (!stamp || !stamp.evidenceText) return;
+        uniquePush(stampItems, {
+          text: "「" + stamp.evidenceText + "」→ " + (stamp.fallacy || "逻辑漏洞"),
+          label: personaName(debate, round.attacker) + " · 逻辑提醒",
         });
       });
     });
-    ((digest && digest.stamps) || []).forEach(function (stamp) {
-      if (!stamp) return;
-      stampItems.push({
-        text: "「" + (stamp.evidenceText || "") + "」→ " + (stamp.fallacy || "谬误"),
-        label: "第 " + (stamp.round || "?") + " 轮 · 判据",
-      });
-    });
     if (stampItems.length) {
-      var seen = {};
-      stampItems = stampItems.filter(function (item) {
-        var key = item.text + "|" + item.label;
-        if (seen[key]) return false;
-        seen[key] = 1;
-        return true;
-      });
-      groups.push({ key: "stamp", title: "被判出的谬误", hint: "哪句话踩了什么坑", items: stampItems });
+      groups.push({ key: "stamp", title: "逻辑漏洞提醒", hint: "本场判出的谬误点", items: stampItems, off: true });
     }
-
-    var takeItems = ((digest && digest.takeaways) || []).map(function (line) {
-      return { text: line, label: "结论" };
-    });
-    if (takeItems.length) groups.push({ key: "take", title: "讨论后的结论", hint: "digest 综合出来的", items: takeItems });
 
     return groups;
   }
@@ -246,7 +287,7 @@
       refreshCount();
     });
     tools.append(all, none);
-    var tip = text(el("span", "dcp-tip"), state.pending ? "正在读取原帖原话…" : "勾你需要的那几句，卡带里只会留下你选的");
+    var tip = text(el("span", "dcp-tip"), state.pending ? "正在整理可勾选要点…" : "先勾出你想留下的几条，保存时 AI 会只基于选中内容提炼成卡");
     tools.appendChild(tip);
     panel.appendChild(tools);
 
@@ -265,7 +306,7 @@
     var cancel = text(el("button", "dcp-btn is-ghost"), "取消");
     cancel.type = "button";
     cancel.addEventListener("click", close);
-    state.save = text(el("button", "dcp-btn is-primary"), "生成卡带");
+    state.save = text(el("button", "dcp-btn is-primary"), "AI 总结并生成卡带");
     state.save.type = "button";
     state.save.addEventListener("click", commit);
     actions.append(cancel, state.save);
@@ -287,7 +328,7 @@
   }
 
   function commit() {
-    if (!state) return;
+    if (!state || state.saving) return;
     var picked = pickedItems();
     if (!picked.length) return;
     var api = window.ZhitanCardtape;
@@ -296,53 +337,58 @@
       return;
     }
     var title = String(state.title.value || "").trim() || "辩驳记录";
-    var stanceLabels = [];
-    if (state.groups) {
-      state.groups.forEach(function (group) {
-        if (group.key !== "stance") return;
-        group.items.forEach(function (item, i) {
-          if (state.picked["stance:" + i]) stanceLabels.push(item.label.replace(/^立场\s*·\s*/, ""));
-        });
-      });
+    var axisClash = (state.debate && state.debate.stance && state.debate.stance.axis) || "";
+    var currentPanel = state;
+    state.saving = true;
+    if (state.save) {
+      state.save.disabled = true;
+      state.save.textContent = "AI 提炼中…";
     }
-    /* 内容总结：把用户勾选的聊天记录尽量都收进来。
-       以前只取前 3 条、每条 26 字，勾了十项也只剩三行碎片，等于没总结。
-       现在单条上限 200 字、条数上限 12 条，卡面文本框内可以滚着看。
-       顺序按「你自己说的 → 分身说的 → 结论 → 立场 → 原话 → 判据」，
-       读起来是一份纪要而不是一堆碎片。 */
-    var SUMMARY_ORDER = ["mine", "say", "take", "stance", "source", "stamp"];
-    var SUMMARY_LINES = 12;
-    var SUMMARY_CHARS = 200;
-    var summary = [];
-    SUMMARY_ORDER.forEach(function (key) {
-      if (summary.length >= SUMMARY_LINES) return;
-      (state.groups || []).forEach(function (group) {
-        if (group.key !== key) return;
-        group.items.forEach(function (item, i) {
-          if (summary.length >= SUMMARY_LINES) return;
-          if (!state.picked[key + ":" + i]) return;
-          var body = String(item.text || "").trim();
-          if (!body) return;
-          // 结论本身就是完整句子，不再加「结论：」前缀；其余带上是谁说的
-          var line = key === "take" ? body : (item.label ? item.label + "：" + body : body);
-          summary.push(clip(line, SUMMARY_CHARS));
-        });
+    if (state.count) text(state.count, "正在只基于你勾选的 " + picked.length + " 项提炼卡带精华…");
+
+    var req = (typeof gatewayPost === "function")
+      ? gatewayPost("/api/debate/summarize-selection", {
+        topicQuery: title,
+        selected: picked,
+        scenario: (state.debate && state.debate.scenario) || "",
+      })
+      : Promise.resolve({ ok: false });
+
+    Promise.resolve(req).then(function (res) {
+      if (state !== currentPanel) return;
+      var ai = (res && res.ok && res.data && Array.isArray(res.data.summary) && res.data.summary.length)
+        ? res.data : null;
+      var summary = ai
+        ? ai.summary.slice(0, 6).map(function (line) { return clip(line, 180); })
+        : picked.slice(0, 6).map(function (item) { return clip(item.text, 160); });
+      var clash = clip((ai && ai.clash) || axisClash, 60);
+      var note = clip(
+        (ai && ai.note) || ("基于你自选的 " + picked.length + " 项整理" + (ai && ai.generatedBy === "llm" ? " · AI 提炼" : "")),
+        80,
+      );
+      api.save({
+        id: cardId(title),
+        title: clip(title, 40),
+        tape: "debate",
+        date: today(),
+        clash: clash,
+        note: note,
+        summary: summary,
+        entries: picked,
       });
+      close();
+      if (typeof api.open === "function") {
+        try { api.open("debate"); } catch (e) { /* 打开失败不影响已保存 */ }
+      }
+    }, function () {
+      if (state !== currentPanel) return;
+      state.saving = false;
+      if (state.save) {
+        state.save.disabled = false;
+        state.save.textContent = "AI 总结并生成卡带";
+      }
+      refreshCount();
     });
-    api.save({
-      id: cardId(title),
-      title: clip(title, 40),
-      tape: "debate",
-      date: today(),
-      clash: clip(stanceLabels.slice(0, 3).join(" / "), 60),
-      note: clip("你从 " + picked.length + " 项里挑的", 70),
-      summary: summary,
-      entries: picked,
-    });
-    close();
-    if (typeof api.open === "function") {
-      try { api.open("debate"); } catch (e) { /* 打开失败不影响已保存 */ }
-    }
   }
 
   /* ---------------- 入口 ---------------- */
@@ -371,7 +417,10 @@
 
     var openedPanel = state;
     var req = (typeof gatewayPost === "function")
-      ? gatewayPost("/api/debate/digest", { debate: debate })
+      ? gatewayPost("/api/debate/digest", {
+        debate: debate,
+        ownerSummary: activeOwnerSummary(debate),
+      })
       : Promise.resolve({ ok: false });
     Promise.resolve(req).then(function (res) {
       if (state !== openedPanel) return;
@@ -381,17 +430,17 @@
         state.groups = buildGroups(debate, state.digest);
         state.picked = Object.assign(defaultPicked(state.groups, state.bulkPick), state.picked);
         renderGroups(state.root.querySelector(".dcp-body"));
-        text(state.root.querySelector(".dcp-tip"), "勾你需要的那几句，卡带里只会留下你选的");
+        text(state.root.querySelector(".dcp-tip"), "先勾出你想留下的几条，保存时 AI 会只基于选中内容提炼成卡");
         refreshCount();
       } else {
         var tip = state.root && state.root.querySelector(".dcp-tip");
-        if (tip) text(tip, "原帖原话没读到，其余内容照常可选");
+        if (tip) text(tip, "勾出你想留下的几条，保存时 AI 会只基于选中内容提炼成卡");
       }
     }, function () {
       if (state !== openedPanel) return;
       state.pending = false;
       var tip = state.root && state.root.querySelector(".dcp-tip");
-      if (tip) text(tip, "原帖原话没读到，其余内容照常可选");
+      if (tip) text(tip, "勾出你想留下的几条，保存时 AI 会只基于选中内容提炼成卡");
     });
   }
 
