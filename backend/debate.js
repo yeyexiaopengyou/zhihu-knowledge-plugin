@@ -1837,7 +1837,7 @@ async function makeDeepUtterance({
       maxTokens: 450,
       timeoutMs: Math.max(1000, budget - 250),
       queueWaitMs: Math.min(10000, Math.max(0, budget - 1000)),
-      maxAttempts: 1,
+      maxAttempts: 5,
       signal: controller.signal,
     }), budget, () => controller.abort());
   };
@@ -1854,7 +1854,12 @@ async function makeDeepUtterance({
   if (outcome.timedOut) throw new HttpError(504, "timeout", "模型仍在组织论点，本轮没有推进，请稍后重试");
   const parsed = parseDeepDebaterAnswer(outcome.value, { maxChars: 220 });
   if (!parsed.ok) {
-    if (parsed.reason === "empty") throw new HttpError(503, "model_unavailable", "模型暂时没有完成发言，本轮没有推进，请重试");
+    if (parsed.reason === "empty") {
+      if (llmStats.lastStatus === "rate_limited" || llmStats.lastStatus === "http_429") {
+        throw new HttpError(429, "rate_limited", "模型接口正在限流；可以稍后重试，或跳过本轮。");
+      }
+      throw new HttpError(503, "model_unavailable", "模型暂时没有完成发言，本轮没有推进，请重试");
+    }
     throw new HttpError(502, "model_invalid_response", "模型没有生成可用发言，本轮没有推进，请重试");
   }
   return {

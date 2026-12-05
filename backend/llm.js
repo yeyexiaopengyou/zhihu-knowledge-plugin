@@ -100,7 +100,7 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
     if (signal?.aborted) return null;
     const effectiveTimeoutMs = positiveInt(callTimeoutMs, timeoutMs);
     const effectiveQueueWaitMs = nonNegativeInt(callQueueWaitMs, queueWaitMs);
-    const effectiveMaxAttempts = Math.min(3, positiveInt(callMaxAttempts, 3));
+    const effectiveMaxAttempts = Math.min(5, positiveInt(callMaxAttempts, 3));
     // ⑤ 进程总量上限
     if (llmStats.calls >= maxCalls) {
       llmStats.lastStatus = "budget_exhausted";
@@ -176,9 +176,15 @@ export function createLlmFromEnv(env = process.env, { zhihuKey = "" } = {}) {
             llmStats.lastStatus = `http_${response.status}`;
             await response.body?.cancel();
             if (official && response.status === 429) {
-              const waits = [2000, 3500];
-              const wait = waits[attempt] ?? 0;
-              if (wait > 0) {
+              const waits = [2000, 3500, 5000, 8000];
+              const retryAfter = response.headers.get("retry-after") || "";
+              const retryAfterSeconds = Number(retryAfter);
+              const retryAfterDate = Date.parse(retryAfter);
+              const retryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+                ? retryAfterSeconds * 1000
+                : Number.isFinite(retryAfterDate) ? Math.max(0, retryAfterDate - Date.now()) : 0;
+              const wait = Math.min(30000, Math.max(waits[attempt] ?? 0, retryAfterMs));
+              if (wait > 0 && attempt < effectiveMaxAttempts - 1) {
                 await new Promise((resolve) => {
                   const retryTimer = setTimeout(done, wait);
                   const onRetryAbort = () => done();

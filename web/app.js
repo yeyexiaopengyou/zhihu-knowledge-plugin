@@ -11486,7 +11486,7 @@ function debateErrorText(res) {
   if (code === "invalid_params") return (res.message && String(res.message).trim()) || "参数有误，请稍后再试。";
   if (code === "timeout") return "模型还在组织论点，本轮没有推进；可以重试这一轮。";
   if (code === "model_unavailable" || code === "model_invalid_response") return "模型暂时没能完成发言，本轮没有推进；可以重试这一轮。";
-  if (code === "rate_limited") return "太快了，缓一下";
+  if (code === "rate_limited") return "模型接口正在限流；可以稍后重试，或跳过本轮。";
   if (code === "budget_exhausted") return "当天额度用完，本轮按降级处理";
   if (code === "client_timeout" || code === "network_error") {
     return "连不上本地中转站，请确认已运行 node backend/server.js";
@@ -12511,16 +12511,39 @@ function appendRoundRetry(index, seq, message, res) {
   setText(retry, "重试这一轮");
   if (res && res.code === "rate_limited") {
     retry.disabled = true;
+    setText(retry, "限流中，10 秒后可重试");
     window.setTimeout(() => {
-      if (debateIsCurrent(seq)) retry.disabled = false;
-    }, 3000);
+      if (debateIsCurrent(seq)) {
+        retry.disabled = false;
+        setText(retry, "重试这一轮");
+      }
+    }, 10000);
   }
   retry.addEventListener("click", () => {
     if (debateCtl.busy) return;
     box.remove();
     void playDebateRound(seq, index);
   });
-  box.append(retry);
+  const skip = makeEl("button", "debate-retry");
+  skip.type = "button";
+  setText(skip, "跳过本轮");
+  skip.addEventListener("click", () => {
+    if (debateCtl.busy || !debateIsCurrent(seq) || !debateCtl.debate) return;
+    const current = debateCtl.debate;
+    const rounds = Array.isArray(current.rounds) ? current.rounds : [];
+    debateCtl.debate = {
+      ...current,
+      rounds: [...rounds, { index, skipped: true, skipReason: (res && res.code) || "request_failed", utterance: { text: "", skipped: true } }],
+    };
+    debateCtl.nextIndex = index + 1;
+    debateCtl.finished = debateCtl.nextIndex > debateCtl.total;
+    box.remove();
+    appendDebateMessage("note", `第 ${index} 轮已跳过。`);
+    updateDebateChrome();
+    syncDebateControls();
+    if (!debateCtl.finished) void playDebateRound(seq, debateCtl.nextIndex);
+  });
+  box.append(retry, skip);
 }
 
 function takeDebatePrefetch(index) {
