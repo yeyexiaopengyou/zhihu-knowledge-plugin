@@ -23,10 +23,10 @@ const SAY_MIN = 15;             // 一句发言的下限：短于这个数就是
 // 快速重试（第二批拍板）：429 是「2.5 秒内快速返回的空回」，不是 6 秒超时。
 // 三个闸门同时满足才重打一次：
 //   ① 本局已用调用 < 24（留 2 次给帖主总结 + 约束结算，严守一局 ≤ 26 次红线）；
-//   ② 本局重试次数 < 3；
+//   ② 本局重试次数 < 5；
 //   ③ 已用 ≥ 21 的紧张区只给埋雷轮（第 4/8/12 轮）重打——章比发言更值钱。
 const RETRY_FAST_MS = 2500;
-const RETRY_MAX_PER_GAME = 3;
+const RETRY_MAX_PER_GAME = 5;
 const RETRY_CALL_GATE = 24;
 const RETRY_TIGHT_GATE = 21;
 const RETRY_MAX_BUDGET_MS = 3000;

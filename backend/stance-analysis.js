@@ -119,11 +119,12 @@ async function onceAnalyze(client, query, answers) {
     // 复核查不出来时，沿用已经按原文约束过的第一次分组。
     return first;
   }
+  if (check?.distinct === false) {
+    return empty({reason: check.reason === 'same_direction' ? 'same_direction' : 'insufficient'});
+  }
   const reviewed = applyReview(first, check, answers);
   if (reviewed.ok) return reviewed.result;
-  if (reviewed.reason === 'same_direction') return empty({reason: 'same_direction'});
-  // 复核把某一侧拿空或格式不合格：仍沿用第一次分组，避免整组作废。
-  return first;
+  return empty({reason: reviewed.reason});
 }
 
 export async function analyzeStances(client, query, answers) {

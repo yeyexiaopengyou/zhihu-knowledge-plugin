@@ -571,6 +571,13 @@ html[data-theme="dark"][data-surface="app"] body[data-view="account"] .chrome {
   transition: none;
 }
 
+/* Results enter as a stable surface: do not slide the whole list while its content settles. */
+#view-results,
+#view-results.is-leaving {
+  transform: none;
+  transition: opacity 180ms ease;
+}
+
 .query-label,
 .toolbar-label,
 .rail-title {
@@ -2376,7 +2383,7 @@ html:not([data-theme="arcade"][data-surface="app"]) .account-arcade-stats {
 }
 
 [data-theme="arcade"][data-surface="app"] .view {
-  transition: opacity 160ms steps(3, end), transform 160ms steps(3, end);
+  transition: opacity 160ms ease;
 }
 
 [data-theme="arcade"][data-surface="app"] .view.is-active {

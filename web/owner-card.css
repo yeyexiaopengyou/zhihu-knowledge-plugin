@@ -313,6 +313,74 @@
 [data-theme="arcade"] .owner-answer-btn:hover:not(:disabled) { background: transparent; }
 [data-theme="arcade"] .owner-answer-btn:disabled { color: #5A557A; border-color: #3A3366; box-shadow: none; }
 
+/* ---------- 帖主卡加载骨架：沿用真实卡片结构与主题色 ---------- */
+.owner-loading {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  --owner-sheen: rgba(196, 92, 54, 0.16);
+}
+[data-theme="dark"] .owner-loading { --owner-sheen: rgba(226, 130, 92, 0.2); }
+[data-theme="arcade"] .owner-loading { --owner-sheen: rgba(0, 240, 255, 0.26); }
+.owner-loading > * { position: relative; z-index: 1; }
+.owner-loading::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: -35%;
+  bottom: -35%;
+  left: -46%;
+  width: 38%;
+  pointer-events: none;
+  transform: skewX(-13deg);
+  background: linear-gradient(100deg, transparent 0%, var(--owner-sheen) 48%, transparent 100%);
+  animation: owner-card-skeleton-sweep 2.35s ease-in-out infinite;
+}
+.owner-loading-status {
+  margin: 0 0 2px;
+  color: var(--ow-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.owner-loading .owner-loading-shape {
+  display: block;
+  flex: none;
+  height: 10px;
+  border: 1px solid var(--ow-buff);
+  background: var(--ow-panel);
+  background: color-mix(in srgb, var(--ow-panel) 82%, var(--ow-id) 18%);
+  opacity: 0.82;
+}
+.owner-loading .owner-loading-name { height: 12px; max-width: 190px; margin-bottom: 3px; }
+.owner-loading .owner-loading-sub { height: 8px; max-width: 240px; opacity: 0.58; }
+.owner-loading .owner-loading-hex { height: 8px; opacity: 0.5; }
+.owner-loading .owner-loading-block { display: block; }
+.owner-loading .owner-loading-item { min-height: 19px; margin-bottom: 5px; }
+.owner-loading .owner-loading-item:last-child { margin-bottom: 0; }
+.owner-loading .owner-loading-line { height: 9px; margin: 3px 0; }
+.owner-loading .owner-loading-meta { padding: 0 1px; }
+.owner-loading .owner-loading-meta .owner-loading-line { height: 8px; opacity: 0.52; }
+.owner-loading .owner-loading-actions { min-height: 28px; }
+.owner-loading .owner-loading-action { height: 28px; border-color: var(--ow-line); background: var(--ow-panel); opacity: 0.72; }
+.owner-loading-chat { min-height: 83px; }
+.owner-loading .owner-loading-bubble { min-height: 24px; }
+.owner-loading .owner-loading-bubble .owner-loading-line { margin: 2px 0; }
+.owner-loading .owner-loading-input { flex: 1; min-width: 0; height: 29px; opacity: 0.64; }
+.owner-loading .owner-loading-send { width: 42px; height: 29px; opacity: 0.75; }
+[data-theme="arcade"] .owner-loading-status { color: var(--ow-acid); font-family: var(--ow-mono); letter-spacing: 0.03em; }
+[data-theme="arcade"] .owner-loading .owner-loading-shape { border-color: #3A3366; box-shadow: 1px 1px 0 #040014; }
+[data-theme="arcade"] .owner-loading::after {
+  background: linear-gradient(100deg, transparent 0%, rgba(0, 240, 255, 0.04) 28%, rgba(0, 240, 255, 0.32) 50%, rgba(152, 230, 60, 0.12) 62%, transparent 100%);
+}
+@keyframes owner-card-skeleton-sweep {
+  0% { left: -46%; opacity: 0.25; }
+  45%, 65% { opacity: 0.72; }
+  100% { left: 112%; opacity: 0.18; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .owner-loading::after { animation: none; left: 34%; opacity: 0.28; }
+}
+
 /* ---------- 与帖主对话 ---------- */
 .owner-chat {
   border: 1px solid var(--ow-buff);

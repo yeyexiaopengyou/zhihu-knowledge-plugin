@@ -85,6 +85,85 @@
     box.appendChild(wrap);
   }
 
+  function renderLoading() {
+    var box = slot();
+    if (!box) return;
+    box.classList.add("is-filled");
+    box.replaceChildren();
+
+    var root = el("div", "owner-root owner-loading");
+    root.setAttribute("aria-busy", "true");
+    var status = text(el("p", "owner-loading-status"),
+      document.documentElement.getAttribute("data-theme") === "arcade"
+        ? "正在读取帖主观点，请稍候。"
+        : "正在整理帖主观点与原话，请稍等。" );
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    root.appendChild(status);
+
+    function shape(parent, cls, width) {
+      var node = el("span", "owner-loading-shape " + (cls || ""));
+      node.setAttribute("aria-hidden", "true");
+      if (width) node.style.width = width;
+      parent.appendChild(node);
+      return node;
+    }
+    function loadingSection(title, count, cls) {
+      var block = section(title, "owner-block owner-loading-block " + (cls || ""));
+      for (var i = 0; i < count; i += 1) {
+        var line = el("p", "owner-item owner-loading-item");
+        shape(line, "owner-loading-line", i % 2 ? "64%" : "91%");
+        block.appendChild(line);
+      }
+      root.appendChild(block);
+      return block;
+    }
+
+    var head = el("div", "owner-head owner-loading-head");
+    head.appendChild(chip());
+    var who = el("div", "owner-who");
+    shape(who, "owner-loading-name", "48%");
+    shape(who, "owner-loading-sub", "66%");
+    head.appendChild(who);
+    shape(head, "owner-loading-hex", "38px");
+    root.appendChild(head);
+
+    loadingSection("帖主的立场", 2, "owner-loading-stance");
+    var quotes = section("帖主原话", "owner-block owner-loading-block owner-loading-quotes");
+    for (var q = 0; q < 3; q += 1) {
+      var quote = el("p", "owner-item owner-loading-item");
+      shape(quote, "owner-loading-line", q === 1 ? "72%" : "94%");
+      quotes.appendChild(quote);
+    }
+    root.appendChild(quotes);
+
+    var meta = el("div", "owner-loading-meta");
+    shape(meta, "owner-loading-line", "52%");
+    root.appendChild(meta);
+
+    var actions = el("div", "owner-actions owner-loading-actions");
+    shape(actions, "owner-loading-action", "78px");
+    shape(actions, "owner-loading-action", "96px");
+    root.appendChild(actions);
+
+    root.appendChild(text(el("h3", "owner-answer-title owner-chat-title"), "和这个答主对话"));
+    var chat = el("div", "owner-chat owner-loading-chat");
+    var log = el("div", "owner-chat-log");
+    var authorBubble = el("p", "owner-bubble is-author owner-loading-bubble");
+    shape(authorBubble, "owner-loading-line", "82%");
+    var userBubble = el("p", "owner-bubble is-user owner-loading-bubble");
+    shape(userBubble, "owner-loading-line", "56%");
+    log.append(authorBubble, userBubble);
+    chat.appendChild(log);
+    var inputRow = el("div", "owner-chat-row");
+    shape(inputRow, "owner-loading-input", "100%");
+    shape(inputRow, "owner-loading-send", "42px");
+    chat.appendChild(inputRow);
+    root.appendChild(chat);
+
+    box.appendChild(root);
+  }
+
   function wrap(name, after) {
     var orig = window[name];
     if (typeof orig !== "function") return false;
@@ -524,6 +603,7 @@
     var payload = postPayload(post);
     if (!payload) { renderEmpty(); return; }
     var seq = ++authorSeq;
+    renderLoading();
     var req = (typeof gatewayPost === "function")
       ? gatewayPost("/api/debate/author", { post: payload, siblings: siblingsOf(payload) })
       : Promise.resolve({ ok: false });

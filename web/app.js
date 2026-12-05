@@ -7741,13 +7741,6 @@ function showView(name, opts) {
     renderKwBar();
     revealQueryTitle(state.query, true);
     revealBrandChars(true);
-    if (!(opts && opts.skipCascade)) {
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => {
-          window.setTimeout(() => playResultsEnterCascade(true), 80);
-        });
-      });
-    }
   }
   setBubble(bubbleForView(name));
   closePetMenu();
@@ -10722,20 +10715,6 @@ function syncSoftEnterMotion() {
   }
 }
 
-function playResultsEnterCascade(force) {
-  if (!isSoftMotionTheme() || prefersUiMotionReduce()) {
-    collectSoftEnterCards().forEach((el) => {
-      clearSoftEnterPending(el);
-      el.dataset.softEnter = "done";
-    });
-    return;
-  }
-  if (!force && !resultsViewIsVisible()) return;
-  if (!force && performance.now() - lastCascadeAt < 200) return;
-  playContrastCascade(40);
-  playSoftEnterCards(collectSoftEnterCards(), POST_ENTER_MOTION);
-}
-
 function cancelWarmResultMotions() {
   warmResultMotions.forEach((item) => {
     try { item.cancel(); } catch (err) {}
@@ -12582,8 +12561,9 @@ function applyDebateRoundResult(seq, index, result) {
         return "ok";
       }
     }
-    if (debateIsOffline(result.res)) showDebateOffline();
-    else appendRoundRetry(index, seq, debateErrorText(result.res), result.res);
+    // 已经进入某一轮后，无论是模型失败还是本地中转站断开，都保留
+    // 「重试这一轮 / 跳过本轮」操作；离线面板只适用于尚未开局的场景。
+    appendRoundRetry(index, seq, debateErrorText(result.res), result.res);
     stopDebateAutoplay();
     return "error";
   }
