@@ -26,7 +26,7 @@
 
   position: relative;
   width: 900px;
-  height: 860px;
+  height: 920px;
   background: var(--ds-bg);
   color: var(--ds-text);
   font-family: var(--ds-ui);
@@ -90,11 +90,11 @@
 .ds-win[data-ch="丁"] { --ds-id: var(--ds-d); }
 .ds-win[data-ch="你"] { --ds-id: #EBE9F4; }
 
-/* 位置（舞台坐标，900×860） */
+/* 位置（舞台坐标，900×920；底部留出安全带给主持人条与「你的回合」输入框，避免遮挡丁方） */
 .ds-win[data-ch="甲"] { top: 3%; left: 2%; width: 332px; --ds-z: 3; }
-.ds-win[data-ch="乙"] { top: 16%; right: 2%; width: 286px; --ds-z: 5; }
-.ds-win[data-ch="丙"] { top: 52%; left: 8%; width: 302px; --ds-z: 4; }
-.ds-win[data-ch="丁"] { top: 64%; right: 4%; width: 344px; --ds-z: 6; }
+.ds-win[data-ch="乙"] { top: 12%; right: 2%; width: 286px; --ds-z: 5; }
+.ds-win[data-ch="丙"] { top: 47%; left: 6%; width: 302px; --ds-z: 4; }
+.ds-win[data-ch="丁"] { top: 52%; right: 2%; width: 344px; --ds-z: 6; }
 
 /* 四角 8px 身份色直角刻度 */
 .ds-win::before,
@@ -284,6 +284,21 @@
   padding-left: 8px;
   border-left: 2px solid var(--ds-id);
   animation: ds-msg-in var(--ds-steps-msg) steps(3, end) both;
+}
+.ds-msg.is-excerpt {
+  border-left-style: dashed;
+  opacity: 0.9;
+}
+.ds-excerpt-badge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--ds-c, #FF25F5);
+  color: var(--ds-c, #FF25F5);
+  font-family: var(--ds-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  vertical-align: 1px;
 }
 @keyframes ds-msg-in {
   0% { transform: translateY(8px); }
@@ -1585,13 +1600,13 @@ body:has(#debate-modal:not([hidden]) .dm-panel) { overflow: hidden; }
 
 /* ---------- N=2：两个人，用大卡对角摆，看山留在中间不被挡 ---------- */
 .ds-stage[data-n="2"] .ds-win[data-ch="甲"] { top: 4%; left: 3%; width: 404px; --ds-z: 3; }
-.ds-stage[data-n="2"] .ds-win[data-ch="乙"] { top: 58%; right: 3%; width: 400px; --ds-z: 5; }
+.ds-stage[data-n="2"] .ds-win[data-ch="乙"] { top: 50%; right: 3%; width: 400px; --ds-z: 5; }
 
 /* ---------- N=3：三国局，上左 / 上右 / 正下方（三角形，避开看山和底部你的回合条） ---------- */
 .ds-stage[data-n="3"] .ds-win[data-ch="甲"] { top: 3%; left: 2%; width: 302px; --ds-z: 3; }
-.ds-stage[data-n="3"] .ds-win[data-ch="乙"] { top: 13%; right: 2%; width: 294px; --ds-z: 5; }
+.ds-stage[data-n="3"] .ds-win[data-ch="乙"] { top: 12%; right: 2%; width: 294px; --ds-z: 5; }
 .ds-stage[data-n="3"] .ds-win[data-ch="丙"] {
-  top: 63%;
+  top: 53%;
   left: 50%;
   width: 348px;
   margin-left: -174px;

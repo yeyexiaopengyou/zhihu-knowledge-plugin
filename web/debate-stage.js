@@ -1775,11 +1775,20 @@
     var target = !targetIsUser && round.target && round.target !== round.attacker ? this.sideMap[round.target] : null;
 
     speaker.count += 1;
-    var msg = el("article", "ds-msg");
+    var isExcerpt = Boolean(
+      round.utterance
+      && (round.utterance.generatedBy === "excerpt" || (round.utterance.synthetic && round.utterance.degraded)),
+    );
+    var msg = el("article", isExcerpt ? "ds-msg is-excerpt" : "ds-msg");
     if (round.index) msg.dataset.round = String(round.index);
     msg.appendChild(text(el("span", "ds-idx"), pad(speaker.count)));
 
     var body = el("p", "ds-text");
+    if (isExcerpt) {
+      var excerptBadge = text(el("span", "ds-excerpt-badge"), "原帖摘录·模型繁忙");
+      excerptBadge.title = "本轮模型繁忙或超时，此处展示原答主帖子摘录，并非 AI 基于上轮的实时推理发言";
+      body.appendChild(excerptBadge);
+    }
     var stamp = (round.stamps || [])[0];
     var utterance = String(round.utterance && round.utterance.text || "");
     if (stamp && stamp.evidenceText && utterance.indexOf(stamp.evidenceText) > -1) {
@@ -1788,7 +1797,7 @@
       body.appendChild(text(el("span", "ds-mark"), stamp.evidenceText));
       body.appendChild(document.createTextNode(utterance.slice(at + stamp.evidenceText.length)));
     } else {
-      body.textContent = utterance;
+      body.appendChild(document.createTextNode(utterance));
     }
     msg.appendChild(body);
 

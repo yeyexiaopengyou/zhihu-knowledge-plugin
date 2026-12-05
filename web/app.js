@@ -15894,49 +15894,127 @@ init();
               debateCtl.ownerAuto = true;
               var currentDebateId = debateCtl.debate && debateCtl.debate.debateId;
               var stageRef = mounted.stage;
-              var loadAct4 = function () {
+              var concludeInFlight = false;
+              var lastTimeoutAt = 0;
+
+              var compactDebateForConclude = function (d) {
+                if (!d || typeof d !== "object") return d;
+                var personas = (Array.isArray(d.personas) ? d.personas : []).map(function (p) {
+                  if (!p || typeof p !== "object") return p;
+                  return {
+                    personaId: p.personaId,
+                    name: p.name,
+                    campId: p.campId,
+                    camp: p.camp,
+                    stanceLabel: p.stanceLabel,
+                    headline: p.headline,
+                    claim: p.claim,
+                    belief: p.belief,
+                    neverYield: p.neverYield,
+                    quotes: Array.isArray(p.quotes) ? p.quotes.slice(0, 3) : [],
+                    source: p.source ? {
+                      contentId: p.source.contentId || "",
+                      title: p.source.title || "",
+                      url: p.source.url || "",
+                      summary: String(p.source.summary || "").slice(0, 360),
+                    } : undefined,
+                  };
+                });
+                var rounds = (Array.isArray(d.rounds) ? d.rounds : []).slice(-16).map(function (r) {
+                  if (!r || typeof r !== "object") return r;
+                  return {
+                    index: r.index,
+                    attacker: r.attacker,
+                    target: r.target,
+                    byUser: Boolean(r.byUser),
+                    utterance: r.utterance ? {
+                      text: String(r.utterance.text || "").slice(0, 260),
+                      synthetic: Boolean(r.utterance.synthetic),
+                      generatedBy: r.utterance.generatedBy || "",
+                    } : undefined,
+                    stamps: Array.isArray(r.stamps) ? r.stamps : [],
+                  };
+                });
+                return {
+                  debateId: d.debateId,
+                  topicQuery: d.topicQuery,
+                  sourceContentId: d.sourceContentId,
+                  scenario: d.scenario || null,
+                  personas: personas,
+                  rounds: rounds,
+                };
+              };
+
+              var loadAct4 = function (delayMs) {
+                if (concludeInFlight) return;
                 if (!debateCtl.debate || debateCtl.debate.debateId !== currentDebateId) return;
+                concludeInFlight = true;
                 if (typeof stageRef.showConclusionLoading === "function") {
                   stageRef.showConclusionLoading(endReason);
                 }
-                setDebateStatus("本场辩驳已结束，正在由 AI 生成第四幕思辨总结…");
-                gatewayPost("/api/debate/conclude", { debate: debateCtl.debate }).then(function (res) {
-                  if (!debateCtl.debate || debateCtl.debate.debateId !== currentDebateId) return;
-                  var saveCb = function () {
-                    var btn = document.querySelector(".dm-digest") || document.getElementById("tape-debate");
-                    if (window.DebateCollect && typeof window.DebateCollect.open === "function") {
-                      window.DebateCollect.open(btn);
-                    } else if (window.ZhitanTapes && typeof window.ZhitanTapes.debate === "function" && btn) {
-                      window.ZhitanTapes.debate(btn);
-                    }
-                  };
-                  if (!res || !res.ok || !res.data) {
-                    setDebateStatus("本场辩驳已结束（终局 AI 总结请求失败，可点击卡片重试）。");
-                    stageRef.showConclusion(null, {
-                      reasonText: endReason,
-                      errorMessage: (res && res.message) || "终局 AI 总结暂时繁忙，请点击下方按钮重试。",
-                      onRetry: loadAct4,
-                      onSaveTape: saveCb,
-                    });
+                var waitMs = Number(delayMs) > 0 ? Number(delayMs) : 0;
+                if (!waitMs && lastTimeoutAt > 0) {
+                  var sinceTimeout = Date.now() - lastTimeoutAt;
+                  if (sinceTimeout < 4000) waitMs = 4000 - sinceTimeout;
+                }
+                setDebateStatus(
+                  waitMs > 0
+                    ? "本场辩驳已结束，稍候错峰请求 AI 第四幕思辨总结…"
+                    : "本场辩驳已结束，正在由 AI 生成第四幕思辨总结…",
+                );
+                var runRequest = function () {
+                  if (!debateCtl.debate || debateCtl.debate.debateId !== currentDebateId) {
+                    concludeInFlight = false;
                     return;
                   }
-                  debateCtl.ownerSummary = res.data;
-                  if (res.data.generatedBy === "llm") {
-                    debateCtl.debate = { ...debateCtl.debate, act4Summary: res.data };
-                  }
-                  setDebateStatus(
-                    res.data.generatedBy === "llm"
-                      ? "本场辩驳已结束 · 第四幕 AI 思辨总结已生成。"
-                      : "本场辩驳已结束 · 已展示规则整理结论（可点击重试 AI 总结）。",
-                  );
-                  stageRef.showConclusion(res.data, {
-                    reasonText: endReason,
-                    onRetry: loadAct4,
-                    onSaveTape: saveCb,
+                  setDebateStatus("本场辩驳已结束，正在由 AI 生成第四幕思辨总结…");
+                  gatewayPost("/api/debate/conclude", { debate: compactDebateForConclude(debateCtl.debate) }).then(function (res) {
+                    concludeInFlight = false;
+                    if (!debateCtl.debate || debateCtl.debate.debateId !== currentDebateId) return;
+                    var saveCb = function () {
+                      var btn = document.querySelector(".dm-digest") || document.getElementById("tape-debate");
+                      if (window.DebateCollect && typeof window.DebateCollect.open === "function") {
+                        window.DebateCollect.open(btn);
+                      } else if (window.ZhitanTapes && typeof window.ZhitanTapes.debate === "function" && btn) {
+                        window.ZhitanTapes.debate(btn);
+                      }
+                    };
+                    if (!res || !res.ok || !res.data) {
+                      if (res && res.code === "client_timeout") lastTimeoutAt = Date.now();
+                      setDebateStatus("本场辩驳已结束（终局 AI 总结请求失败，可点击卡片重试）。");
+                      stageRef.showConclusion(null, {
+                        reasonText: endReason,
+                        errorMessage: (res && res.message) || "终局 AI 总结暂时繁忙，请点击下方按钮重试。",
+                        onRetry: function () { loadAct4(0); },
+                        onSaveTape: saveCb,
+                      });
+                      return;
+                    }
+                    if (res.data.generatedBy !== "llm" && res.data.fallbackReason === "timeout") {
+                      lastTimeoutAt = Date.now();
+                    }
+                    debateCtl.ownerSummary = res.data;
+                    if (res.data.generatedBy === "llm") {
+                      debateCtl.debate = { ...debateCtl.debate, act4Summary: res.data };
+                    }
+                    setDebateStatus(
+                      res.data.generatedBy === "llm"
+                        ? "本场辩驳已结束 · 第四幕 AI 思辨总结已生成。"
+                        : "本场辩驳已结束 · 已展示规则整理结论（可点击重试 AI 总结）。",
+                    );
+                    stageRef.showConclusion(res.data, {
+                      reasonText: endReason,
+                      debate: debateCtl.debate,
+                      onRetry: function () { loadAct4(0); },
+                      onSaveTape: saveCb,
+                    });
                   });
-                });
+                };
+                if (waitMs > 0) window.setTimeout(runRequest, waitMs);
+                else runRequest();
               };
-              loadAct4();
+              // 错开第 8 轮刚结束时后端 1500ms 最小调用间隔，提高首次自动命中 AI 总结的成功率
+              loadAct4(1700);
             }
           }
         }
