@@ -10,7 +10,7 @@ import {
   buildOwnerAnswer,
 } from "../debate.js";
 import { FALLACY_NAMES, TACTIC_MODULES, buildDebaterSystem } from "../fallacies.js";
-import { buildAuthorPersona, chatWithAuthor } from "../author.js";
+import { buildAuthorPersona, refineAuthorStance, chatWithAuthor } from "../author.js";
 
 // 读取真实样本帖，确保测试用的是契约里的真实字段而非编造数据
 const sample = JSON.parse(readFileSync(new URL("../../data/sample-posts.json", import.meta.url), "utf8"));
@@ -173,7 +173,7 @@ test("handleDebate health 返回 ok 与 template 模式", async () => {
   assert.ok(body.llm && typeof body.llm.calls === "number", "health 应暴露 LLM 调用计数");
 });
 
-test("handleDebate start 返回含 personas 的 Debate；round 追加一轮", async () => {
+test("handleDebate start 返回 Debate；模型不可用时 round 明确失败而不伪造发言", async () => {
   const startRes = mockRes();
   await handleDebate(mockReq({ posts, sourceContentId: "sample-answer-001" }), startRes, "/api/debate/start");
   assert.equal(startRes.statusCode, 200);
@@ -182,13 +182,13 @@ test("handleDebate start 返回含 personas 的 Debate；round 追加一轮", as
 
   const roundRes = mockRes();
   await handleDebate(mockReq({ debate, index: 1 }), roundRes, "/api/debate/round");
-  assert.equal(roundRes.statusCode, 200);
+  assert.equal(roundRes.statusCode, 503);
   const result = JSON.parse(roundRes.body);
-  assert.equal(result.round.index, 1);
-  assert.equal(result.debate.rounds.length, 1);
+  assert.equal(result.error.code, "model_unavailable");
+  assert.match(result.error.message, /本轮没有推进/u);
 });
 
-test("round 接受数字字符串 index；轮次对不上时给 hint 而不是报错", async () => {
+test("round 接受数字字符串 index；无模型时返回可重试失败而不是参数错误", async () => {
   const startRes = mockRes();
   await handleDebate(mockReq({ posts, sourceContentId: "sample-answer-001" }), startRes, "/api/debate/start");
   const debate = JSON.parse(startRes.body);
@@ -196,17 +196,16 @@ test("round 接受数字字符串 index；轮次对不上时给 hint 而不是�
   // 前端从 dataset / 输入框里拿到的是 "1"，不该被判成参数不合法
   const first = mockRes();
   await handleDebate(mockReq({ debate, index: "1" }), first, "/api/debate/round");
-  assert.equal(first.statusCode, 200);
+  assert.equal(first.statusCode, 503);
   const step1 = JSON.parse(first.body);
-  assert.equal(step1.round.index, 1);
-  assert.equal(step1.debate.hint, undefined, "轮次连续时不该有 hint");
+  assert.equal(step1.error.code, "model_unavailable", "数字字符串 index 应通过参数校验并进入模型路径");
 
   // 忘了把 debate 赋回去：rounds 还是 0，却能接着跑 → 只提示，不阻断
   const skipped = mockRes();
   await handleDebate(mockReq({ debate, index: 3 }), skipped, "/api/debate/round");
-  assert.equal(skipped.statusCode, 200);
+  assert.equal(skipped.statusCode, 503);
   const step3 = JSON.parse(skipped.body);
-  assert.match(step3.debate.hint, /debate/, "应提示 debate 没被赋回");
+  assert.equal(step3.error.code, "model_unavailable", "合法的非连续轮次仍进入生成路径，不因轮次差异伪造结果");
 });
 
 test("round 参数不对时报中文指路信息，不返回 500", async () => {
@@ -484,11 +483,75 @@ test("作者人格卡：全文进知识域、其他回答只取本次检索的�
   assert.ok(!persona.knowledge.others.some((row) => row.title === main.title && row.line === persona.knowledge.quotes[0].text));
   assert.ok(persona.limits.answerCount >= 1);
   assert.ok(persona.limits.othersFrom.length > 0);
-  assert.ok(persona.prompt.system.includes("这篇里没写"), "越界必须承认");
+  assert.ok(persona.prompt.system.includes("这块我没经历过"), "越界必须坦白，不补编");
 });
 
 test("作者人格卡：没有正文要明确报错，不能静默造一张空卡", () => {
   assert.throws(() => buildAuthorPersona({ post: { contentId: "x", summary: "" } }), /正文/);
+});
+
+test("AI 帖主观点概括：故事没有明确回答时，说明并从经历提炼通用观点", () => {
+  const post = {
+    contentId: "gta6-author",
+    title: "你给《GTA6》打几分？扣分项主要在哪？ - 星尘1996 的回答",
+    authorName: "星尘1996",
+    summary: "这游戏的有些基础交互实在让人疑惑所谓完美细节都哪儿来的，前面有个回答说的通缉问题就是一个。还有一个我两个人参加赛车比赛，分别获得一二名，结果结算只有一份奖金，不是这又不是网游或者手游，这点基础奖励还抠搜的啥意思啊？两个人做任务清据点说要交互有点过分了，但实际上另一个角色能给到的作用就是帮忙拿下包，还有就是开发出来的分流行动另一边自动脱战销账减轻玩家负担，另一个人倒是不算碍事，但也起不到多大作用。",
+  };
+  const persona = buildAuthorPersona({ post });
+  assert.match(persona.stance.claim, /帖主没有明确回答该问题/u);
+  assert.match(persona.stance.claim, /从经历可以提炼出的大致观点/u);
+  assert.match(persona.stance.claim, /赛车比赛/u);
+  assert.doesNotMatch(persona.stance.claim, /前面有个回答说/u);
+});
+
+test("AI 帖主观点概括：允许模型标明没有明确回答并给出有据推断", async () => {
+  const post = {
+    contentId: "gta6-author",
+    title: "你给《GTA6》打几分？扣分项主要在哪？ - 星尘1996 的回答",
+    summary: "前面有个回答说的通缉问题就是一个。还有一个我两个人参加赛车比赛，分别获得一二名，结果结算只有一份奖金。两个人做任务清据点说要交互有点过分了。",
+  };
+  const persona = buildAuthorPersona({ post });
+  const calls = [];
+  const result = await refineAuthorStance({
+    persona,
+    llm: async (payload) => {
+      calls.push(payload);
+      return JSON.stringify({
+        answer: "帖主没有明确回答该问题；但从经历可以提炼出的大致观点是：双人赛车只发一份奖金让他很不满。",
+        evidence: [
+          "前面有个回答说的通缉问题就是一个",
+          "还有一个我两个人参加赛车比赛，分别获得一二名，结果结算只有一份奖金",
+          "两个人做任务清据点说要交互有点过分了",
+        ],
+      });
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].user, /你给《GTA6》打几分/u);
+  assert.equal(result.claimSource, "model");
+  assert.equal(result.claim, "帖主没有明确回答该问题；但从经历可以提炼出的大致观点是：双人赛车只发一份奖金让他很不满。");
+  assert.equal(result.claimEvidence.length, 3);
+  assert.ok(result.claimEvidence.every((quote) => post.summary.includes(quote)));
+});
+
+test("AI 帖主观点概括：没有证据的明确分数仍退回有依据的通用推断", async () => {
+  const post = {
+    contentId: "gta6-author",
+    title: "你给《GTA6》打几分？扣分项主要在哪？",
+    summary: "这游戏的通缉问题让人疑惑，赛车比赛结算只有一份奖金。",
+  };
+  const persona = buildAuthorPersona({ post });
+  const result = await refineAuthorStance({
+    persona,
+    llm: async () => JSON.stringify({
+      answer: "我给这款游戏打8分，主要扣在通缉机制。",
+      evidence: ["这游戏的通缉问题让人疑惑"],
+    }),
+  });
+  assert.equal(result.claimSource, "rule_fallback");
+  assert.match(result.claim, /没有明确回答该问题/u);
+  assert.match(result.claim, /大致观点/u);
+  assert.doesNotMatch(result.claim, /8分/u);
 });
 
 test("和帖主对话：引用必须能在原文里找到，找不到要标出来", async () => {
@@ -512,6 +575,63 @@ test("和帖主对话：引用必须能在原文里找到，找不到要标出�
 
   const off = await chatWithAuthor({ persona, question: "在吗", llm: null });
   assert.equal(off.ok, false, "没有模型时要给降级信号");
+});
+
+test("和帖主对话：当前回答优先、画像与最近六条历史进入提示，超长回复只重写一次", async () => {
+  const persona = buildAuthorPersona({ post: posts[0], siblings: posts.slice(1, 3) });
+  const calls = [];
+  const longReply = "1. " + "我当时认真算过房租和现金流，后来才发现前期判断太乐观。".repeat(4);
+  const llm = async (payload) => {
+    calls.push(payload);
+    return calls.length === 1 ? longReply : "我当时认真算过房租和现金流，后来才发现前期判断太乐观。「建议先按房租」";
+  };
+  const history = Array.from({ length: 7 }, (_, index) => ({
+    role: index % 2 ? "author" : "user",
+    text: "历史第" + (index + 1) + "条",
+  }));
+  const result = await chatWithAuthor({
+    persona,
+    question: "我该先算哪笔账？",
+    history,
+    userProfile: "预算是20万元，最担心现金流",
+    llm,
+  });
+
+  assert.equal(calls.length, 2, "超长/列表腔只触发一次重写");
+  assert.ok(calls[0].user.includes(persona.knowledge.usedText), "当前回答正文必须作为首要依据");
+  assert.ok(calls[0].user.includes("预算是20万元"), "读者画像必须进入用户提示");
+  assert.ok(calls[0].user.includes("历史第2条") && !calls[0].user.includes("历史第1条"), "只注入最近六条历史");
+  assert.ok(calls[0].system.includes("可以自然说「我原文里写过」"), "允许自然提及原文");
+  assert.ok(result.ok);
+  assert.equal(result.shapeIssues.length, 0, "合格重写不应保留格式告警");
+  assert.equal(result.grounded, true);
+  assert.equal(result.collectible, true, "引用可核对且无其他告警的回复可以收藏");
+});
+
+test("和帖主对话：未引用不冒充已核实，超来源数字与前后矛盾均只标记不删回复", async () => {
+  const persona = buildAuthorPersona({ post: posts[0], siblings: [] });
+  const result = await chatWithAuthor({
+    persona,
+    question: "你当时的存款是多少？",
+    history: [{ role: "author", text: "我当时存款是50万元。" }],
+    llm: async () => "我当时存款只有30万元。",
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.grounded, null, "没有引文应标为未提供，而不是已核实");
+  assert.equal(result.citedStatus, "not_provided");
+  assert.equal(result.collectible, false, "没有可核对依据的回复不能当成已核实内容收藏");
+  assert.ok(result.unverifiedNumbers.includes("30万元"), "来源中没有的数字要标出");
+  assert.equal(result.consistencyWarnings.length, 1, "同一存款语境下与前文数字冲突应提示");
+  assert.equal(result.reply, "我当时存款只有30万元。", "提示只标记，不删除或改写模型回答");
+
+  const readerNumber = await chatWithAuthor({
+    persona,
+    question: "我准备了999万元，你有过类似经历吗？",
+    userProfile: "读者预算999万元",
+    llm: async () => "你提到的999万元是你的预算，我没有把它当成自己的经历。",
+  });
+  assert.deepEqual(readerNumber.unverifiedNumbers, [], "明确归属于读者画像的数字不应误报为答主编造");
 });
 
 // ---------- 用户参战：指定回复谁，被回复的人把用户的话切碎后打回来 ----------

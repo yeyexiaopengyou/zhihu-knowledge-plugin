@@ -1,13 +1,16 @@
 const THEME_KEY = "zhihu-knowledge-display-mode";
 const PROGRESS_KEY = "zhihu-knowledge-arcade-progress";
 /* 临时本地演示：小屋商店把金币当成无穷——兑换不检查、不扣除，界面仍显示已存余额。改 false 即恢复原扣费。 */
-const HUT_COINS_INFINITE_DEMO = true;
+/* Judge/public build: must be false. */
+const HUT_COINS_INFINITE_DEMO = false;
 const HUD_LEVEL_CAP = 30;
 const VIEW_MS = 420;
 const ARCADE_READ_MS = 520;
 const ARCADE_READ_RECENT_MS = 8000;
-const GATEWAY_ORIGIN = location.pathname.startsWith("/app/") &&
-  ["127.0.0.1", "localhost"].includes(location.hostname) ? location.origin : "http://127.0.0.1:3000";
+/* Same-origin when UI is served under /app/ (local OR public). Extension pages still use local gateway. */
+const GATEWAY_ORIGIN = location.pathname.startsWith("/app/")
+  ? location.origin
+  : "http://127.0.0.1:3000";
 const GATEWAY_TIMEOUT_MS = 8000;
 const WEB_SEARCH_LIMIT = 20;
 const SAMPLE_NOTE = "以下为示意问答，仅供联调界面和分身绑定来源，不是真实爬取的全文。";
@@ -2001,7 +2004,7 @@ async function gatewayGet(pathAndQuery) {
 
 // 辩驳（POST）用独立超时：后端单轮上限 15s，前端必须留出余量，
 // 否则 8s 就会 abort——请求被中断但服务端的模型调用照跑，token 白烧、界面报错。
-const POST_TIMEOUT_MS = 20000;
+const POST_TIMEOUT_MS = 80000;
 
 // POST 版中转站封装，供 /api/debate/* 使用。返回 { ok, status, code, data }，
 // 不抛异常：辩驳失败只影响辩驳那一块，不要把页面其他部分带崩。
@@ -2169,7 +2172,31 @@ function questionWasHit(post, question, factors) {
   return dims.some((value) => labels.has(value));
 }
 
+function officialSourceQueryForOption(label) {
+  const text = compactText(label || "");
+  if (!text) return "";
+  const planBase = compactText(questionnaireFlow?.plan?.base || "");
+  return [text, planBase].filter(Boolean).join(" ").slice(0, 300);
+}
+
 function otherOptionHits(post, question) {
+  const matched = post?.matching?.matchedQueries || [];
+  const angles = questionnaireFlow?.plan?.situationSourceAngles || [];
+  const official = question.others.filter((option) => {
+    const label = compactText(option.label || "");
+    if ([...label].length < 2) return false;
+    const query = officialSourceQueryForOption(label);
+    if (query && matched.includes(query)) return true;
+    // Prefer plan-provided sibling queries when present (same classification as 信源对照).
+    return angles.some((angle) => (
+      compactText(angle.label) === label
+      && !angle.selected
+      && angle.query
+      && matched.includes(angle.query)
+    ));
+  });
+  if (official.length) return official;
+  // Literal label-in-text fallback for non-source questions / older payloads.
   const hay = postSituationText(post).toLocaleLowerCase();
   if (!hay) return [];
   return question.others.filter((option) => {
@@ -2455,7 +2482,14 @@ function findTimeClaimSplit(posts) {
 }
 
 function noTimelineSplitReason(posts) {
+  const DAY = 86400000;
+  const now = Date.now();
   const dated = (posts || []).filter((post) => Date.parse(post.createTime || post.editTime || "") || 0);
+  const allRecent = dated.length > 0 && dated.every((post) => {
+    const t = Date.parse(post.createTime || post.editTime || "") || 0;
+    return t > 0 && (now - t) <= 60 * DAY;
+  });
+  if (allRecent) return "这些说法都还比较新，没有明显的新旧对照。";
   const span = dateRangeLabel(dated.length ? dated : posts) || yearSpan(dated.length ? dated : posts);
   return span ? `这批看法没有明显的新旧之别。时间跨度：${span}。` : "这批看法没有明显的新旧之别。";
 }
@@ -2514,7 +2548,9 @@ async function requestStance() {
 function stanceEmptyReason(data, pending) {
   if (pending) return "正在根据回答原文梳理争议点…";
   if (data?.status === "unavailable") return "暂时无法从原文核验立场，未生成分组。这次是核验失败，不是已经比过、得出同向结论。";
-  return "从原文还看不出可核验的两组对立观点，未硬切两侧。接口没有分开说明这是看法同向，还是材料不够。";
+  if (data?.reason === "same_direction") return "这批回答的看法大体同向，没有硬切成两侧。";
+  if (data?.reason === "insufficient") return "这批材料还不够判断出两组不同立场，没有硬切成两侧。";
+  return "从原文还看不出可核验的两组对立观点，未硬切两侧。";
 }
 function buildStanceContrast() {
   const data = stanceBatch?.data;
@@ -11448,7 +11484,8 @@ function debatePersonaById(debate, personaId) {
 function debateErrorText(res) {
   const code = res && res.code;
   if (code === "invalid_params") return (res.message && String(res.message).trim()) || "参数有误，请稍后再试。";
-  if (code === "timeout") return "模型响应慢，稍后再试";
+  if (code === "timeout") return "模型还在组织论点，本轮没有推进；可以重试这一轮。";
+  if (code === "model_unavailable" || code === "model_invalid_response") return "模型暂时没能完成发言，本轮没有推进；可以重试这一轮。";
   if (code === "rate_limited") return "太快了，缓一下";
   if (code === "budget_exhausted") return "当天额度用完，本轮按降级处理";
   if (code === "client_timeout" || code === "network_error") {
@@ -12236,7 +12273,7 @@ function syncDebateControls() {
     const start = root.querySelector(".debate-start");
     if (start) {
       start.disabled = busy && !isDebateModalOpen();
-      if (!busy) setText(start, ready && ((debateCtl.nextIndex || 1) > 1 || finished) ? "查看辩驳" : "发起辩驳");
+      if (!busy) setText(start.querySelector(":scope > .zhtan-magnet__inner") || start, ready && ((debateCtl.nextIndex || 1) > 1 || finished) ? "查看辩驳" : "发起辩驳");
     }
   }
   const modal = debateModal();
@@ -12266,7 +12303,7 @@ function setDebateBusy(busy, label) {
   const root = debateRoot();
   const btn = root && root.querySelector(".debate-start");
   if (btn) {
-    if (label && !isDebateModalOpen()) setText(btn, label);
+    if (label && !isDebateModalOpen()) setText(btn.querySelector(":scope > .zhtan-magnet__inner") || btn, label);
     if (!isDebateModalOpen()) btn.disabled = !!busy;
   }
   syncDebateControls();
@@ -12562,7 +12599,7 @@ async function playDebateRound(seq, startIndex) {
     updateDebateChrome();
     return;
   }
-  setDebateBusy(true, "推理中");
+  setDebateBusy(true, "正在组织论点");
   setDebateStatus("");
   try {
     // 第 1 轮开打前，若开局观点提炼仍在飞，先短等（上限 7 秒）让真实观点标签落地，
@@ -12579,10 +12616,6 @@ async function playDebateRound(seq, startIndex) {
     const cached = takeDebatePrefetch(index);
     let result = cached ? await cached.request : await requestDebateRound(seq, index);
     if (!debateIsCurrent(seq)) return;
-    if (cached && !result.ok && !result.stale) {
-      result = await requestDebateRound(seq, index);
-      if (!debateIsCurrent(seq)) return;
-    }
     const status = applyDebateRoundResult(seq, index, result);
     if (status === "ok" && debateCtl.autoplay && !debateCtl.finished) scheduleDebateAutoplay(seq);
   } finally {

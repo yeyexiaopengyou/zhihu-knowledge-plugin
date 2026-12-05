@@ -152,11 +152,10 @@ import { createLlmFromEnv, llmStats, getSharedLlm } from "./llm.js";
 // 交接给「收藏卡带」的那份总结在 ./digest.js：它属于对方的输入，不属于辩驳引擎
 import { buildDigest } from "./digest.js";
 import { buildOwnerAnswer, buildOwnerAnswerAsync, summarizeSelectedEntries } from "./owner.js";
-import { buildAuthorPersona, chatWithAuthor } from "./author.js";
+import { buildAuthorPersona, refineAuthorStance, chatWithAuthor } from "./author.js";
 
 const DEEP_ROUND_TOTAL = 8;
 const DEEP_HISTORY_WINDOW = 8;
-const DEEP_MAX_CONSECUTIVE_FALLBACKS = 3;
 
 function isDeepMode(debate) {
   return Boolean(debate && (debate.playMode === "deep" || debate.richDiscussion === true));
@@ -642,9 +641,9 @@ export function createDebateEngine({ llm = null } = {}) {
     };
   }
 
-  // 跑一轮：attacker 攻击 target，先把 target 上轮「真实」发言切成碎片，再造发言、盖章
+  // 跑一轮：attacker 攻击 target，先把 target 上轮「真实」发言切成碎片，再生成发言、盖章
   // options.fastStamps：跳过模型裁判，直接用确定性规则盖章（少一次调用，一轮约 1 秒）
-  // options.budgetMs  ：本轮总预算，到点必须交结果（超时就降级，绝不挂住）
+  // options.budgetMs  ：本轮模型等待预算；深度模式超时会报错且不推进轮次。
   async function runRound(debate, index, { fastStamps = false, budgetMs = ROUND_BUDGET_MS } = {}) {
     if (!debate || !Array.isArray(debate.personas) || debate.personas.length < 2) {
       throw new TypeError("runRound 需要一个含至少 2 个分身的 debate");
@@ -717,7 +716,7 @@ export function createDebateEngine({ llm = null } = {}) {
     };
     const speakerTarget = answerUser ? pseudoUser : target;
     const deep = isDeepMode(debate);
-    // 预算分配：深度模式不叫大模型裁判和盟友插话，95% 预算全留给辩手思考；旧模式维持七三分
+    // 辩手优先使用整轮等待预算；剩余部分不够时跳过可选裁判/盟友，不能改用规则拼发言。
     const startedAt = Date.now();
     const total = Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : (deep ? 12000 : ROUND_BUDGET_MS);
     const utterance = await makeUtterance({
@@ -725,7 +724,7 @@ export function createDebateEngine({ llm = null } = {}) {
       // 碎片就是从这一句切的：同一句既用来喂料，也用来判「有没有复述对方」
       opponentText: realText || firstQuote(target),
       scenario: debate.scenario || null,
-      budgetMs: deep ? Math.max(400, total - 200) : Math.max(200, Math.round(total * 0.7)),
+      budgetMs: Math.max(400, total - 1000),
       question: (debate.stance && debate.stance.proposition && debate.stance.proposition.question) || debate.topicQuery || "",
       replyToUser: answerUser,
     });
@@ -850,15 +849,6 @@ export function createDebateEngine({ llm = null } = {}) {
         round.hpVerdict = verdict.reason;
       }
     }
-    // 深度模式优雅收束：连续 3 轮模型失败降级时自动提前收束，不再机械刷屏
-    if (deep && utterance.synthetic && utterance.degraded) {
-      const recentRounds = [...history.slice(-(DEEP_MAX_CONSECUTIVE_FALLBACKS - 1)), round];
-      if (recentRounds.length >= DEEP_MAX_CONSECUTIVE_FALLBACKS &&
-        recentRounds.every((item) => item?.utterance?.synthetic && item?.utterance?.degraded)) {
-        round.earlyConverged = true;
-        round.hpOver = true;
-      }
-    }
     if (over || round.hpWinner || round.hpLoser || (deep && round.index >= effectiveTotal)) round.hpOver = true;
 
     // 只在真的降级时才带这个字段，正常轮次与改造前逐字段一致
@@ -899,7 +889,7 @@ export function createDebateEngine({ llm = null } = {}) {
       scenario: debate.scenario || null,
       // 真人提问时无条件给完整原话（D10）：碎片状态下去回一句，用户一眼看出没在回答他
       replyToUser: true,
-      budgetMs: deep ? Math.max(400, Math.round(total * 0.6)) : Math.max(200, Math.round(total * 0.7)),
+      budgetMs: Math.max(400, total - 1000),
     });
     const left = total - (Date.now() - startedAt);
     const judgeBudget = Math.max(0, Math.min(Math.round(total * 0.3), left));
@@ -1724,14 +1714,11 @@ function firstQuote(persona) {
   return persona.quotes?.[0]?.text || persona.belief || "";
 }
 
-// 一轮的时间预算：生成发言 + 裁判盖章都必须在预算内交出结果。
-// 为什么要它：模型单次实测约 1 秒，但抖动时一次调用就能拖到 8 秒，而 llm 层还有一次重试，
-// 于是「一轮」最坏可能 16 秒+ → 直接撞上服务端 15 秒上限，用户拿到 504 又一个字都看不到。
-// 有了预算，最坏情况是「本轮降级成模板发言 / 本轮不盖章」，但一定返回。
-const ROUND_BUDGET_MS = 9000;
+// 一轮允许模型充分组织论点；到时仍未完成就报错并保留当前轮次，不生成替代发言。
+const ROUND_BUDGET_MS = 60000;
 
-// 给 Promise 套一个截止时间；超时/失败都不抛，统一返回 { timedOut, value }
-function withDeadline(promise, ms) {
+// 给 Promise 套一个截止时间；超时时取消底层请求，避免后台继续消耗额度。
+function withDeadline(promise, ms, onTimeout = null) {
   if (!Number.isFinite(ms) || ms <= 0) {
     return promise.then((value) => ({ timedOut: false, value }), () => ({ timedOut: false, value: null }));
   }
@@ -1740,6 +1727,7 @@ function withDeadline(promise, ms) {
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
+      try { onTimeout?.(); } catch {}
       resolve({ timedOut: true, value: null });
     }, ms);
     promise.then(
@@ -1809,6 +1797,8 @@ export function buildDiscussionMessages({
   const targetName = target?.name || "对方";
   const targetPoint = String(targetFull || "").trim().slice(0, 260);
   const axisHint = contradictionAxis ? `紧扣核心矛盾「${contradictionAxis}」，` : "";
+  const currentStance = String(attacker?.headline || attacker?.claim || attacker?.belief || attacker?.stanceLabel || "").trim();
+  const campLabel = String(attacker?.camp || attacker?.stanceLabel || "本方").trim();
   let turnPrompt;
   if (replyToUser) {
     turnPrompt = `读者刚刚直接向你追问：「${targetPoint}」。请${axisHint}站在你的独立视角正面回答他的核心顾虑，结合现实逻辑帮他把账算透，75–150 字自然口语，直接输出发言纯文本。`;
@@ -1817,51 +1807,11 @@ export function buildDiscussionMessages({
   } else {
     turnPrompt = `现在轮到你回应 ${targetName}。对方刚刚的论点是：「${targetPoint}」。请${axisHint}按本轮阶段【${activeStage.name}】推进：${activeStage.goal} 要求：跳出原帖字面用你自己的视角深度推理，不要复述原帖或前面说过的话，75–150 字自然口语，直接输出发言纯文本。`;
   }
+  if (currentStance) {
+    turnPrompt += `\n\n【本轮立场校准】你代表「${campLabel}」，当前主张是：「${currentStance}」。这轮可以承认对方的局部事实，但你的反驳必须继续推出或维护这条主张；不要用会支持对方结论的论据。只有确实被具体理由说服时，才先明确承认哪一点改变了判断，再清楚修正立场。发出前检查是否出现隐性换边或自相矛盾。`;
+  }
   pushRole("user", turnPrompt);
   return messages;
-}
-
-function buildDeepFallbackUtterance({ attacker, debate = null, stage = null, degraded = "llm_unavailable" }) {
-  const activeStage = stage || stageForDeepRound(1, debate?.roundTotal || DEEP_ROUND_TOTAL);
-  const rawSummary = String(attacker?.source?.summary || "").replace(/\r?\n+/gu, "。");
-  const sentences = cleanSentences(splitSentences(rawSummary))
-    .map((s) => s.trim())
-    .filter((s) => s.length >= 16);
-  const ledger = roundLedger(debate);
-  // 尽量挑没展示过的完整原帖句子，并附带后一句上下文（总长控制在 140 字以内）
-  let excerpt = "";
-  for (let i = 0; i < sentences.length; i += 1) {
-    const candidate = sentences[i];
-    if ((ledger.ammo[candidate] || 0) > 0) continue;
-    const next = sentences[i + 1] && (candidate.length + sentences[i + 1].length <= 135)
-      ? `${candidate}。${sentences[i + 1]}` : candidate;
-    excerpt = next.replace(/[。！？]+$/u, "") + "。";
-    break;
-  }
-  if (!excerpt) {
-    const fallbackBase = String(attacker?.neverYield || attacker?.belief || sentences[0] || "可点击原帖查看完整论述").trim();
-    excerpt = `${fallbackBase.replace(/[。！？]+$/u, "")}。`;
-  }
-  return {
-    tactic: activeStage.name,
-    targetFallacy: "无",
-    act: activeStage.act,
-    text: excerpt,
-    guessedClaim: "",
-    restatement: `${String(attacker?.headline || attacker?.claim || attacker?.belief || "").replace(/[。！？]+$/u, "")}。`,
-    synthetic: true,
-    generatedBy: "excerpt",
-    mode: "deep",
-    degraded,
-    ammoUsed: excerpt,
-    cuttable: excerpt,
-    sourceCitation: {
-      contentId: String(attacker?.source?.contentId || ""),
-      title: String(attacker?.source?.title || ""),
-      url: String(attacker?.source?.url || ""),
-      authorName: String(attacker?.authorInfo?.name || ""),
-    },
-  };
 }
 
 async function makeDeepUtterance({
@@ -1873,19 +1823,24 @@ async function makeDeepUtterance({
     || lastRealUtteranceTextSafe(target)
     || target?.belief
     || (target?.quotes || []).map((quote) => quote.text).join(" ");
-  if (typeof llm !== "function") {
-    return buildDeepFallbackUtterance({ attacker, debate, stage, degraded: "llm_unavailable" });
-  }
+  if (typeof llm !== "function") throw new HttpError(503, "model_unavailable", "模型暂时不可用，本轮没有推进，请重试");
   const messages = buildDiscussionMessages({
     debate, attacker, target, targetFull, stage, replyToUser, scenario, question,
   });
-  const askOnce = (budget) => withDeadline(llm({
-    system: messages[0].content,
-    user: messages[messages.length - 1].content,
-    messages,
-    temperature: 0.85,
-    maxTokens: 450,
-  }), budget);
+  const askOnce = (budget) => {
+    const controller = new AbortController();
+    return withDeadline(llm({
+      system: messages[0].content,
+      user: messages[messages.length - 1].content,
+      messages,
+      temperature: 0.85,
+      maxTokens: 450,
+      timeoutMs: Math.max(1000, budget - 250),
+      queueWaitMs: Math.min(10000, Math.max(0, budget - 1000)),
+      maxAttempts: 1,
+      signal: controller.signal,
+    }), budget, () => controller.abort());
+  };
 
   const startedAsk = Date.now();
   let outcome = await askOnce(budgetMs);
@@ -1896,15 +1851,11 @@ async function makeDeepUtterance({
     retried = true;
   }
   const retriedMark = retried ? { retried: true } : {};
-  if (outcome.timedOut) {
-    return { ...buildDeepFallbackUtterance({ attacker, debate, stage, degraded: "utterance_timeout" }), ...retriedMark };
-  }
+  if (outcome.timedOut) throw new HttpError(504, "timeout", "模型仍在组织论点，本轮没有推进，请稍后重试");
   const parsed = parseDeepDebaterAnswer(outcome.value, { maxChars: 220 });
   if (!parsed.ok) {
-    return {
-      ...buildDeepFallbackUtterance({ attacker, debate, stage, degraded: parsed.reason ? `deep_${parsed.reason}` : "llm_unavailable" }),
-      ...retriedMark,
-    };
+    if (parsed.reason === "empty") throw new HttpError(503, "model_unavailable", "模型暂时没有完成发言，本轮没有推进，请重试");
+    throw new HttpError(502, "model_invalid_response", "模型没有生成可用发言，本轮没有推进，请重试");
   }
   return {
     tactic: stage.name,
@@ -1951,8 +1902,7 @@ async function makeUtterance({ attacker, target, received, index, llm, debate = 
   // 靶词只从对方**真实那句**里抽（壳句是拼的，里面的词不是他的观点），
   // 但按轮次在「前 3 个不同的词」之间轮换，避免整局只怼一个词。
   const hook = extractOpponentHook(targetFull || (received.fragments || []).join(""), ownText);
-  // 弹药 = 原帖里的真话（规则切、0 调用）。模型和兜底共用同一份挑选结果：
-  // 谁真的用上了就记回 round.ammoUsed，两套账才不会打架（下一轮据此避重复）。
+  // 弹药 = 原帖里的真话（规则切、0 调用）。模型和兜底共用同一份挑选结果。
   const ammoList = pickAmmo(attacker, { targetText: targetFull, hook, debate });
   const fallback = buildFallbackUtterance({ attacker, received, hook, ammoList, debate });
   const meta = { tactic: tactic.name, targetFallacy: tactic.fallacy };
@@ -1968,14 +1918,13 @@ async function makeUtterance({ attacker, target, received, index, llm, debate = 
   let outcome = await askOnce(budgetMs);
   let retried = false;
   // 429 是「2.5 秒内快速空回」：这种情况值得立刻重打一次（等 1.5/3 秒退避的是 llm.js 内部的事）。
-  // 超时、预算不够、重试次数用光都不重打——宁可降级，也不让用户干等。
+  // 超时、预算不够、重试次数用光都不重打；快速空回可按账本规则再试一次。
   if (shouldRetryUtterance({ outcome, elapsedMs: Date.now() - startedAsk, debate, index })) {
     const left = Math.max(1200, Math.min(RETRY_MAX_BUDGET_MS, budgetMs - (Date.now() - startedAsk)));
     outcome = await askOnce(left);
     retried = true;
   }
   const retriedMark = retried ? { retried: true } : {};
-  // 超预算：本轮用兜底句先交出去（界面不会卡住），并标记降级原因，供 UI 决定是否轻提示
   if (outcome.timedOut) return { ...fallback, ...meta, ...retriedMark, degraded: "utterance_timeout" };
   try {
     const parsed = parseDebaterAnswer(outcome.value);
@@ -1986,7 +1935,6 @@ async function makeUtterance({ attacker, target, received, index, llm, debate = 
     if (polished.reason === "meta_talk") return { ...fallback, ...meta, ...retriedMark, degraded: "meta_talk" };
     // 统一长度闸：用户要的是「一句话顶回去」，不是分析报告（45 → 50 字）
     const text = clampUtterance(polished.ok ? polished.text : parsed.say, UTTERANCE_MAX);
-    // 质检对模型句和兜底句是同一套（用户硬约束：降级出来的句子也要被审）
     const audit = auditSay(text);
     if (!audit.ok) return { ...fallback, ...meta, ...retriedMark, degraded: `quality_${audit.reason}` };
     // 不许复述对方原话（发言合同第 2 条）：与对方整句连续重合 > 8 字就作废、走兜底。
@@ -2008,7 +1956,7 @@ async function makeUtterance({ attacker, target, received, index, llm, debate = 
       synthetic: false,
     };
   } catch {
-    return { ...fallback, ...meta }; // 不吞异常：模型故障时明确降级到兜底句
+    return { ...fallback, ...meta };
   }
 }
 
@@ -2636,7 +2584,7 @@ async function stampFallacies(utterance, debate, targetId, llm, received = null,
 // 请求体上限 256KB（真实帖子的 summary 是千字级，5 篇约 18KB，4KB 会把正常请求打成 413）；
 // 单次处理 15 秒超时。
 const BODY_LIMIT = 256 * 1024; // 256KB
-const TIME_LIMIT_MS = 15 * 1000; // 15 秒
+const TIME_LIMIT_MS = 70 * 1000; // 给慢模型留出完整思考时间；超时只报错，不生成替代发言。
 
 // 引擎延迟创建：server.js 先 import 本模块、之后才 loadBackendEnv()，
 // 所以模块顶层读环境变量一定是空的。这里改成第一次请求时才读。
@@ -2653,7 +2601,7 @@ export { createLlmFromEnv, llmStats };
 // 本文件只留辩驳引擎；这里转出，既有调用方与测试不用改。
 export { buildDigest };
 export { buildOwnerAnswer, buildOwnerAnswerAsync, summarizeSelectedEntries };
-export { buildAuthorPersona, chatWithAuthor };
+export { buildAuthorPersona, refineAuthorStance, chatWithAuthor };
 
 export async function handleDebate(req, res, route) {
   try {
@@ -2791,8 +2739,8 @@ async function dispatch(route, payload) {
     const round = await getEngine().runRound(debate, roundIndex, {
       // stampsMode: "fast" 不调模型裁判、用规则盖章，一轮约 1 秒；默认 "model"（召回更好）
       fastStamps: payload.stampsMode === "fast",
-      // 客户端可收紧本轮预算，但不许放大到超过服务端 15 秒上限
-      budgetMs: Math.min(Math.max(Math.round(Number(payload.budgetMs) || 0), 0), 12000) || undefined,
+      // 客户端可收紧本轮预算；服务端允许最多等待 60 秒。
+      budgetMs: Math.min(Math.max(Math.round(Number(payload.budgetMs) || 0), 0), ROUND_BUDGET_MS) || undefined,
     });
     const priorRounds = Array.isArray(debate.rounds) ? debate.rounds : [];
     const next = { ...debate, rounds: [...priorRounds, round] };
@@ -2807,9 +2755,11 @@ async function dispatch(route, payload) {
     return { round, debate: next };
   }
   if (route === "/api/debate/author") {
-    // AI 帖主：作者人格卡（全文 + 本次检索里同一作者的其他回答摘要）
+    // AI 帖主：把知乎问题与当前回答一起提炼为可核对的直接观点；模型不可用时走贴题规则兜底。
     const { post, siblings } = payload || {};
-    return buildAuthorPersona({ post, siblings: Array.isArray(siblings) ? siblings : [] });
+    const persona = buildAuthorPersona({ post, siblings: Array.isArray(siblings) ? siblings : [] });
+    persona.stance = await refineAuthorStance({ persona, llm: getSharedLlm(), budgetMs: 7000 });
+    return persona;
   }
   if (route === "/api/debate/author/chat") {
     // 与这个角色对话/辩论：1 次模型调用，答案必须落在原文里
@@ -2915,7 +2865,7 @@ function parseJson(body) {
   }
 }
 
-// 给任意 Promise 加 15 秒超时，超时抛 504
+// 给任意 Promise 加总请求截止时间，超时抛 504。
 function withTimeout(promise, ms) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new HttpError(504, "timeout", "处理超时，请稍后重试")), ms);

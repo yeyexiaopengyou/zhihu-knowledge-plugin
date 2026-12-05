@@ -129,20 +129,56 @@ test("深度圆桌 8 轮全流程：单局恰好 8 次辩手调用（0 盟友、
   assert.equal(debate.rounds[7].hpOver, true, "第 8 轮结束时标记收尾");
 });
 
-test("深度模式优雅降级：不用 ATTACK_SHELLS 句壳，连续 3 轮失败自动 earlyConverged 提前收束", async () => {
+test("深度模式模型不可用时不拼原文兜底，也不写入或推进回合", async () => {
   const failingLlm = async () => null;
   const engine = createDebateEngine({ llm: failingLlm });
-  let debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner", playMode: "deep" });
+  const debate = engine.createDebate({ posts: POSTS, sourceContentId: "owner", playMode: "deep" });
 
-  for (let i = 1; i <= 3; i += 1) {
-    const round = await engine.runRound(debate, i);
-    assert.equal(round.utterance.synthetic, true);
-    assert.equal(round.utterance.generatedBy, "excerpt");
-    assert.ok(!/你把.+说死了|光拿.+说事没用|聊.+之前先看现实/.test(round.utterance.text), `不应出现旧版机械句壳：${round.utterance.text}`);
-    debate = { ...debate, rounds: [...debate.rounds, round] };
-  }
-  assert.equal(debate.rounds[2].earlyConverged, true, "连续 3 轮降级应自动 earlyConverged 提前收束");
-  assert.equal(debate.rounds[2].hpOver, true);
+  await assert.rejects(
+    () => engine.runRound(debate, 1),
+    (error) => error.code === "model_unavailable" && /本轮没有推进/u.test(error.message),
+  );
+  assert.deepEqual(debate.rounds, [], "失败时原 debate 不应被追加任何规则拼接的发言");
+});
+
+test("深度模式用户追问超时只返回错误，不退成摘要摘录或伪造答复", async () => {
+  let callSignal = null;
+  const hang = ({ signal }) => {
+    callSignal = signal;
+    return new Promise(() => {});
+  };
+  const engine = createDebateEngine({ llm: hang });
+  const debate = {
+    playMode: "deep",
+    roundTotal: 8,
+    rounds: [],
+    personas: [
+      {
+        personaId: "p1", name: "有条件裸辞", headline: "存款能覆盖全家开销时才考虑裸辞",
+        source: { contentId: "source-1", title: QUESTION, summary: "存款要能覆盖全家开销。" },
+        quotes: [],
+      },
+      {
+        personaId: "p2", name: "谨慎裸辞", headline: "只有20万存款时不要轻易裸辞",
+        source: { contentId: "source-2", title: QUESTION, summary: "只有20万存款时不要轻易裸辞。" },
+        quotes: [],
+      },
+    ],
+    corpus: [
+      { contentId: "source-1", text: "你的存款能不能覆盖全家（包括房贷、孩子教育、日常开销）至少12-18个月？" },
+    ],
+  };
+  await assert.rejects(
+    () => engine.runUserTurn(debate, {
+      text: "原文里12到18个月的依据是什么？请告诉我写的那句话。",
+      replyTo: "p1",
+      index: 1,
+      budgetMs: 600,
+    }),
+    (error) => error.code === "timeout" && /本轮没有推进/u.test(error.message),
+  );
+  assert.equal(callSignal?.aborted, true, "外层预算到期时应取消底层模型调用");
+  assert.deepEqual(debate.rounds, [], "超时不得提交用户轮或摘要兜底回答");
 });
 
 test("第四幕 AI 思辨总结：1 次模型调用产出 4 块结构化洞察并锚定真实原帖，同步接通 digest", async () => {
