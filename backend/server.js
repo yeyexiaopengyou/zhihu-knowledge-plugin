@@ -174,6 +174,113 @@ function json(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
+function wantsOAuthCallbackHtml(req) {
+  return String(req.headers["sec-fetch-dest"] || "").toLowerCase() === "document";
+}
+
+function escapeCallbackHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function oauthCallbackReasonText(reason) {
+  switch (String(reason || "")) {
+    case "oauth_not_configured":
+      return "本机还没配置知乎 OAuth 应用凭证，请先在 backend/.env 填好应用信息。";
+    case "invalid_oauth_state":
+      return "这次登录状态已失效，请回到知探重新点「连接知乎账户」。";
+    case "permission_denied":
+      return "你取消了授权，或未授予所需权限。可以关闭本页，再在知探里重试。";
+    case "auth_error":
+      return "授权没有完成。请关闭本页，回到知探再试一次。";
+    case "missing_credentials":
+      return "中转站缺少知乎数据接口密钥，暂时读不到账户资料。";
+    case "rate_or_quota_limited":
+    case "quota_exhausted":
+      return "知乎接口暂时限流，请稍后再试。";
+    case "timeout":
+    case "network_error":
+      return "连知乎开放平台超时或网络异常，请稍后再试。";
+    default:
+      return reason ? "授权没有完成，请回到知探重试。" : "授权没有完成，请回到知探重试。";
+  }
+}
+
+function renderOAuthCallbackHtml(result) {
+  const ok = Boolean(result && result.authenticated && result.sessionId);
+  const sessionId = ok ? String(result.sessionId) : "";
+  const user = ok && result.user && typeof result.user === "object" ? result.user : null;
+  const reason = result && result.meta ? result.meta.fallbackReason : "";
+  const payload = {
+    source: "zhitan-zhihu-auth",
+    authenticated: ok,
+    sessionId: sessionId || null,
+    user: user ? {
+      name: String(user.name || ""),
+      avatar: String(user.avatar || ""),
+      headline: String(user.headline || ""),
+    } : null,
+    fallbackReason: reason || null,
+  };
+  const title = ok ? "知乎账户已连接" : "未能连接知乎账户";
+  const lead = ok
+    ? `已连接${user && user.name ? " 「" + String(user.name) + "」" : ""}。可以关闭本页，回到知探账户页查看公开收藏夹。`
+    : oauthCallbackReasonText(reason);
+  const safePayload = JSON.stringify(payload).replace(/</g, "\u003c");
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeCallbackHtml(title)}</title>
+  <style>
+    body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f7f3ea;color:#1f2a24;font:16px/1.6 system-ui,sans-serif;padding:24px}
+    .card{max-width:28rem;background:#fffdf8;border:1px solid #e5dcc8;border-radius:16px;padding:24px 22px;box-shadow:0 10px 30px rgba(40,30,10,.06)}
+    h1{margin:0 0 10px;font-size:1.25rem}
+    p{margin:0 0 14px;color:#5b645e}
+    button{appearance:none;border:0;border-radius:999px;padding:.7rem 1.1rem;background:#1772f6;color:#fff;font-weight:600;cursor:pointer}
+    .hint{margin-top:12px;font-size:13px;color:#8590a6}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>${escapeCallbackHtml(title)}</h1>
+    <p>${escapeCallbackHtml(lead)}</p>
+    <button type="button" id="close-btn">关闭本页</button>
+    <p class="hint">知探只会留下本地会话号，不会把知乎令牌交给页面。</p>
+  </main>
+  <script>
+    (function () {
+      var payload = ${safePayload};
+      try {
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage(payload, "*");
+        }
+      } catch (err) {}
+      var btn = document.getElementById("close-btn");
+      if (btn) btn.addEventListener("click", function () {
+        try { window.close(); } catch (err) {}
+        document.body.insertAdjacentHTML("beforeend", "<p class=\"hint\">若页面没有自动关闭，请手动关掉这个标签页。</p>");
+      });
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+function sendOAuthCallback(req, res, result) {
+  if (wantsOAuthCallbackHtml(req)) {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(renderOAuthCallbackHtml(result));
+    return;
+  }
+  json(res, 200, result);
+}
+
 export function createApiServer({ config = readConfig(), service, webService, userAuthService } = {}) {
   const postsService = service || createPostsService({
     officialClient: createOfficialClient(config),
@@ -314,7 +421,7 @@ export function createApiServer({ config = readConfig(), service, webService, us
         if (oauthError) {
           const status = authService.getStatus("");
           const reason = oauthError.toLowerCase() === "access_denied" ? "permission_denied" : "auth_error";
-          json(res, 200, {
+          sendOAuthCallback(req, res, {
             authenticated: false,
             sessionId: null,
             user: null,
@@ -340,7 +447,7 @@ export function createApiServer({ config = readConfig(), service, webService, us
           if (result.authenticated && result.sessionId) {
             setSessionCookie(res, result.sessionId, result.meta.expiresInSeconds);
           }
-          json(res, 200, result);
+          sendOAuthCallback(req, res, result);
         }
       } else if (route === "/api/user/profile") {
         assertAllowedParams(url.searchParams, ["refresh"]);
