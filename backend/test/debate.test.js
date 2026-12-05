@@ -484,7 +484,7 @@ test("作者人格卡：全文进知识域、其他回答只取本次检索的�
   assert.ok(!persona.knowledge.others.some((row) => row.title === main.title && row.line === persona.knowledge.quotes[0].text));
   assert.ok(persona.limits.answerCount >= 1);
   assert.ok(persona.limits.othersFrom.length > 0);
-  assert.ok(persona.prompt.system.includes("这篇里没写"), "越界必须承认");
+  assert.ok(persona.prompt.system.includes("这块我没经历过"), "越界必须坦白，不补编");
 });
 
 test("作者人格卡：没有正文要明确报错，不能静默造一张空卡", () => {
@@ -512,6 +512,63 @@ test("和帖主对话：引用必须能在原文里找到，找不到要标出�
 
   const off = await chatWithAuthor({ persona, question: "在吗", llm: null });
   assert.equal(off.ok, false, "没有模型时要给降级信号");
+});
+
+test("和帖主对话：当前回答优先、画像与最近六条历史进入提示，超长回复只重写一次", async () => {
+  const persona = buildAuthorPersona({ post: posts[0], siblings: posts.slice(1, 3) });
+  const calls = [];
+  const longReply = "1. " + "我当时认真算过房租和现金流，后来才发现前期判断太乐观。".repeat(4);
+  const llm = async (payload) => {
+    calls.push(payload);
+    return calls.length === 1 ? longReply : "我当时认真算过房租和现金流，后来才发现前期判断太乐观。「建议先按房租」";
+  };
+  const history = Array.from({ length: 7 }, (_, index) => ({
+    role: index % 2 ? "author" : "user",
+    text: "历史第" + (index + 1) + "条",
+  }));
+  const result = await chatWithAuthor({
+    persona,
+    question: "我该先算哪笔账？",
+    history,
+    userProfile: "预算是20万元，最担心现金流",
+    llm,
+  });
+
+  assert.equal(calls.length, 2, "超长/列表腔只触发一次重写");
+  assert.ok(calls[0].user.includes(persona.knowledge.usedText), "当前回答正文必须作为首要依据");
+  assert.ok(calls[0].user.includes("预算是20万元"), "读者画像必须进入用户提示");
+  assert.ok(calls[0].user.includes("历史第2条") && !calls[0].user.includes("历史第1条"), "只注入最近六条历史");
+  assert.ok(calls[0].system.includes("可以自然说「我原文里写过」"), "允许自然提及原文");
+  assert.ok(result.ok);
+  assert.equal(result.shapeIssues.length, 0, "合格重写不应保留格式告警");
+  assert.equal(result.grounded, true);
+  assert.equal(result.collectible, true, "引用可核对且无其他告警的回复可以收藏");
+});
+
+test("和帖主对话：未引用不冒充已核实，超来源数字与前后矛盾均只标记不删回复", async () => {
+  const persona = buildAuthorPersona({ post: posts[0], siblings: [] });
+  const result = await chatWithAuthor({
+    persona,
+    question: "你当时的存款是多少？",
+    history: [{ role: "author", text: "我当时存款是50万元。" }],
+    llm: async () => "我当时存款只有30万元。",
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.grounded, null, "没有引文应标为未提供，而不是已核实");
+  assert.equal(result.citedStatus, "not_provided");
+  assert.equal(result.collectible, false, "没有可核对依据的回复不能当成已核实内容收藏");
+  assert.ok(result.unverifiedNumbers.includes("30万元"), "来源中没有的数字要标出");
+  assert.equal(result.consistencyWarnings.length, 1, "同一存款语境下与前文数字冲突应提示");
+  assert.equal(result.reply, "我当时存款只有30万元。", "提示只标记，不删除或改写模型回答");
+
+  const readerNumber = await chatWithAuthor({
+    persona,
+    question: "我准备了999万元，你有过类似经历吗？",
+    userProfile: "读者预算999万元",
+    llm: async () => "你提到的999万元是你的预算，我没有把它当成自己的经历。",
+  });
+  assert.deepEqual(readerNumber.unverifiedNumbers, [], "明确归属于读者画像的数字不应误报为答主编造");
 });
 
 // ---------- 用户参战：指定回复谁，被回复的人把用户的话切碎后打回来 ----------

@@ -555,7 +555,7 @@
         entries.push({ text: quote.text, label: "原话 · " + (persona.identity.name || "答主"), url: persona.source.url || "" });
       });
       (conversation || []).forEach(function (turn) {
-        if (turn.role !== "author" || !turn.text || turn.grounded === false) return;
+        if (turn.role !== "author" || !turn.text || turn.collectible !== true) return;
         entries.push({ text: turn.text, label: "对话 · 按原文回答", url: "" });
       });
       if (!entries.length) {
@@ -599,7 +599,8 @@
       var bubble = el("p", "owner-bubble " + (role === "user" ? "is-user" : "is-author"));
       text(bubble, content);
       if (warn) {
-        var tip = text(el("i", "owner-bubble-warn"), "（这句引文在原文里找不到，谨慎看）");
+        var warning = typeof warn === "string" ? warn : "这句引文在当前回答里找不到，谨慎看";
+        var tip = text(el("i", "owner-bubble-warn"), "（" + warning + "）");
         bubble.appendChild(tip);
       }
       log.appendChild(bubble);
@@ -618,7 +619,7 @@
       setControlText(send, "…");
       var req = (typeof gatewayPost === "function")
         ? gatewayPost("/api/debate/author/chat", {
-          persona: currentAuthor, question: question, history: history.slice(-6),
+          persona: currentAuthor, question: question, history: history.slice(-7),
           // 这位读者填过的问卷摘要：帖主回答要针对他的条件，而不是泛泛而谈
           userProfile: window.__zhitanUserProfile || "",
         })
@@ -632,9 +633,14 @@
           return;
         }
         var data = res.data || {};
-        pushBubble("author", data.reply || "", data.grounded === false);
+        var warnings = [];
+        if (data.grounded === false) warnings.push("引文无法在当前回答中核实");
+        if (Array.isArray(data.unverifiedNumbers) && data.unverifiedNumbers.length) warnings.push("有数字无法在当前材料中核实");
+        if (Array.isArray(data.consistencyWarnings) && data.consistencyWarnings.length) warnings.push("数字可能与前面说法不一致");
+        if (Array.isArray(data.shapeIssues) && data.shapeIssues.length) warnings.push("回复格式仍不符合简短聊天要求");
+        pushBubble("author", data.reply || "", warnings.join("；"));
         history.push({ role: "author", text: data.reply || "" });
-        if (data.reply) conversation.push({ role: "author", text: data.reply, grounded: data.grounded !== false });
+        if (data.reply) conversation.push({ role: "author", text: data.reply, grounded: data.grounded, collectible: data.collectible === true });
         if (window.ZhitanTapes) window.ZhitanTapes.author(history);
       });
     }
