@@ -6178,7 +6178,62 @@ body[data-view="hut"] #pet {
    （房间边框 / 墙 / 地板 / 窗 / 柜子整套都在那里，别在这里只改一半）。 */
 
 [data-theme="dark"][data-surface="app"] .hut-room {
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  background: #1b2024;
+  border: 1px solid #2f393d;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+}
+
+[data-theme="dark"][data-surface="app"] .hut-wall {
+  background: linear-gradient(180deg, #242b30 0%, #1c2226 100%);
+}
+
+[data-theme="dark"][data-surface="app"] .hut-floor {
+  background: repeating-linear-gradient(
+    90deg,
+    #2f2720 0 46px,
+    #27201a 46px 48px,
+    #332a22 48px 94px,
+    #241d18 94px 96px
+  );
+  box-shadow: inset 0 8px 16px rgba(0, 0, 0, 0.36);
+}
+
+[data-theme="dark"][data-surface="app"] .hut-floor::before {
+  background: #3c3228;
+  border-top-color: #4d4034;
+  box-shadow: 0 2px 0 rgba(255, 255, 255, 0.06);
+}
+
+[data-theme="dark"][data-surface="app"] .hut-window {
+  background: #131e2c;
+  border-color: #3d3732;
+  box-shadow:
+    0 0 0 3px #2b2622,
+    0 10px 0 #3c3228,
+    0 14px 18px rgba(0, 0, 0, 0.42);
+}
+
+[data-theme="dark"][data-surface="app"] .hut-window-glass {
+  background: linear-gradient(180deg, #101926 0%, #1b2c40 58%, #24384f 100%);
+  box-shadow: inset 0 0 0 2px rgba(180, 210, 240, 0.14);
+}
+
+[data-theme="dark"][data-surface="app"] .hut-window-glass::before,
+[data-theme="dark"][data-surface="app"] .hut-window-glass::after {
+  background: #3d3732;
+}
+
+[data-theme="dark"][data-surface="app"] .hut-cabinet {
+  background: #342b23;
+  border-color: #4b3e32;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.08),
+    0 8px 18px rgba(0, 0, 0, 0.38);
+}
+
+[data-theme="dark"][data-surface="app"] .hut-shelf {
+  border-bottom-color: #4b3e32;
+  background: rgba(255, 240, 220, 0.05);
 }
 
 /* 看山小屋入口收进「连接知乎账户」那张大卡里，不再单独占一张。 */
@@ -6225,6 +6280,9 @@ body[data-view="hut"] #pet {
 }
 
 .hut-coins {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   left: 64%;
   top: 8%;
   padding: 6px 12px;
@@ -6240,6 +6298,7 @@ body[data-view="hut"] #pet {
 }
 
 .hut-coin-dot {
+  display: inline-block;
   width: 14px;
   height: 14px;
   border-radius: 50%;
@@ -8369,4 +8428,353 @@ body[data-view="hut"] #pet {
     inset 0 2px 0 rgba(0, 240, 255, 0.14),
     6px 6px 0 var(--ink);
   pointer-events: none;
+}
+
+/* ==========================================================================
+   聚光灯式新手引导（零侵入纯前端附加层，仅作用于 .zt-tour-* 节点）
+   三套主题与入口页自动适配，绝不修改任何原版 UI 规则。
+   ========================================================================== */
+.zt-tour-root {
+  /* 简约模式：对齐最新知乎白底 + 知乎蓝 #1772f6 */
+  --zt-backdrop: rgba(15, 23, 42, 0.58);
+  --zt-ring: #1772f6;
+  --zt-ring-glow: rgba(23, 114, 246, 0.36);
+  --zt-card-bg: #ffffff;
+  --zt-card-border: #d6e6ff;
+  --zt-card-shadow: 0 22px 54px rgba(18, 30, 60, 0.24), 0 0 0 1px rgba(23, 114, 246, 0.14);
+  --zt-text: #121212;
+  --zt-muted: #5c667a;
+  --zt-line: #ebeef5;
+  --zt-accent: #1772f6;
+  --zt-accent-soft: #e8f1fe;
+  --zt-accent-contrast: #ffffff;
+  --zt-kicker-bg: #e8f1fe;
+  --zt-kicker-text: #1772f6;
+  --zt-tip-bg: #f5f9ff;
+  --zt-radius: 14px;
+  --zt-radius-sm: 10px;
+  --zt-ring-radius: 12px;
+  --zt-title-font: var(--font-display, "Noto Serif SC", serif);
+  --zt-ui-font: var(--font-ui, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif);
+
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  pointer-events: none;
+  opacity: 0;
+  font-family: var(--zt-ui-font);
+  transition: opacity 150ms ease;
+}
+
+html[data-surface="zhihu"] .zt-tour-root {
+  --zt-ring-radius: 10px;
+  --zt-title-font: var(--zt-ui-font);
+}
+
+html[data-theme="dark"][data-surface="app"] .zt-tour-root {
+  --zt-backdrop: rgba(5, 8, 10, 0.76);
+  --zt-ring: #e2825c;
+  --zt-ring-glow: rgba(226, 130, 92, 0.44);
+  --zt-card-bg: #1e2427;
+  --zt-card-border: #3a464b;
+  --zt-card-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(226, 130, 92, 0.24);
+  --zt-text: #ecebe6;
+  --zt-muted: #9aa8ab;
+  --zt-line: #2f393d;
+  --zt-accent: #e2825c;
+  --zt-accent-soft: #3a2a23;
+  --zt-accent-contrast: #14181a;
+  --zt-kicker-bg: #362720;
+  --zt-kicker-text: #f3a180;
+  --zt-tip-bg: #161b1e;
+}
+
+html[data-theme="arcade"][data-surface="app"] .zt-tour-root {
+  --zt-backdrop: rgba(4, 6, 12, 0.8);
+  --zt-ring: #00f0ff;
+  --zt-ring-glow: rgba(0, 240, 255, 0.55);
+  --zt-card-bg: #0c101b;
+  --zt-card-border: #00f0ff;
+  --zt-card-shadow: 7px 7px 0 #ff2bd6, 0 0 28px rgba(0, 240, 255, 0.28);
+  --zt-text: #e8f0ff;
+  --zt-muted: #9eb2d6;
+  --zt-line: #1e2a42;
+  --zt-accent: #00f0ff;
+  --zt-accent-soft: rgba(0, 240, 255, 0.14);
+  --zt-accent-contrast: #05060a;
+  --zt-kicker-bg: rgba(0, 240, 255, 0.12);
+  --zt-kicker-text: #ffe600;
+  --zt-tip-bg: #121829;
+  --zt-radius: 0px;
+  --zt-radius-sm: 0px;
+  --zt-ring-radius: 0px;
+  --zt-title-font: var(--zt-ui-font);
+}
+
+.zt-tour-root[hidden] {
+  display: none !important;
+}
+
+.zt-tour-root.is-open {
+  opacity: 1;
+}
+
+.zt-tour-svg {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: auto;
+  display: block;
+}
+
+.zt-tour-backdrop {
+  fill: var(--zt-backdrop);
+  transition: fill 220ms ease;
+}
+
+.zt-tour-ring {
+  position: fixed;
+  z-index: 2;
+  pointer-events: none;
+  border: 2.5px solid var(--zt-ring);
+  border-radius: var(--zt-ring-radius);
+  box-shadow: 0 0 0 4px var(--zt-ring-glow), 0 0 26px var(--zt-ring-glow);
+  transition:
+    left 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: ztTourRingPulse 2.2s ease-in-out infinite;
+}
+
+.zt-tour-ring.is-instant {
+  transition: none;
+}
+
+@keyframes ztTourRingPulse {
+  0%, 100% { box-shadow: 0 0 0 4px var(--zt-ring-glow), 0 0 20px var(--zt-ring-glow); }
+  50% { box-shadow: 0 0 0 9px transparent, 0 0 34px var(--zt-ring-glow); }
+}
+
+html[data-theme="arcade"][data-surface="app"] .zt-tour-ring {
+  border-width: 2px;
+  box-shadow: 0 0 0 3px rgba(0, 240, 255, 0.32), 5px 5px 0 #ff2bd6;
+}
+
+.zt-tour-popover {
+  position: fixed;
+  z-index: 3;
+  width: min(370px, calc(100vw - 28px));
+  pointer-events: auto;
+  background-color: var(--zt-card-bg) !important;
+  color: var(--zt-text);
+  opacity: 1 !important;
+  backdrop-filter: none !important;
+  border: 1.5px solid var(--zt-card-border);
+  border-radius: var(--zt-radius);
+  box-shadow: var(--zt-card-shadow);
+  padding: 16px 18px 14px;
+  text-align: left;
+  line-height: 1.55;
+  transition:
+    left 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.zt-tour-popover.is-instant {
+  transition: none;
+}
+
+.zt-tour-arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--zt-card-bg);
+  border-left: 1.5px solid var(--zt-card-border);
+  border-top: 1.5px solid var(--zt-card-border);
+  transform: rotate(45deg);
+}
+
+.zt-tour-popover[data-place="bottom"] .zt-tour-arrow { top: -7px; left: var(--zt-arrow-x, 36px); }
+.zt-tour-popover[data-place="top"] .zt-tour-arrow { bottom: -7px; left: var(--zt-arrow-x, 36px); transform: rotate(225deg); }
+.zt-tour-popover[data-place="right"] .zt-tour-arrow { left: -7px; top: var(--zt-arrow-y, 32px); transform: rotate(-45deg); }
+.zt-tour-popover[data-place="left"] .zt-tour-arrow { right: -7px; top: var(--zt-arrow-y, 32px); transform: rotate(135deg); }
+.zt-tour-popover[data-place="center"] .zt-tour-arrow { display: none; }
+
+.zt-tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.zt-tour-kicker {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--zt-kicker-bg);
+  color: var(--zt-kicker-text);
+  letter-spacing: 0.03em;
+}
+
+html[data-theme="arcade"][data-surface="app"] .zt-tour-kicker {
+  border-radius: 0;
+  border: 1px solid #00f0ff;
+}
+
+.zt-tour-close {
+  border: 0;
+  background: transparent;
+  color: var(--zt-muted);
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.zt-tour-close:hover {
+  color: var(--zt-text);
+  background: var(--zt-accent-soft);
+}
+
+.zt-tour-title {
+  margin: 0 0 6px;
+  font-family: var(--zt-title-font);
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--zt-text);
+}
+
+.zt-tour-desc {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--zt-muted);
+  line-height: 1.62;
+}
+
+.zt-tour-tip {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: var(--zt-radius-sm);
+  background: var(--zt-tip-bg);
+  border: 1px solid var(--zt-line);
+  font-size: 12px;
+  color: var(--zt-text);
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.zt-tour-tip[hidden] {
+  display: none !important;
+}
+
+.zt-tour-tip-badge {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--zt-accent);
+}
+
+.zt-tour-foot {
+  margin-top: 13px;
+  padding-top: 10px;
+  border-top: 1px solid var(--zt-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.zt-tour-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.zt-tour-dot {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  border-radius: 99px;
+  border: 0;
+  padding: 0;
+  background: var(--zt-line);
+  cursor: pointer;
+  transition: width 180ms ease, background-color 180ms ease;
+}
+
+.zt-tour-dot::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.zt-tour-dot.is-active {
+  width: 22px;
+  background: var(--zt-accent);
+}
+
+html[data-theme="arcade"][data-surface="app"] .zt-tour-dot {
+  border-radius: 0;
+}
+
+.zt-tour-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.zt-tour-btn {
+  padding: 6px 12px;
+  border-radius: var(--zt-radius-sm);
+  border: 1px solid var(--zt-line);
+  background: transparent;
+  color: var(--zt-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.zt-tour-btn:hover {
+  border-color: var(--zt-accent);
+}
+
+.zt-tour-btn.is-primary {
+  background: var(--zt-accent);
+  border-color: var(--zt-accent);
+  color: var(--zt-accent-contrast);
+}
+
+.zt-tour-btn[hidden] {
+  display: none !important;
+}
+
+.zt-tour-kbd {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--zt-muted);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  opacity: 0.85;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zt-tour-root,
+  .zt-tour-ring,
+  .zt-tour-popover {
+    transition: none !important;
+    animation: none !important;
+  }
 }

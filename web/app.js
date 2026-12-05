@@ -7976,7 +7976,6 @@ function coverAvailable() {
 
 function playCoverIfNeeded(fromPage) {
   if (!coverAvailable()) return Promise.resolve();
-  if (window.ZhtanCover.seen()) return Promise.resolve();
   return window.ZhtanCover.play({ fromPage: !!fromPage, markSeen: true });
 }
 
@@ -15220,7 +15219,7 @@ function beginDrop(cx, cy) {
     window.setTimeout(() => {
       if (pet.mode === "idle" && pet.pose === "land") drawFox(restPose());
     }, 280);
-    enterZhiTan();
+    void enterZhiTanFromPage();
     return;
   }
   /* 飞机 / 飞碟：松手不会往下掉，而是直接飞回右下角的家，停稳后再气鼓鼓。
@@ -15429,7 +15428,7 @@ function holdPetFeet() {
 
 function onBubbleClick() {
   if (state.view === "entry") {
-    enterZhiTan();
+    void enterZhiTanFromPage();
     return;
   }
   if (state.view === "results") {
@@ -15838,9 +15837,12 @@ function bindChrome() {
     });
   }
   bindKeywordDrag();
-  $("search-form").addEventListener("submit", (event) => {
+  $("search-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const input = $("search-input");
+    if (state.view === "entry") {
+      await playCoverIfNeeded(true);
+    }
     void startQuestionnaire(input ? input.value : state.query);
   });
   const wide = $("compare-dialog");
@@ -16359,13 +16361,9 @@ async function init() {
   }
   renderEntry();
   renderResults();
-  const alreadySeen = coverAvailable() && window.ZhtanCover.seen();
   const pendingCover = document.documentElement.getAttribute("data-cover") === "pending"
     || (Boolean(launch.view) && launch.view !== "account" && coverAvailable());
-  if (alreadySeen) {
-    document.documentElement.removeAttribute("data-cover");
-    document.documentElement.classList.remove("zhtan-cover-open");
-  } else if (pendingCover && coverAvailable()) {
+  if (pendingCover && coverAvailable()) {
     await window.ZhtanCover.play({ fromPage: false, markSeen: true });
   }
   if (launch.view) await applyLaunchIntent(launch);
@@ -16800,5 +16798,924 @@ init();
         debateCtl.sourceContentId = sourceContentId;
       },
     };
+  }
+})();
+
+/* ==========================================================================
+   聚光灯式新手引导 · 零侵入纯前端附加层
+   - 不改动任何原版 UI 布局/位置/文案/动效，仅挂独立顶层 #zt-tour-root
+   - 多元素联合包围盒（Union Rect）：合并高亮同类按钮无需改原版 DOM
+   - 分场景首次自动触发（localStorage 记忆），桌宠右键菜单 & Shift+? 随时重看
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  var STORAGE_KEY = "zhitan-onboarding-seen-v1";
+  var SCENE_LABELS = {
+    entry: "入口页",
+    questionnaire: "情景问卷",
+    results: "双栏结果页",
+    workbench: "精读工作台",
+    debate: "AI 辩驳舞台",
+    cardtape: "3D 收藏卡带",
+    account: "账户与主题",
+    hut: "看山小屋",
+  };
+
+  function readSeen() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      return new Set(Array.isArray(raw) ? raw : []);
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  function writeSeen(set) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(set)));
+    } catch (e) {}
+  }
+
+  function isElVisible(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.hidden) return false;
+    var style = window.getComputedStyle(el);
+    if (!style || style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity) === 0) {
+      return false;
+    }
+    var r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  }
+
+  function isCoverBlocking() {
+    var html = document.documentElement;
+    if (html.classList.contains("zhtan-cover-open") || html.getAttribute("data-cover") === "pending") return true;
+    var cover = document.getElementById("zhtan-cover");
+    if (cover && !cover.hidden && cover.classList.contains("is-show")) return true;
+    var readMask = document.getElementById("arcade-read");
+    if (readMask && !readMask.hidden && !readMask.classList.contains("hidden")) return true;
+    return false;
+  }
+
+  function currentScene() {
+    var ct = document.getElementById("ct-layer");
+    if (ct && ct.classList.contains("is-on")) return "cardtape";
+    var dm = document.getElementById("debate-modal");
+    if (dm && !dm.hidden) return "debate";
+    var view = (document.body && document.body.dataset && document.body.dataset.view) || "entry";
+    return SCENE_LABELS[view] ? view : "entry";
+  }
+
+  function findFrontCardSeat() {
+    var empty = document.getElementById("ct-empty");
+    if (empty && isElVisible(empty)) return null;
+    var ring = document.getElementById("ct-ring");
+    if (!ring) return null;
+    var seats = ring.querySelectorAll(".ct-seat");
+    var cx = window.innerWidth / 2;
+    var best = null;
+    var bestScore = Infinity;
+    for (var i = 0; i < seats.length; i += 1) {
+      var seat = seats[i];
+      if (seat.classList.contains("is-behind") || seat.classList.contains("is-gone") || seat.classList.contains("is-ghost")) continue;
+      var face = seat.querySelector(".ct-front");
+      if (!face || !isElVisible(face)) continue;
+      var r = face.getBoundingClientRect();
+      if (r.width < 80) continue;
+      var dist = Math.abs((r.left + r.width / 2) - cx);
+      var score = dist - r.width * 0.25;
+      if (score < bestScore) {
+        bestScore = score;
+        best = seat;
+      }
+    }
+    return best;
+  }
+
+  function findFrontCardPart(innerSelector) {
+    var seat = findFrontCardSeat();
+    if (!seat) return null;
+    var node = innerSelector ? seat.querySelector(innerSelector) : seat.querySelector(".ct-card");
+    return node && isElVisible(node) ? node : null;
+  }
+
+  function resolveUnionRect(candidates) {
+    var list = Array.isArray(candidates) ? candidates : [candidates];
+    var left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    var primary = null;
+    for (var i = 0; i < list.length; i += 1) {
+      var item = list[i];
+      var el = typeof item === "function" ? item() : (typeof item === "string" ? document.querySelector(item) : item);
+      if (!el || !isElVisible(el)) continue;
+      var r = el.getBoundingClientRect();
+      if (!primary) primary = el;
+      if (r.left < left) left = r.left;
+      if (r.top < top) top = r.top;
+      if (r.right > right) right = r.right;
+      if (r.bottom > bottom) bottom = r.bottom;
+    }
+    if (!primary || !isFinite(left)) return null;
+    return {
+      el: primary,
+      rect: {
+        left: left,
+        top: top,
+        right: right,
+        bottom: bottom,
+        width: right - left,
+        height: bottom - top,
+      },
+    };
+  }
+
+  function buildStepsForScene(scene) {
+    if (scene === "entry") {
+      return [
+        {
+          targets: ["#pet-body"],
+          fallback: ["#pet"],
+          title: "随行桌宠刘看山 & 知乎悬浮入口",
+          desc: "点击右下角刘看山可快捷唤起 AI 帖主、AI 辩驳、收藏卡带或看山小屋，还能换表情、拖拽玩耍；右键可重看动效或随时重播本引导。",
+          tip: "在真实知乎搜索页或问答页使用扩展时，右下角也会同步浮现深青绿知探入口卡。",
+        },
+        {
+          targets: ["#entry-cta"],
+          fallback: ["#enter-from-zhihu"],
+          title: "紧贴问题的知探筛选入口",
+          desc: "点「用知探筛选这批结果」，就会带入当前知乎问题进入情景问卷，先帮你按个人处境过滤并摊开正反对照。",
+          tip: "顶栏搜索框也能随时改问题回车，立刻切换其他话题体验。",
+        },
+      ];
+    }
+
+    if (scene === "questionnaire") {
+      return [
+        {
+          targets: ["#questionnaire-questions", "#angle-extra"],
+          fallback: ["#questionnaire-status", ".angle-header"],
+          title: "按话题定制你的筛选视角",
+          desc: "勾选最关心的信息维度（不想答可选「不确定 / 暂不提供」），下方还能补充最多 40 字的自定义角度，一并作为后续排序与 AI 辩驳的背景。",
+          tip: "无需逐题填满，答卷仅保存在本机当前会话。",
+        },
+        {
+          targets: [".angle-actions"],
+          fallback: [".angle-footer"],
+          title: "生成匹配结果或一键跳过",
+          desc: "选好视角点提交进入双栏结果页；想直接看全局概览，也可以点左侧「跳过，直接查看」。",
+          tip: "进入结果页后，依然可以随时拖动关键词微调权重。",
+        },
+      ];
+    }
+
+    if (scene === "results") {
+      var hudVisible = isElVisible(document.getElementById("arcade-hud"));
+      return [
+        {
+          targets: ["#kw-bar"],
+          optional: true,
+          title: "拖动关键词，实时改写排序权重",
+          desc: "关键词从左到右重要度递减。直接拖动芯片调换顺序或添加新词，下方回答排序会立刻重算。",
+          tip: "支持随时「恢复默认顺序」，可以放心拖动试错。",
+        },
+        {
+          targets: ["#contrast"],
+          optional: true,
+          title: "1P / 2P 正反对照与宽屏对照",
+          desc: "右栏把互相打架的观点按维度并排摊开，点右上角「宽屏对照」可弹出大窗口细看核心冲突。",
+          tip: "切换上方维度气泡，可查看不同争议焦点下的立场分歧。",
+        },
+        {
+          targets: ["#web-facts"],
+          optional: true,
+          title: "独立的站外「事实补充」",
+          desc: "站外客观检索摘要单列在知乎结果下方作背景核查，绝不混入对照说法、AI 帖主或 AI 辩驳。",
+          tip: "帮你一眼把「客观背景数据」和「答主主观经验」区分开；进入工作台后也会附带本题事实补充。",
+        },
+        {
+          targets: hudVisible ? ["#arcade-hud", "#nav-account"] : ["#nav-account"],
+          title: hudVisible ? "阅历金币 HUD 与账户主题中心" : "账户中心：知乎收藏夹、三套主题与看山小屋",
+          desc: hudVisible
+            ? "读帖（+8 金币）与用 AI 工具（+5 金币）都会累积阅历金币，点这里可连接知乎收藏夹、换肤、开卡带或进看山小屋。"
+            : "点击「账户」可连接知乎账户只读浏览公开收藏夹、切换简约温馨 / 深色 / 街机复古三套主题（街机模式还会解锁阅历金币 HUD），并直达收藏卡带与看山小屋。",
+          tip: "右键桌宠刘看山或按 Shift + ? 可随时重播当前页新手引导。",
+        },
+        {
+          targets: ["#result-list > article:first-child"],
+          fallback: ["#result-list"],
+          title: "带匹配依据的观点卡 → 进入精读工作台",
+          desc: "每张卡片都保留知乎原帖直链与匹配依据。点击任意帖子卡片，即可进入深度精读与 AI 讨论工作台。",
+          tip: "先在结果页筛清楚，再挑最值得看的一篇进工作台深挖。",
+        },
+      ];
+    }
+
+    if (scene === "workbench") {
+      return [
+        {
+          targets: ["#post-card"],
+          title: "左侧原帖精读与关键词高亮",
+          desc: "自动高亮命中的核心关键词，下方附带本题站外事实补充，方便对照核验作者说法。",
+          tip: "左边专注读原帖，右边按需唤起 AI 工具，互不遮挡。",
+        },
+        {
+          targets: ["#author-slot"],
+          title: "AI 帖主：有出处、可定位原文的分身追问",
+          desc: "基于当前帖摘要与作者公开信息生成分身，回答都会标注依据来源，点「原文」直接锚定回左侧段落。",
+          tip: "你的问卷情景会自动透传给 AI 帖主，回答更贴合你的处境。",
+        },
+        {
+          targets: ["#fav-slot"],
+          title: "收藏卡带：先自选片段，再总结去重",
+          desc: "讨论结束后先由你亲手勾选想留下的片段，系统再按选中内容提炼小卡，并对同问题自动提示去重更新。",
+          tip: "绝不会自作主张把整段冗长聊天全部塞进收藏夹。",
+        },
+        {
+          targets: ["#debate-slot"],
+          title: "AI 辩驳：点此开启全屏多方激辩舞台",
+          desc: "让代表不同真实原帖的 AI 分身同台交锋！点击「发起辩驳」即可进入全屏舞台，操控步进、插话、阵营透视与终局总结。",
+          tip: "打开辩驳舞台后，还会为你继续聚光讲解里面的固定按钮与玩法。",
+        },
+      ];
+    }
+
+    if (scene === "debate") {
+      var modal = document.getElementById("debate-modal");
+      var isFuse = Boolean(modal && modal.querySelector(".ds-fuse-stage"));
+      if (isFuse) {
+        return [
+          {
+            targets: [".ds-fuse-head", ".ds-cbar"],
+            fallback: [".ds-fuse"],
+            title: "共识休战局：一边倒时不硬吵",
+            desc: "当这批回答观点高度一致或不足以成派时，裁判会直接给出大白话判词、共识度与高赞金句，绝不强行编造假辩论。",
+            tip: "下面两个按钮让你随时决定要不要打破共识。",
+          },
+          {
+            targets: [".ds-cactions"],
+            fallback: [".ds-cta"],
+            title: "亲自当反方 1 挑 N，或一键换火药味话题",
+            desc: "点「带着我的关注角度下场 / 我来当反方」可以自己立起反对立场 1 挑 N 强行开战；也可以直接换一道争议更大的话题重开。",
+            tip: "填过情景问卷时，系统会自动结合你的关注角度推荐反方切入点。",
+          },
+        ];
+      }
+      var hasDigestBtn = isElVisible(modal && modal.querySelector(".dm-digest"))
+        || isElVisible(modal && modal.querySelector(".dm-tape-account"));
+      return [
+        {
+          targets: [".ds-chat-members", ".ds-hp-row"],
+          fallback: [".ds-axis", ".dm-cards", ".dm-bar"],
+          title: "阵营成员抽屉 & 谬误砸章血条",
+          desc: "群聊模式下点顶部任意辩手头像，可展开该派「完整阵营抽屉」（含未上场答主与原帖链接）；裁判揪出逻辑谬误时会当场砸章并扣减阵营血条直至 KO！",
+          tip: "街机复古主题下，这里会变身四框像素格斗舞台 + 小人飞身出招与震屏。",
+        },
+        {
+          targets: [".ds-you"],
+          optional: true,
+          title: "「你的回合」：随时选人亲自下场插话",
+          desc: "先用左侧下拉框选定想反驳的辩手（输入框会自动带出对方主张），输入理由点「说」即可插话入局。",
+          tip: "你发话后，被点名的辩手会立刻针对你回击，其余阵营也会依次接话。",
+        },
+        {
+          targets: [".dm-next", ".dm-auto"],
+          fallback: [".dm-ctl"],
+          title: "节奏控制：「下一轮」与「自动播放 / 暂停」",
+          desc: "想细读每轮战术与引用回复就点「下一轮」手动步进；想连贯看完整场就点「自动播放」，随时可暂停或用滚轮上翻历史（绝不强抢视角，右下「↓ 回到底部」一键追最新句）。",
+          tip: "每 4 轮裁判还会打包回溯补盖逻辑谬误章。",
+        },
+        {
+          targets: hasDigestBtn ? [".dm-digest", ".dm-tape-account"] : [".dm-ctl"],
+          title: "收尾沉淀：「收藏卡带」与第四幕思辨总结",
+          desc: hasDigestBtn
+            ? "点「收藏卡带」会摊开第四幕结论、你的追问、交锋金句与谬误提醒由你亲手勾选落卡；保存后点「查看我的卡带」直达 3D 旋转木马。"
+            : "打满 1 轮后底部会亮起「收藏卡带」按钮；辩驳结束后会直接端出「第四幕 · AI 思辨总结」（含分处境决策分界线），随时挑选精华落卡。",
+          tip: "勾选保存时会自动去重，不会把整段流水账全塞进收藏。",
+        },
+      ];
+    }
+
+    if (scene === "cardtape") {
+      var ctEmptyEl = document.getElementById("ct-empty");
+      var hasFrontCard = Boolean(findFrontCardSeat())
+        || (!isElVisible(ctEmptyEl) && Boolean(document.querySelector("#ct-ring .ct-seat:not(.is-ghost)")));
+      var steps = [
+        {
+          targets: ["#ct-picker"],
+          title: "巧思①：左上卡带切换（原位圆形换带）",
+          desc: "点击标题旁下拉箭头，可在「AI 帖主」与「AI 辩驳」两条独立卡带间丝滑切换，并实时显示各自张数。",
+          tip: "换带时会从你点击的格子圆心原位圆形展开，街机模式下圆边还带实时电流电弧。",
+        },
+        {
+          targets: [".ct-search"],
+          fallback: ["#ct-search-input"],
+          title: "巧思②：全文检索与「命中巡航」",
+          desc: "同时检索标题、日期、总结、冲突点与备注。按回车或点「跳转」会立刻把首张命中卡转到正前，并自动暂停自转防转走。",
+          tip: "跳转后按 ← / → 会「只在命中卡片间循环巡航」，清空搜索框即自动恢复慢转！",
+        },
+      ];
+      if (hasFrontCard) {
+        steps.push(
+          {
+            targets: [function () { return findFrontCardPart(".ct-summary"); }],
+            fallback: [function () { return findFrontCardPart(".ct-front"); }],
+            liveTrack: true,
+            title: "巧思③：总结框独立滚读 & 3D 转盘手感",
+            desc: "转盘默认优雅慢转、鼠标移入悬停、移出续转，支持拖拽磁吸与滚轮切卡；但把鼠标放进中间总结框里滚轮，只会上下翻阅长总结，绝不误触转走转盘！",
+            tip: "单张卡最多可收纳 12 条精选总结（每条 200 字），干货再长也能安心细读。",
+          },
+          {
+            targets: [function () { return findFrontCardPart(".ct-front"); }],
+            fallback: [function () { return findFrontCardPart(".ct-card"); }],
+            liveTrack: true,
+            title: "巧思④：单击翻面 · 双击编辑 · 撕裂删除",
+            desc: "单击侧边卡居中聚焦，再单击正面即可 3D 翻到背面看「知探 · SAVED CARD」印记；双击卡片直接弹出编辑面板，自由修改标题、总结、冲突点与备注。",
+            tip: "在编辑面板点「删除这张卡」二次确认后，卡片会播放「上下一分为二 + 粒子消散」动效！",
+          },
+          {
+            targets: [function () { return findFrontCardPart(".ct-actions"); }],
+            fallback: [function () { return findFrontCardPart(".ct-retry"); }],
+            optional: true,
+            liveTrack: true,
+            title: "巧思⑤：直回工作台深挖 & 「关键词再探一次」",
+            desc: "卡底两颗操作键打通完整探索闭环：「进工作台 · 辩驳 / 帖主」可拉取原帖继续开启 AI 辩驳或 AI 帖主；「用这张的关键词再探一次」会自动抽词重搜。",
+            tip: "把每次讨论沉淀成下一次深挖或再探的起点。",
+          }
+        );
+      } else {
+        steps.push({
+          targets: ["#ct-empty"],
+          title: "巧思③：存下第一张卡解锁 3D 旋转木马",
+          desc: "在工作台保存 AI 帖主或 AI 辩驳片段后，卡片就会落进这里：支持自动慢转与悬停、总结框独立滚读、单击 3D 翻面、双击编辑、上下撕裂删除，还能直回工作台深挖或「用这张的关键词再探一次」！",
+          tip: "回工作台勾几句讨论保存，马上就能把玩整座旋转木马。",
+        });
+      }
+      return steps;
+    }
+
+    if (scene === "account") {
+      var favlistsVisible = isElVisible(document.getElementById("zhihu-favlists"));
+      return [
+        favlistsVisible
+          ? {
+              targets: ["#zhihu-favlists"],
+              fallback: ["#zhihu-account-card"],
+              title: "知乎公开收藏夹：直通 AI 辩驳 / 帖主",
+              desc: "已只读同步你的知乎公开收藏夹，点开任意收藏夹即可挑一条原帖直接发起 AI 辩驳或 AI 帖主追问。",
+              tip: "全程只读访问，绝不会向你的知乎账号发帖或改动收藏夹。",
+            }
+          : {
+              targets: ["#zhihu-account-card .zhihu-user-row", "#zhihu-account-card .js-connect-zhihu", "#zhihu-account-card .js-zhihu-hint"],
+              fallback: ["#zhihu-account-card"],
+              title: "连接知乎账户，只读浏览公开收藏夹",
+              desc: "点击「连接知乎账户」完成知乎授权后，会在此只读展示你的公开收藏夹，并可直接从收藏条目跳进 AI 辩驳或 AI 帖主。",
+              tip: "全程只读访问，绝不会向你的知乎账号发帖或改动收藏夹。",
+            },
+        {
+          targets: [".mode-picks"],
+          title: "三套显示模式一键实时换肤",
+          desc: "支持「简约温馨（知乎白 + 知乎蓝）」「深色」「街机复古」三套完整主题，同步应用到结果页、工作台、辩驳舞台、3D 收藏卡带和本套聚光灯引导。",
+          tip: "街机模式下还会解锁顶栏阅历等级与金币 HUD，以及卡带展开电流电弧。",
+        },
+        {
+          targets: ["#nav-hut"],
+          fallback: [".hut-entry-block"],
+          title: "走进刘看山的像素小屋",
+          desc: "点击此处原位展开「看山小屋」，把探索知乎赚来的阅历金币花在这里，给刘看山买零食、换装扮、涨亲密度。",
+          tip: "小屋会从这个按钮原位展开，按 Esc 或点右上角「账户」即可原位收起。",
+        },
+      ];
+    }
+
+    if (scene === "hut") {
+      return [
+        {
+          targets: ["#hut-fox"],
+          fallback: ["#hut-fox-slot"],
+          liveTrack: true,
+          pad: 16,
+          title: "与小屋里的刘看山互动涨亲密度",
+          desc: "戳一戳刘看山和它打招呼，上方实时展示你的阅历金币与看山亲密度。",
+          tip: "在不同天气与时段进小屋，它还会说出不同的专属台词。",
+        },
+        {
+          targets: ["#hut-shop-open", "#hut-pack-open"],
+          title: "金币商城兑换 & 背包拖拽投喂同步换装",
+          desc: "点「金币商城」用阅历金币买美食、永久形象和坐骑；点「背包」投喂美食会放到地板上，记得拖到刘看山身上它才会吃掉加亲密度（超 8 秒自动收回）。",
+          tip: "在背包佩戴形象或坐骑后，全站右下角的桌宠刘看山也会同步换装！",
+        },
+      ];
+    }
+
+    return [];
+  }
+
+  function resolveStepTarget(step) {
+    if (!step) return null;
+    var hit = resolveUnionRect(step.targets);
+    if (hit) return hit;
+    if (step.fallback) return resolveUnionRect(step.fallback);
+    return null;
+  }
+
+  var ui = null;
+  function ensureTourUI() {
+    if (ui) return ui;
+    var root = document.createElement("div");
+    root.id = "zt-tour-root";
+    root.className = "zt-tour-root";
+    root.hidden = true;
+    root.setAttribute("aria-live", "polite");
+    root.innerHTML =
+      '<svg class="zt-tour-svg" aria-hidden="true">' +
+        '<defs><mask id="zt-tour-mask">' +
+          '<rect x="0" y="0" width="100%" height="100%" fill="white"></rect>' +
+          '<rect id="zt-tour-cutout" x="0" y="0" width="0" height="0" rx="14" ry="14" fill="black"></rect>' +
+        '</mask></defs>' +
+        '<rect class="zt-tour-backdrop" x="0" y="0" width="100%" height="100%" mask="url(#zt-tour-mask)"></rect>' +
+      '</svg>' +
+      '<div class="zt-tour-ring" aria-hidden="true"></div>' +
+      '<div class="zt-tour-popover" role="dialog" aria-modal="true" aria-labelledby="zt-tour-title">' +
+        '<span class="zt-tour-arrow" aria-hidden="true"></span>' +
+        '<div class="zt-tour-head">' +
+          '<span class="zt-tour-kicker"></span>' +
+          '<button type="button" class="zt-tour-close" aria-label="跳过引导">×</button>' +
+        '</div>' +
+        '<h3 id="zt-tour-title" class="zt-tour-title"></h3>' +
+        '<p class="zt-tour-desc"></p>' +
+        '<div class="zt-tour-tip" hidden>' +
+          '<span class="zt-tour-tip-badge">巧思</span>' +
+          '<span class="zt-tour-tip-text"></span>' +
+        '</div>' +
+        '<div class="zt-tour-foot">' +
+          '<div class="zt-tour-dots"></div>' +
+          '<div class="zt-tour-actions">' +
+            '<button type="button" class="zt-tour-btn zt-tour-prev">上一步</button>' +
+            '<button type="button" class="zt-tour-btn is-primary zt-tour-next">下一步</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="zt-tour-kbd">' +
+          '<span>← / → 切换 · Esc 跳过</span>' +
+          '<span>Shift+? 重看</span>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(root);
+
+    ui = {
+      root: root,
+      svg: root.querySelector(".zt-tour-svg"),
+      cutout: root.querySelector("#zt-tour-cutout"),
+      ring: root.querySelector(".zt-tour-ring"),
+      popover: root.querySelector(".zt-tour-popover"),
+      kicker: root.querySelector(".zt-tour-kicker"),
+      closeBtn: root.querySelector(".zt-tour-close"),
+      title: root.querySelector(".zt-tour-title"),
+      desc: root.querySelector(".zt-tour-desc"),
+      tip: root.querySelector(".zt-tour-tip"),
+      tipText: root.querySelector(".zt-tour-tip-text"),
+      dots: root.querySelector(".zt-tour-dots"),
+      prevBtn: root.querySelector(".zt-tour-prev"),
+      nextBtn: root.querySelector(".zt-tour-next"),
+    };
+
+    ui.popover.addEventListener("click", function (e) { e.stopPropagation(); });
+    ui.prevBtn.addEventListener("click", function (e) { e.stopPropagation(); controller.go(controller.index - 1); });
+    ui.nextBtn.addEventListener("click", function (e) { e.stopPropagation(); controller.next(); });
+    ui.closeBtn.addEventListener("click", function (e) { e.stopPropagation(); controller.stop(true); });
+    ui.svg.addEventListener("click", function () {
+      if (Date.now() - controller.openedAt < 340) return;
+      controller.stop(true);
+    });
+    return ui;
+  }
+
+  var controller = {
+    active: false,
+    scene: "",
+    steps: [],
+    index: 0,
+    seen: readSeen(),
+    rect: { x: 0, y: 0, w: 0, h: 0 },
+    animRaf: 0,
+    repositionRaf: 0,
+    trackRaf: 0,
+    autoTimer: 0,
+    scrollTimer: 0,
+    openedAt: 0,
+    lastBoxSig: "",
+
+    start: function (sceneName, opts) {
+      opts = opts || {};
+      var targetScene = sceneName || currentScene();
+      if (!opts.force && isCoverBlocking()) return false;
+      var raw = buildStepsForScene(targetScene);
+      var filtered = [];
+      for (var i = 0; i < raw.length; i += 1) {
+        var step = raw[i];
+        if (step.optional && !resolveStepTarget(step)) continue;
+        filtered.push(step);
+      }
+      if (!filtered.length) return false;
+
+      var nodes = ensureTourUI();
+      this.active = true;
+      this.scene = targetScene;
+      this.steps = filtered;
+      this.index = 0;
+      this.openedAt = Date.now();
+      this.lastBoxSig = "";
+      this.rect = { x: window.innerWidth / 2, y: window.innerHeight / 2, w: 0, h: 0 };
+
+      nodes.root.hidden = false;
+      nodes.root.classList.add("is-open");
+      this.go(0);
+      return true;
+    },
+
+    stop: function (markSeen) {
+      if (!this.active) return;
+      if (markSeen && this.scene) {
+        this.seen.add(this.scene);
+        writeSeen(this.seen);
+      }
+      this.active = false;
+      cancelAnimationFrame(this.animRaf);
+      cancelAnimationFrame(this.repositionRaf);
+      cancelAnimationFrame(this.trackRaf);
+      if (ui) {
+        ui.root.classList.remove("is-open");
+        var rootRef = ui.root;
+        window.setTimeout(function () {
+          if (!controller.active) rootRef.hidden = true;
+        }, 230);
+      }
+    },
+
+    next: function () {
+      if (!this.active) return;
+      if (this.index + 1 >= this.steps.length) {
+        this.stop(true);
+        return;
+      }
+      this.go(this.index + 1);
+    },
+
+    go: function (idx) {
+      if (!this.active || idx < 0 || idx >= this.steps.length) return;
+      this.index = idx;
+      cancelAnimationFrame(this.trackRaf);
+      window.clearTimeout(this.scrollTimer);
+      this.lastBoxSig = "";
+      var step = this.steps[idx];
+      // 立即更新弹窗文案与进度点，确保连续点击与圆点切换 0ms 响应
+      this.renderStep(step);
+      var hit = resolveStepTarget(step);
+      if (hit && hit.el && this.scene !== "cardtape" && this.scene !== "debate") {
+        var r = hit.rect;
+        var chrome = document.querySelector(".chrome");
+        var inChrome = Boolean(chrome && chrome.contains(hit.el));
+        var topSafe = inChrome ? 8 : ((chrome ? Math.ceil(chrome.getBoundingClientRect().bottom) : 72) + 12);
+        var out = r.top < topSafe || r.bottom > window.innerHeight - 24;
+        if (out && typeof hit.el.scrollIntoView === "function") {
+          try {
+            hit.el.scrollIntoView({ behavior: "smooth", block: "center" });
+          } catch (e) {
+            hit.el.scrollIntoView();
+          }
+          var self = this;
+          this.scrollTimer = window.setTimeout(function () {
+            if (self.active && self.index === idx) self.position(false);
+          }, 300);
+        }
+      }
+    },
+
+    renderStep: function (step) {
+      if (!this.active || !ui) return;
+      var total = this.steps.length;
+      var label = SCENE_LABELS[this.scene] || "知探";
+      ui.kicker.textContent = label + " · " + (this.index + 1) + " / " + total;
+      ui.title.textContent = step.title;
+      ui.desc.textContent = step.desc;
+      if (step.tip) {
+        ui.tip.hidden = false;
+        ui.tipText.textContent = step.tip;
+      } else {
+        ui.tip.hidden = true;
+      }
+      ui.prevBtn.hidden = this.index === 0;
+      ui.nextBtn.textContent = this.index === total - 1 ? "知道了 ✓" : "下一步 →";
+
+      ui.dots.replaceChildren();
+      for (var i = 0; i < total; i += 1) {
+        (function (stepIdx) {
+          var dot = document.createElement("button");
+          dot.type = "button";
+          dot.className = "zt-tour-dot" + (stepIdx === controller.index ? " is-active" : "");
+          dot.setAttribute("aria-label", "第 " + (stepIdx + 1) + " 步");
+          dot.addEventListener("click", function () { controller.go(stepIdx); });
+          ui.dots.appendChild(dot);
+        })(i);
+      }
+
+      this.position(false);
+
+      if (step.liveTrack) {
+        var track = function () {
+          if (!controller.active || controller.steps[controller.index] !== step) return;
+          controller.position(true, true);
+          controller.trackRaf = requestAnimationFrame(track);
+        };
+        this.trackRaf = requestAnimationFrame(track);
+      }
+    },
+
+    schedulePosition: function () {
+      if (!this.active) return;
+      cancelAnimationFrame(this.repositionRaf);
+      this.repositionRaf = requestAnimationFrame(function () {
+        controller.position(true);
+      });
+    },
+
+    position: function (instant, onlyIfMoved) {
+      if (!this.active || !ui) return;
+      var step = this.steps[this.index];
+      var hit = resolveStepTarget(step);
+      var pad = typeof step.pad === "number" ? step.pad : 9;
+      var isArcade = document.documentElement.getAttribute("data-theme") === "arcade"
+        && document.documentElement.getAttribute("data-surface") === "app";
+      var rx = isArcade ? 0 : (document.documentElement.getAttribute("data-surface") === "zhihu" ? 10 : 12);
+
+      var box;
+      var hasTarget = Boolean(hit && hit.rect && hit.rect.width > 1 && hit.rect.height > 1);
+      if (hasTarget) {
+        var r = hit.rect;
+        var chrome = document.querySelector(".chrome");
+        var inChrome = Boolean(chrome && hit.el && chrome.contains(hit.el));
+        var isOverlay = this.scene === "debate" || this.scene === "cardtape";
+        var minTop = (inChrome || isOverlay || !chrome) ? 8 : Math.max(8, Math.ceil(chrome.getBoundingClientRect().bottom) + 6);
+        var x = Math.max(8, r.left - pad);
+        var y = Math.max(minTop, r.top - pad);
+        var right = Math.min(window.innerWidth - 8, r.right + pad);
+        var bottom = Math.min(window.innerHeight - 8, r.bottom + pad);
+        box = { x: x, y: y, w: Math.max(0, right - x), h: Math.max(0, bottom - y) };
+      } else {
+        box = { x: window.innerWidth / 2, y: window.innerHeight / 2, w: 0, h: 0 };
+      }
+
+      var sig = Math.round(box.x) + "," + Math.round(box.y) + "," + Math.round(box.w) + "," + Math.round(box.h);
+      if (onlyIfMoved && sig === this.lastBoxSig) return;
+      this.lastBoxSig = sig;
+
+      ui.ring.classList.toggle("is-instant", Boolean(instant));
+      ui.popover.classList.toggle("is-instant", Boolean(instant));
+      ui.ring.style.display = hasTarget ? "block" : "none";
+      ui.ring.style.left = box.x + "px";
+      ui.ring.style.top = box.y + "px";
+      ui.ring.style.width = box.w + "px";
+      ui.ring.style.height = box.h + "px";
+
+      this.animateCutout(box, rx, Boolean(instant));
+      this.placePopover(box, hasTarget);
+    },
+
+    animateCutout: function (to, rx, instant) {
+      cancelAnimationFrame(this.animRaf);
+      ui.cutout.setAttribute("rx", String(rx));
+      ui.cutout.setAttribute("ry", String(rx));
+      if (instant) {
+        this.rect = { x: to.x, y: to.y, w: to.w, h: to.h };
+        this.applyCutout(to);
+        return;
+      }
+      var from = { x: this.rect.x, y: this.rect.y, w: this.rect.w, h: this.rect.h };
+      var start = performance.now();
+      var tick = function (now) {
+        var p = Math.min(1, (now - start) / 270);
+        var ease = 1 - Math.pow(1 - p, 3);
+        var cur = {
+          x: from.x + (to.x - from.x) * ease,
+          y: from.y + (to.y - from.y) * ease,
+          w: from.w + (to.w - from.w) * ease,
+          h: from.h + (to.h - from.h) * ease,
+        };
+        controller.rect = cur;
+        controller.applyCutout(cur);
+        if (p < 1 && controller.active) controller.animRaf = requestAnimationFrame(tick);
+      };
+      this.animRaf = requestAnimationFrame(tick);
+    },
+
+    applyCutout: function (b) {
+      ui.cutout.setAttribute("x", String(b.x));
+      ui.cutout.setAttribute("y", String(b.y));
+      ui.cutout.setAttribute("width", String(Math.max(0, b.w)));
+      ui.cutout.setAttribute("height", String(Math.max(0, b.h)));
+    },
+
+    placePopover: function (box, hasTarget) {
+      var pop = ui.popover;
+      var vw = window.innerWidth;
+      var vh = window.innerHeight;
+      var margin = 14;
+      var gap = 16;
+      var pw = pop.offsetWidth || 360;
+      var ph = pop.offsetHeight || 220;
+
+      if (!hasTarget) {
+        pop.dataset.place = "center";
+        pop.style.left = Math.max(margin, (vw - pw) / 2) + "px";
+        pop.style.top = Math.max(margin, (vh - ph) / 2) + "px";
+        return;
+      }
+
+      var sb = vh - (box.y + box.h) - margin;
+      var st = box.y - margin;
+      var sr = vw - (box.x + box.w) - margin;
+      var sl = box.x - margin;
+
+      var place = "bottom";
+      if (sb >= ph + gap) place = "bottom";
+      else if (st >= ph + gap) place = "top";
+      else if (sr >= pw + gap) place = "right";
+      else if (sl >= pw + gap) place = "left";
+      else {
+        var opts = [["bottom", sb], ["top", st], ["right", sr], ["left", sl]];
+        opts.sort(function (a, b) { return b[1] - a[1]; });
+        place = opts[0][0];
+      }
+
+      var cx = box.x + box.w / 2;
+      var cy = box.y + box.h / 2;
+      var left = margin;
+      var top = margin;
+
+      if (place === "bottom") {
+        left = Math.min(Math.max(margin, cx - pw / 2), vw - pw - margin);
+        top = Math.min(box.y + box.h + gap, vh - ph - margin);
+        pop.style.setProperty("--zt-arrow-x", Math.min(Math.max(20, cx - left - 6), pw - 30) + "px");
+      } else if (place === "top") {
+        left = Math.min(Math.max(margin, cx - pw / 2), vw - pw - margin);
+        top = Math.max(margin, box.y - ph - gap);
+        pop.style.setProperty("--zt-arrow-x", Math.min(Math.max(20, cx - left - 6), pw - 30) + "px");
+      } else if (place === "right") {
+        left = Math.min(box.x + box.w + gap, vw - pw - margin);
+        top = Math.min(Math.max(margin, cy - ph / 2), vh - ph - margin);
+        pop.style.setProperty("--zt-arrow-y", Math.min(Math.max(20, cy - top - 6), ph - 30) + "px");
+      } else {
+        left = Math.max(margin, box.x - pw - gap);
+        top = Math.min(Math.max(margin, cy - ph / 2), vh - ph - margin);
+        pop.style.setProperty("--zt-arrow-y", Math.min(Math.max(20, cy - top - 6), ph - 30) + "px");
+      }
+
+      pop.dataset.place = place;
+      pop.style.left = left + "px";
+      pop.style.top = top + "px";
+    },
+
+    scheduleAuto: function (delayMs) {
+      window.clearTimeout(this.autoTimer);
+      var scene = currentScene();
+      if (this.active && this.scene !== scene) {
+        this.stop(false);
+      }
+      if (this.seen.has(scene) || isCoverBlocking()) return;
+      var wait = typeof delayMs === "number" ? delayMs : (scene === "cardtape" ? 860 : (scene === "hut" || scene === "account" ? 680 : 540));
+      this.autoTimer = window.setTimeout(function () {
+        var nowScene = currentScene();
+        if (nowScene !== scene || controller.active || controller.seen.has(nowScene) || isCoverBlocking()) return;
+        controller.start(nowScene);
+      }, wait);
+    },
+  };
+
+  // 在原有折叠的桌宠右键菜单（#pet-menu）里无缝追加重看与重置入口，零改动页面可视 UI
+  function wirePetMenu() {
+    var menu = document.getElementById("pet-menu");
+    if (!menu || menu.querySelector('button[data-act="tour-replay"]')) return;
+    var anchor = menu.querySelector(".pet-menu-build");
+    var liReplay = document.createElement("li");
+    liReplay.innerHTML = '<button type="button" role="menuitem" data-act="tour-replay">重看本页新手引导</button>';
+    var liReset = document.createElement("li");
+    liReset.innerHTML = '<button type="button" role="menuitem" data-act="tour-reset">重置全部新手引导</button>';
+    if (anchor) {
+      menu.insertBefore(liReplay, anchor);
+      menu.insertBefore(liReset, anchor);
+    } else {
+      menu.append(liReplay, liReset);
+    }
+    menu.addEventListener("click", function (event) {
+      var btn = event.target && event.target.closest ? event.target.closest('button[data-act]') : null;
+      if (!btn) return;
+      var act = btn.dataset.act;
+      if (act === "tour-replay") {
+        window.setTimeout(function () { controller.start(currentScene(), { force: true }); }, 60);
+      } else if (act === "tour-reset") {
+        controller.seen.clear();
+        writeSeen(controller.seen);
+        try { localStorage.removeItem("zhtan-cover-seen-v2"); } catch (e) {}
+        window.setTimeout(function () { controller.start(currentScene(), { force: true }); }, 60);
+      }
+    });
+    // 入口页 syncPetMenuItems 会隐藏非 enter/replay 项，打开菜单时保持「重看本页新手引导」可见
+    var menuObs = new MutationObserver(function () {
+      if (!menu.classList.contains("hidden")) {
+        liReplay.hidden = false;
+        liReset.hidden = false;
+      }
+    });
+    menuObs.observe(menu, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  // 监听视图、浮层与封皮切换，零修改原版跳转逻辑
+  function observeLifecycle() {
+    var lastScene = currentScene();
+    var onStateChange = function () {
+      var nextScene = currentScene();
+      if (nextScene !== lastScene) {
+        lastScene = nextScene;
+        if (controller.active) controller.stop(false);
+        controller.scheduleAuto();
+      } else if (!isCoverBlocking() && !controller.active && !controller.seen.has(nextScene)) {
+        controller.scheduleAuto(520);
+      }
+    };
+
+    var bodyObs = new MutationObserver(onStateChange);
+    bodyObs.observe(document.body, { attributes: true, attributeFilter: ["data-view"] });
+
+    var htmlObs = new MutationObserver(function () {
+      if (controller.active) controller.schedulePosition();
+      onStateChange();
+    });
+    htmlObs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "data-cover", "data-theme", "data-surface"],
+    });
+
+    var watchModal = function (el, attrs) {
+      if (!el) return;
+      var obs = new MutationObserver(onStateChange);
+      obs.observe(el, { attributes: true, attributeFilter: attrs });
+    };
+    watchModal(document.getElementById("debate-modal"), ["hidden", "class"]);
+    watchModal(document.getElementById("ct-layer"), ["class"]);
+    watchModal(document.getElementById("zhtan-cover"), ["hidden", "class"]);
+
+    window.addEventListener("resize", function () { controller.schedulePosition(); }, { passive: true });
+    window.addEventListener("scroll", function () { controller.schedulePosition(); }, { passive: true });
+
+    // 捕获阶段拦截键盘：按 Esc 时只关闭聚光灯，不会误关底下的辩驳窗、卡带层或工作台
+    window.addEventListener("keydown", function (event) {
+      if (controller.active) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          controller.stop(true);
+        } else if (event.key === "ArrowRight" || event.key === "Enter") {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          controller.next();
+        } else if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          controller.go(controller.index - 1);
+        }
+        return;
+      }
+      // Shift + ? 随时重看当前页新手引导（非输入态）
+      var tag = event.target && event.target.tagName;
+      var editing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (event.target && event.target.isContentEditable);
+      if (!editing && event.key === "?" && event.shiftKey) {
+        event.preventDefault();
+        controller.start(currentScene(), { force: true });
+      }
+    }, true);
+  }
+
+  window.ZhitanTour = {
+    start: function (scene) { return controller.start(scene || currentScene(), { force: true }); },
+    replay: function () { return controller.start(currentScene(), { force: true }); },
+    stop: function () { controller.stop(false); },
+    reset: function () {
+      controller.seen.clear();
+      writeSeen(controller.seen);
+      try { localStorage.removeItem("zhtan-cover-seen-v2"); } catch (e) {}
+    },
+    currentScene: currentScene,
+    seen: function () { return Array.from(controller.seen); },
+  };
+
+  function boot() {
+    wirePetMenu();
+    observeLifecycle();
+    controller.scheduleAuto(680);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot, { once: true });
+  } else {
+    boot();
   }
 })();

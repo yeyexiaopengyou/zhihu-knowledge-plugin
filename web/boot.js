@@ -10,14 +10,8 @@
   document.documentElement.setAttribute("data-theme", appView ? mode : "warm");
   document.documentElement.setAttribute("data-surface", appView ? "app" : "zhihu");
   var incoming = params.get("from") === "zhihu" || (appView && view !== "account");
-  // Must match web/cover.js STORAGE_KEY. If already seen, skip the black pending
-  // layer so the cover art and animation are not loaded again.
-  var coverSeen = false;
   try {
-    coverSeen = Boolean(localStorage.getItem("zhtan-cover-seen-v2"));
-  } catch (err) {}
-  try {
-    if (incoming && !coverSeen) {
+    if (incoming) {
       document.documentElement.setAttribute("data-cover", "pending");
       document.documentElement.classList.add("zhtan-cover-open");
       var style = document.createElement("style");
