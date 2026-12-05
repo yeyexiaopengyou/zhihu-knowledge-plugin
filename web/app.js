@@ -879,7 +879,7 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.73";
+const PET_BUILD = "0.1.74";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
@@ -13049,8 +13049,11 @@ const DOT_FIELD_LOOK = {
   warm: {
     gap: 32,
     size: 2.5,
-    rest: [77, 100, 102, 36],
-    hot: [196, 92, 54, 200],
+    /* 简约模式跟主界面换成知乎蓝 #1772f6。
+       rest 的 alpha 从 36 提到 76：白底上 alpha 30 出头会被看成「灰点」，
+       提上来才认得出是蓝点，又不至于抢正文。 */
+    rest: [23, 114, 246, 76],
+    hot: [23, 114, 246, 225],
     pixelated: false,
     round: true,
   },

@@ -318,7 +318,7 @@
   position: relative;
   overflow: hidden;
   isolation: isolate;
-  --owner-sheen: rgba(196, 92, 54, 0.16);
+  --owner-sheen: rgba(23, 114, 246, 0.16);
 }
 [data-theme="dark"] .owner-loading { --owner-sheen: rgba(226, 130, 92, 0.2); }
 [data-theme="arcade"] .owner-loading { --owner-sheen: rgba(0, 240, 255, 0.26); }

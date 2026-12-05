@@ -9,32 +9,34 @@
 /* ---------- 主题 token ---------- */
 :root,
 [data-theme="warm"] {
-  --ct-bg-1: #fffdf8;
-  --ct-bg-2: #f7f4ef;
-  --ct-bg-3: #efe8de;
-  --ct-face: #fffdf8;
-  --ct-back: #f4efe8;
-  --ct-edge: #e4d9cc;
-  --ct-dash: rgba(28, 55, 58, 0.16);
-  --ct-ink: #1c373a;
-  --ct-dim: #4d6466;
-  --ct-accent: #c45c36;
-  --ct-accent-soft: #ead3c7;
-  --ct-on-accent: #fffdf8;
-  --ct-card-shadow: 0 18px 44px rgba(28, 55, 58, 0.16);
-  --ct-card-shadow-focus: 0 34px 80px rgba(28, 55, 58, 0.28);
-  --ct-pop-shadow: 0 28px 70px rgba(28, 55, 58, 0.18);
+  /* 简约模式跟主界面一起换成知乎配色（白底 + 知乎蓝 #1772f6）。
+     --ct-danger* 是「删除」按钮的警示色，语义上不是品牌色，保留原来的橙红。 */
+  --ct-bg-1: #ffffff;
+  --ct-bg-2: #f6f6f6;
+  --ct-bg-3: #ededed;
+  --ct-face: #ffffff;
+  --ct-back: #f6f6f6;
+  --ct-edge: #ebeef5;
+  --ct-dash: rgba(18, 30, 60, 0.14);
+  --ct-ink: #121212;
+  --ct-dim: #8590a6;
+  --ct-accent: #1772f6;
+  --ct-accent-soft: #e8f1fe;
+  --ct-on-accent: #ffffff;
+  --ct-card-shadow: 0 18px 44px rgba(18, 30, 60, 0.10);
+  --ct-card-shadow-focus: 0 34px 80px rgba(18, 30, 60, 0.18);
+  --ct-pop-shadow: 0 28px 70px rgba(18, 30, 60, 0.12);
   --ct-danger: #c45c36;
   --ct-danger-bg: #fdf3ef;
   --ct-danger-edge: #d9a99a;
   --ct-radius: 16px;
   --ct-radius-sm: 9px;
-  --ct-dust: #c45c36;
+  --ct-dust: #1772f6;
   --ct-title-font: var(--font-display);
   --ct-title-shadow: none;
-  --ct-pill: #1c373a;
-  --ct-pill-text: #f7f4ef;
-  --ct-field-bg: #f4efe8;
+  --ct-pill: #121212;
+  --ct-pill-text: #ffffff;
+  --ct-field-bg: #f6f6f6;
   --ct-strip: transparent;
 }
 
@@ -553,7 +555,9 @@ body.ct-locked {
   margin: 0 0 10px;
   position: relative;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  /* 冲突点现在写的是「主要矛盾 + 谈不拢的那一点」，比原来的「与某某冲突」长，
+     2 行会把话截断，放宽到 3 行（≤45 字刚好放得下）。 */
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -598,7 +602,9 @@ body.ct-locked {
 }
 
 .ct-front.has-retry .ct-clash {
-  -webkit-line-clamp: 1;
+  /* 冲突点改成「主要矛盾 + 谈不拢的那一点」以后比原来的「与某某冲突」长，
+     1 行必然截断，这里放宽到 3 行；总结框是可滚容器，会让出这点高度。 */
+  -webkit-line-clamp: 3;
   padding: 5px 9px;
   margin-bottom: 6px;
 }

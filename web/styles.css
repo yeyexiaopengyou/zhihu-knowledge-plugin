@@ -1,19 +1,20 @@
 :root,
 [data-theme="warm"] {
-  --bg: #f7f4ef;
-  --cream: #f4efe8;
-  --card: #fffdf8;
-  --line: #e4d9cc;
-  --text: #1c373a;
-  --muted: #4d6466;
-  --accent: #c45c36;
-  --accent-soft: #ead3c7;
+  /* 简约模式 = 知乎配色：纯白底 + 知乎蓝 #1772f6（取自知乎导航栏 logo / 搜索按钮实测色） */
+  --bg: #ffffff;
+  --cream: #f6f6f6;
+  --card: #ffffff;
+  --line: #ebeef5;
+  --text: #121212;
+  --muted: #8590a6;
+  --accent: #1772f6;
+  --accent-soft: #e8f1fe;
   --glow: transparent;
-  --header-bg: #f7f4ef;
-  --chip: #f4efe8;
-  --chip-on: #1c373a;
-  --chip-on-text: #f7f4ef;
-  --shadow: 0 10px 28px rgba(28, 55, 58, 0.06);
+  --header-bg: #ffffff;
+  --chip: #f6f6f6;
+  --chip-on: #1772f6;
+  --chip-on-text: #ffffff;
+  --shadow: 0 10px 28px rgba(18, 30, 60, 0.06);
   --radius: 14px;
   --font-ui: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-display: "Noto Serif SC", "Songti SC", serif;
@@ -21,10 +22,10 @@
   --chrome-height: 72px;
   --chrome-slot: 72px;
   --view-ms: 420ms;
-  --bubble: #f3ebe3;
-  --bubble-on: #c45c36;
-  --bubble-on-text: #fffdf8;
-  --bubble-glow: 0 0 0 3px rgba(196, 92, 54, 0.16);
+  --bubble: #f6f6f6;
+  --bubble-on: #1772f6;
+  --bubble-on-text: #ffffff;
+  --bubble-glow: 0 0 0 3px rgba(23, 114, 246, 0.16);
 }
 
 /* 深色：与简约模式同构，只换调色板；强调色提亮一档，避免深底发闷 */
@@ -317,7 +318,7 @@ html[data-theme="dark"][data-surface="app"] body[data-view="account"] .chrome {
   border: 1px solid var(--accent);
   border-radius: var(--radius);
   background: var(--accent);
-  color: #fffdf8;
+  color: #ffffff;
   box-shadow: var(--glow);
 }
 
