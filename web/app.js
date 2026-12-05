@@ -879,7 +879,7 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.74";
+const PET_BUILD = "0.1.75";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
@@ -5854,7 +5854,9 @@ function playHutIdleAccent() {
       }
       const step = loop.frames[index];
       index += 1;
-      setHutFoxSheet(step[0], 0);
+      /* 同上：眨眼 / 甩尾这类逐帧小动作也要过 hutAnimName，
+         否则佩戴形象待机时会周期性地闪一下没穿衣服的看山。 */
+      setHutFoxSheet(hutAnimName(step[0]), 0);
       hutIdleTimer = window.setTimeout(tick, step[1]);
     };
     stopHutSheet();
@@ -6066,8 +6068,12 @@ function playHutFoxAct(act) {
     window.setTimeout(finish, 200);
     return;
   }
-  if (act.sheet && HUT_ANIMS[act.sheet]) {
-    playHutSheet(act.sheet, { loop: false, onDone: finish });
+  /* ★ 必须走 hutAnimName：佩戴整身形象时它把 jump/sway 换成 skin-*-jump/sway，
+     没有对应动作的形象则退回自己的 rest/breath。
+     直接 playHutSheet(act.sheet) 会播未换装的原生帧 —— 表现就是「点一下看山，
+     它光着身子几秒，然后才穿回衣服」。 */
+  if (act.sheet && HUT_ANIMS[hutAnimName(act.sheet)]) {
+    playHutSheet(hutAnimName(act.sheet), { loop: false, onDone: finish });
     return;
   }
   const steps = act.frames && act.frames.length ? act.frames : [["blink", 160], ["rest", 200]];
@@ -6080,7 +6086,7 @@ function playHutFoxAct(act) {
     }
     const step = steps[index];
     index += 1;
-    setHutFoxSheet(step[0], 0);
+    setHutFoxSheet(hutAnimName(step[0]), 0);
     hutReactTimer = window.setTimeout(tick, step[1]);
   };
   if (hutReactTimer) {
