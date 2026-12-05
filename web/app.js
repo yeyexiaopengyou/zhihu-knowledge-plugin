@@ -879,7 +879,7 @@ const PET_HOME_BOTTOM = 12;
 /* 显示在桌宠右键菜单底部的构建号。**必须和 web/manifest.json 的 version 一致**，
    backend/test/web-assets.test.js 会校验。作用是让「我是不是还在跑旧代码」这件事
    不用开 DevTools 就能看出来 —— 排查缓存问题时被它坑过。 */
-const PET_BUILD = "0.1.75";
+const PET_BUILD = "0.1.77";
 const FALL_GRAVITY = 360;
 const FALL_VY0 = 22;
 const FALL_VY_MAX = 240;
@@ -972,6 +972,11 @@ const pet = {
 };
 
 let viewTimer = 0;
+/* 导航序号：每次 showView 递增。转场动画的收尾回调拿它判断自己是否已经过期 ——
+   过期了还去写 state.view / 加 is-active / setSurface，就会把用户已经切走的新视图顶掉。
+   曾因此出现「小屋 → 账户」后账户页 is-active 却被 html.is-hut-open 压成
+   visibility:hidden 的纯背景空白页。 */
+let navSeq = 0;
 let flashTimer = 0;
 let slotFlashTimer = 0;
 let questionnaireSession = sessionStorage.getItem("zhitan-questionnaire-session") || "";
@@ -4275,10 +4280,30 @@ function applyAccountClip(el, x, y, r) {
   el.style.clipPath = "circle(" + r + "px at " + x + "px " + y + "px)";
 }
 
+/* 收掉元素上所有「裁切类」动画。
+   fill:"forwards" 的动画终值优先级高于行内样式 —— 只写 style.clipPath = "" 是盖不住它的，
+   元素会永久停在 circle(0px)（表现为整屏空白页）。必须 cancel 动画本身，元素才落回行内值。
+   账户页 / 小屋自身的动画只有圆形展开这一个（逐项的 is-reveal-item 动画挂在子元素上），
+   所以这里整体 cancel 是安全的。 */
+function cancelClipAnims(el) {
+  if (!el) return;
+  try {
+    el.getAnimations().forEach(function (a) {
+      try { a.cancel(); } catch (err) {}
+    });
+  } catch (err) {}
+}
+
 function currentAccountClipRadius(el, fallback) {
   const raw = getComputedStyle(el).clipPath || "";
   const match = raw.match(/circle\(([-0-9.]+)px/i);
-  return match ? Number(match[1]) : fallback;
+  if (!match) return fallback;
+  const r = Number(match[1]);
+  /* ★ 读到 0 说明这个元素此刻已经被裁没了：上一次收尾的动画 fill:"forwards" 正停在
+     circle(0px)，或者行内残留还没清。若把 0 当起点去算「从当前大小收到 0」，就会生成
+     一条 0 → 0 的动画，并把 circle(0px) 写成新终值 —— 账户页从此永久隐身。
+     兜底回完整半径，让收尾动画正常演一遍。 */
+  return r > 0.5 ? r : fallback;
 }
 
 function clearAccountRevealItems() {
@@ -4305,7 +4330,11 @@ function cancelAccountReveal(keepLayer) {
   const account = $("view-account");
   if (account && !keepLayer) {
     account.classList.remove("is-reveal", "is-reveal-out", "is-arcade-glitch-view");
+    /* 先 cancel 动画再清行内：否则 fill:"forwards" 的终值会盖住刚清空的行内样式，
+       账户页停在 circle(0px) 上，下次进来就是纯背景空白页。 */
+    cancelClipAnims(account);
     account.style.clipPath = "";
+    account.style.removeProperty("clip-path");
   }
   if (!keepLayer) {
     document.documentElement.classList.remove("is-arcade-account-open");
@@ -4418,6 +4447,7 @@ function openHutReveal() {
     return;
   }
   cancelHutReveal(false);
+  const seq = navSeq;
   const fromView = rememberHutFrom(state.view);
   const prev = document.querySelector('.view[data-view="' + fromView + '"]');
   const radius = accountRevealRadius(origin.x, origin.y);
@@ -4427,7 +4457,8 @@ function openHutReveal() {
   }
   hut.classList.add("is-active", "is-reveal");
   hut.classList.remove("is-leaving", "is-under-expand", "is-under-reveal", "is-expand-enter", "is-reveal-out");
-  applyAccountClip(hut, origin.x, origin.y, 0);
+  /* 同 openAccountReveal：行内写终值，动画被 cancel 时落回「完整可见」而不是 circle(0px) */
+  applyAccountClip(hut, origin.x, origin.y, radius);
   const items = hutRevealItems();
   items.forEach((el) => {
     el.getAnimations().forEach((anim) => {
@@ -4474,6 +4505,14 @@ function openHutReveal() {
     itemAnim.finished.then(clear, clear);
   });
   const done = function () {
+    /* 过期：这次展开已经被后来的导航取代，收掉自己挂的裁切就走 */
+    if (seq !== navSeq) {
+      try { anim.cancel(); } catch (err) {}
+      cancelClipAnims(hut);
+      hut.style.clipPath = "";
+      hut.style.removeProperty("clip-path");
+      return;
+    }
     if (hutReveal && hutReveal.anim === anim) {
       try { anim.cancel(); } catch (err) {}
       hut.style.clipPath = "none";
@@ -4493,18 +4532,32 @@ function closeHutReveal(name, opts) {
     return;
   }
   const saved = hutReveal;
+  const seq = navSeq;
   const origin = saved && saved.x != null
     ? { x: saved.x, y: saved.y, r: saved.r }
     : (hutRevealOrigin() || { x: window.innerWidth - 48, y: 28 });
   if (origin.r == null) origin.r = accountRevealRadius(origin.x, origin.y);
+  /* 同 closeAccountReveal：先 cancel 上一次的裁切动画再读当前半径，
+     否则 fill:"forwards" 停在 circle(0px) 时会把 0 当成起点，写出 0 → 0 的死循环动画。 */
   if (saved && saved.anim) {
     try { saved.anim.cancel(); } catch (err) {}
   }
+  cancelClipAnims(hut);
   setHutCoverOpen(false);
   closeHutShop({ instant: true });
   closeHutPack({ instant: true });
   stopHutIdle();
   clearHutRevealItems();
+  /* 目标视图如果还挂着上一次「账户页圆形展开」留下的 is-reveal / clipPath，
+     它会变成 position:fixed 的整层盖住小屋，或者停在 circle(0px) 完全看不见。
+     小屋这条路径从不给目标视图做裁切，所以直接清掉是安全的。 */
+  const destEl = document.querySelector('.view[data-view="' + dest + '"]');
+  if (destEl) {
+    cancelClipAnims(destEl);
+    destEl.classList.remove("is-reveal", "is-reveal-out", "is-arcade-glitch-view");
+    destEl.style.clipPath = "";
+    destEl.style.removeProperty("clip-path");
+  }
   document.querySelectorAll(".view").forEach((el) => {
     const isDest = el.getAttribute("data-view") === dest;
     el.classList.remove("is-leaving", "is-expand-enter", "is-under-expand");
@@ -4515,7 +4568,8 @@ function closeHutReveal(name, opts) {
     }
   });
   hut.classList.add("is-reveal", "is-reveal-out", "is-active");
-  const startR = currentAccountClipRadius(hut, origin.r);
+  let startR = currentAccountClipRadius(hut, origin.r);
+  if (!(startR > 0.5)) startR = origin.r;
   applyAccountClip(hut, origin.x, origin.y, startR);
   const anim = hut.animate(
     [
@@ -4526,12 +4580,25 @@ function closeHutReveal(name, opts) {
   );
   hutReveal = { x: origin.x, y: origin.y, r: origin.r, anim, fromView: saved && saved.fromView, closing: true };
   const finish = function () {
+    const purge = function () {
+      try { anim.cancel(); } catch (err) {}
+      cancelClipAnims(hut);
+      hut.style.clipPath = "";
+      hut.style.removeProperty("clip-path");
+    };
+    /* 过期同理：只收掉这次动画自己的裁切，不改视图状态。
+       fill:"forwards" 停在 circle(0px) 会让小屋永久不可见，下次进来就是整屏空白。 */
+    if (seq !== navSeq) {
+      purge();
+      hut.classList.remove("is-reveal", "is-reveal-out");
+      if (state.view !== "hut") hut.classList.remove("is-active");
+      return;
+    }
     if (hutReveal && hutReveal.anim === anim) hutReveal = null;
     /* fill:"forwards" 的动画终值优先级高于行内样式：只写 style.clipPath="" 是盖不住它的，
        视图会永久停在 circle(0px)。下次若走「不带转场」的分支进来，就是整屏空白。 */
-    try { anim.cancel(); } catch (err) {}
+    purge();
     hut.classList.remove("is-active", "is-reveal", "is-reveal-out", "is-leaving");
-    hut.style.clipPath = "";
     state.view = dest;
     setSurface(dest);
     setBubble(bubbleForView(dest));
@@ -7270,6 +7337,7 @@ function openAccountReveal() {
     return;
   }
   cancelAccountReveal(false);
+  const seq = navSeq;
   const fromView = rememberAccountFrom(state.view);
   syncAccountBackLabel();
   const prev = document.querySelector('.view[data-view="' + fromView + '"]');
@@ -7280,7 +7348,10 @@ function openAccountReveal() {
   }
   account.classList.add("is-active", "is-reveal");
   account.classList.remove("is-leaving", "is-under-expand", "is-under-reveal", "is-expand-enter");
-  applyAccountClip(account, origin.x, origin.y, 0);
+  /* 行内先写**终值**，动画只负责播「从 0 长到 radius」的过程。
+     这样任何一次 cancel（新导航插进来、组件被销毁）之后，元素落回的是「完整可见」，
+     而不是停在起点 circle(0px) 上变成整屏空白。 */
+  applyAccountClip(account, origin.x, origin.y, radius);
   const items = accountRevealItems();
   items.forEach((el) => {
     el.getAnimations().forEach((anim) => {
@@ -7328,7 +7399,11 @@ function openAccountReveal() {
   });
   anim.finished.then(function () {
     if (!accountReveal || accountReveal.anim !== anim) return;
+    /* 播完就收掉动画，只留行内终值。留着 fill:"forwards" 的动画，下一次
+       currentAccountClipRadius 读到的是动画值而不是行内值，容易读到过期的圆。 */
+    try { anim.cancel(); } catch (err) {}
     account.style.clipPath = "none";
+    if (seq !== navSeq) return;
     setSurface("account");
   }).catch(function () {});
 }
@@ -7345,15 +7420,22 @@ function closeAccountReveal(name, opts) {
     return;
   }
   const saved = accountReveal;
+  const seq = navSeq;
   const origin = saved && saved.x != null
     ? { x: saved.x, y: saved.y, r: saved.r }
     : (accountRevealOrigin() || { x: window.innerWidth - 48, y: 28 });
   if (origin.r == null) origin.r = accountRevealRadius(origin.x, origin.y);
   const fromView = (saved && saved.fromView) || "results";
-  const startR = currentAccountClipRadius(account, origin.r);
+  /* ★ 顺序很关键：先 cancel 上一次的裁切动画，再读「当前半径」。
+     fill:"forwards" 的终值会盖住行内样式 —— 如果上一次收尾的动画正停在 circle(0px)，
+     这里就会读到一个 0，然后拿它当起点生成 0 → 0 的动画，把 circle(0px) 钉成新终值，
+     账户页从此永久隐身（用户看到的纯背景空白页就是这么来的）。 */
   if (saved && saved.anim) {
     try { saved.anim.cancel(); } catch (err) {}
   }
+  cancelClipAnims(account);
+  let startR = currentAccountClipRadius(account, origin.r);
+  if (!(startR > 0.5)) startR = origin.r;
   clearAccountRevealItems();
   showRevealUnderlay(dest);
   account.classList.add("is-reveal", "is-reveal-out", "is-active");
@@ -7367,9 +7449,26 @@ function closeAccountReveal(name, opts) {
   );
   accountReveal = { x: origin.x, y: origin.y, r: origin.r, anim, fromView, closing: true };
   const finish = function () {
+    /* 统一的三件套清理：cancel 本次动画 → cancel 元素上其余裁切动画 → 清行内。
+       少了任何一步，fill:"forwards" 的终值 circle(0px) 都会留下来，账户页就永久隐身。 */
+    const purge = function () {
+      try { anim.cancel(); } catch (err) {}
+      cancelClipAnims(account);
+      account.style.clipPath = "";
+      account.style.removeProperty("clip-path");
+    };
+    /* 收尾已经过期（用户在这 560ms 里又切去别的视图了）：不要动视图状态，
+       但**必须把这次动画自己挂着的裁切收掉** —— fill:"forwards" 的终值是 circle(0px)，
+       直接 return 会把账户页永久钉在「裁成 0」上，下次进来就是纯背景空白页。 */
+    if (seq !== navSeq) {
+      purge();
+      account.classList.remove("is-reveal", "is-reveal-out");
+      if (state.view !== "account") account.classList.remove("is-active");
+      return;
+    }
     if (accountReveal && accountReveal.anim === anim) accountReveal = null;
     account.classList.remove("is-active", "is-reveal", "is-reveal-out", "is-leaving");
-    account.style.clipPath = "";
+    purge();
     state.view = dest;
     setSurface(dest);
     setBubble(bubbleForView(dest));
@@ -7651,6 +7750,12 @@ function playAccountItemGlitch(delayMs) {
 
 
 function showView(name, opts) {
+  /* 先把导航序号推进，再把「小屋遮罩」对齐到目标视图。
+     这两件事必须放在所有 return 之前：下面每个分支都会 return（问卷未完成、
+     同视图、小屋/账户的圆形展开…），漏掉任何一个，is-hut-open 就会停在上一次的值，
+     把账户页整块 visibility:hidden 掉。 */
+  navSeq += 1;
+  setHutCoverOpen(name === "hut");
   if (name !== "results" && kwDrag) finishKwSort(false);
   if ((name === "results" || name === "workbench") && !questionnaireFlow?.complete) {
     if (state.view !== "questionnaire") void startQuestionnaire(state.query);
@@ -7665,6 +7770,19 @@ function showView(name, opts) {
   if (name === "account" && state.view !== "account") {
     rememberAccountFrom(state.view);
     syncAccountBackLabel();
+  }
+  /* 目标视图可能还挂着上一次「圆形展开」的残留：is-reveal 让它变成 position:fixed 的整层，
+     clipPath 停在 circle(0px) 则整页看不见（账户页最容易被这么搞成空白）。
+     进新视图前先清掉这两样；下面各个展开分支会按需要重新加。 */
+  const targetView = document.querySelector('.view[data-view="' + name + '"]');
+  if (targetView) {
+    /* ★ 光清行内样式不够：fill:"forwards" 的裁切动画终值优先级高于行内，
+       只清 style.clipPath 的话元素会一直停在 circle(0px)（账户页最容易被这么搞成空白）。
+       必须把这个元素上的裁切动画一并 cancel。 */
+    cancelClipAnims(targetView);
+    targetView.classList.remove("is-reveal", "is-reveal-out", "is-arcade-glitch-view");
+    targetView.style.clipPath = "";
+    targetView.style.removeProperty("clip-path");
   }
   if (arcadeTear && !arcadeTear.settled) {
     const stay = arcadeTear.destView || (arcadeTear.closing ? "results" : "account");
@@ -7734,7 +7852,6 @@ function showView(name, opts) {
   next.classList.remove("is-leaving", "is-under-expand", "is-under-reveal");
   next.classList.toggle("is-expand-enter", !!expand);
   state.view = name;
-  setHutCoverOpen(name === "hut");
   if (name !== "results") clearArcadeBayerHovers();
   if (name === "workbench") {
     if (!(opts && (opts.skipDissolve || opts.expandFrom || opts.skipTitleType)) && !isArcadePixelDissolveRunning() && !isArcadeSharedElementRunning() && !expandMotion) startPendingArcadeTitleType();

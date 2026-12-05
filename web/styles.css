@@ -6131,6 +6131,15 @@ body[data-view="hut"] #pet {
   pointer-events: auto;
 }
 
+/* 小屋这条返回条只负责撑出 63px 的流高度（#view-hut 从 y=0 起，标题靠它落到 .chrome 下方），
+   内容必须藏起来：条本身在 y=20..83，而顶栏是 fixed、高 72px，只盖到 72 ——
+   展开动画里「返回账户」按钮会从顶栏下沿露出半个圆角白块，也就是「左边那半个返回按钮」。
+   ★ 只能用 visibility:hidden，不能 display:none：后者会把这 63px 一起拿掉，
+     标题顶到 y=0 被顶栏整块盖住。隐藏后返回走 Esc 或右上角「账户」。 */
+#view-hut .page-bar {
+  visibility: hidden;
+}
+
 .hut-room-ui {
   position: absolute;
   z-index: 3;
