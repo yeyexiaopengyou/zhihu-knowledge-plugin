@@ -4,6 +4,7 @@ import { OfficialSearchError } from "./official-client.js";
 const SAFE_REASONS = new Set([
   "oauth_not_configured", "invalid_oauth_state", "not_authenticated",
   "missing_credentials", "auth_error", "permission_denied",
+  "redirect_uri_mismatch", "invalid_request",
   "quota_exhausted", "rate_or_quota_limited", "timeout", "network_error",
   "http_error", "api_error", "invalid_response", "invalid_favlist_token",
   "cli_unavailable", "official_unavailable",
@@ -11,6 +12,7 @@ const SAFE_REASONS = new Set([
 const UNAVAILABLE_REASONS = new Set([
   "oauth_not_configured", "invalid_oauth_state", "not_authenticated",
   "missing_credentials", "auth_error", "permission_denied",
+  "redirect_uri_mismatch", "invalid_request",
 ]);
 const LIMITED_REASONS = new Set(["quota_exhausted", "rate_or_quota_limited"]);
 const MAX_PENDING_STATES = 500;
@@ -18,6 +20,26 @@ const MAX_PENDING_STATES = 500;
 function safeReason(error) {
   return error instanceof OfficialSearchError && SAFE_REASONS.has(error.reason)
     ? error.reason : "official_unavailable";
+}
+
+function safeOAuthDebug(error) {
+  const details = error instanceof OfficialSearchError ? error.details : null;
+  if (!details || typeof details !== "object") return undefined;
+  const out = {};
+  if (Number.isInteger(details.httpStatus)) out.httpStatus = details.httpStatus;
+  if (typeof details.officialCode === "number" && Number.isSafeInteger(details.officialCode)) {
+    out.officialCode = details.officialCode;
+  }
+  if (typeof details.oauthError === "string" && /^[a-z0-9_.-]{1,80}$/i.test(details.oauthError)) {
+    out.oauthError = details.oauthError;
+  }
+  if (typeof details.message === "string") {
+    const message = details.message.trim().slice(0, 120);
+    if (message && !/(token|secret|bearer|authorization|app_key|access_)/i.test(message)) {
+      out.message = message;
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 function modeForReason(reason) {
@@ -207,6 +229,7 @@ export function createUserAuthService({
       };
     } catch (error) {
       const reason = safeReason(error);
+      const oauthDebug = safeOAuthDebug(error);
       return {
         authenticated: false,
         sessionId: null,
@@ -217,6 +240,7 @@ export function createUserAuthService({
           oauthConfigured: true,
           dataApiConfigured: hasDataCredentials,
           fallbackReason: reason,
+          ...(oauthDebug ? { oauthDebug } : {}),
         },
       };
     }

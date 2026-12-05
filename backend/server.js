@@ -1,7 +1,7 @@
 import { describePosts, sortSearchItems } from './result-analysis.js';
 import http from "node:http";
 import path from "node:path";
-import { readFile } from "node:fs/promises";
+import { appendFile, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { loadBackendEnv, readConfig, ROOT_DIR } from "./config.js";
 import { createOfficialClient } from "./official-client.js";
@@ -187,6 +187,11 @@ function escapeCallbackHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+function safeOAuthReasonCode(reason) {
+  const value = String(reason || "").trim();
+  return /^[a-z0-9_]{1,80}$/i.test(value) ? value : "";
+}
+
 function oauthCallbackReasonText(reason) {
   switch (String(reason || "")) {
     case "oauth_not_configured":
@@ -195,6 +200,10 @@ function oauthCallbackReasonText(reason) {
       return "这次登录状态已失效，请回到知探重新点「连接知乎账户」。";
     case "permission_denied":
       return "你取消了授权，或未授予所需权限。可以关闭本页，再在知探里重试。";
+    case "redirect_uri_mismatch":
+      return "回调地址和活动页里登记的不完全一致。两边都应是 http://127.0.0.1:3000/api/auth/zhihu/callback。";
+    case "invalid_request":
+      return "知乎拒绝了这次换登录态请求，可能是参数或回调地址不被接受。请关闭本页后重试。";
     case "auth_error":
       return "授权没有完成。请关闭本页，回到知探再试一次。";
     case "missing_credentials":
@@ -205,11 +214,55 @@ function oauthCallbackReasonText(reason) {
     case "timeout":
     case "network_error":
       return "连知乎开放平台超时或网络异常，请稍后再试。";
+    case "invalid_response":
+      return "知乎返回的登录结果格式和预期不一致，换登录态没有成功。请关闭本页后重试。";
+    case "api_error":
+      return "知乎接口返回了未能识别的错误，换登录态没有成功。请关闭本页后重试。";
+    case "http_error":
+      return "向知乎换登录态时请求没有成功。请关闭本页后重试。";
+    case "not_authenticated":
+      return "授权后没有拿到可用的登录态，请关闭本页后重试。";
     default:
-      return reason ? "授权没有完成，请回到知探重试。" : "授权没有完成，请回到知探重试。";
+      return "授权没有完成，请回到知探重试。";
   }
 }
 
+function sanitizeOAuthDebug(details) {
+  if (!details || typeof details !== "object") return null;
+  const out = {};
+  if (Number.isInteger(details.httpStatus)) out.httpStatus = details.httpStatus;
+  if (typeof details.officialCode === "number" && Number.isSafeInteger(details.officialCode)) {
+    out.officialCode = details.officialCode;
+  }
+  if (typeof details.oauthError === "string" && /^[a-z0-9_.-]{1,80}$/i.test(details.oauthError)) {
+    out.oauthError = details.oauthError;
+  }
+  if (typeof details.message === "string") {
+    const message = details.message.trim().slice(0, 120);
+    if (message && !/(token|secret|bearer|authorization|app_key|access_)/i.test(message)) {
+      out.message = message;
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function logOAuthCallbackFailure(reason, details) {
+  const code = safeOAuthReasonCode(reason) || "unknown";
+  const debug = sanitizeOAuthDebug(details);
+  const parts = [`reason=${code}`];
+  if (debug?.httpStatus) parts.push(`http=${debug.httpStatus}`);
+  if (debug?.officialCode !== undefined) parts.push(`officialCode=${debug.officialCode}`);
+  if (debug?.oauthError) parts.push(`oauthError=${debug.oauthError}`);
+  if (debug?.message) parts.push(`message=${debug.message.replace(/[\r\n]+/g, " ")}`);
+  const line = `${new Date().toISOString()} ${parts.join(" ")}\n`;
+  appendFile(path.join(ROOT_DIR, "backend", "oauth-callback.log"), line, "utf8").catch(() => {});
+}
+
+function publicOAuthCallbackResult(result) {
+  if (!result || !result.meta || !Object.prototype.hasOwnProperty.call(result.meta, "oauthDebug")) return result;
+  const { oauthDebug, ...meta } = result.meta;
+  return { ...result, meta };
+}
 function renderOAuthCallbackHtml(result) {
   const ok = Boolean(result && result.authenticated && result.sessionId);
   const sessionId = ok ? String(result.sessionId) : "";
@@ -252,6 +305,7 @@ function renderOAuthCallbackHtml(result) {
     <p>${escapeCallbackHtml(lead)}</p>
     <button type="button" id="close-btn">关闭本页</button>
     <p class="hint">知探只会留下本地会话号，不会把知乎令牌交给页面。</p>
+    ${!ok && safeOAuthReasonCode(reason) ? ("<p class=\"hint\">原因代码：" + escapeCallbackHtml(safeOAuthReasonCode(reason)) + "</p>") : ""}
   </main>
   <script>
     (function () {
@@ -273,12 +327,18 @@ function renderOAuthCallbackHtml(result) {
 }
 
 function sendOAuthCallback(req, res, result) {
+  const ok = Boolean(result && result.authenticated && result.sessionId);
+  if (!ok) {
+    const reason = result && result.meta ? result.meta.fallbackReason : "";
+    logOAuthCallbackFailure(reason, result && result.meta ? result.meta.oauthDebug : null);
+  }
+  const publicResult = publicOAuthCallbackResult(result);
   if (wantsOAuthCallbackHtml(req)) {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-    res.end(renderOAuthCallbackHtml(result));
+    res.end(renderOAuthCallbackHtml(publicResult));
     return;
   }
-  json(res, 200, result);
+  json(res, 200, publicResult);
 }
 
 export function createApiServer({ config = readConfig(), service, webService, userAuthService } = {}) {
