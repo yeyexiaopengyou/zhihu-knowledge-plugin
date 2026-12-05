@@ -193,6 +193,16 @@
   transition-duration: 0.12s;
   transition-timing-function: ease-out;
 }
+.debate-start.owner-debate-motion {
+  transition: transform 0.3s cubic-bezier(0.22, 1.85, 0.36, 1), box-shadow 0.3s ease-out;
+}
+.debate-start.owner-debate-motion .zhtan-magnet__inner { display: inline-block; }
+.debate-start.owner-debate-motion:hover:not(:disabled) { transform: translateY(-2px); }
+.debate-start.owner-debate-motion:active:not(:disabled) {
+  transform: scale(0.96);
+  transition-duration: 0.12s;
+  transition-timing-function: ease-out;
+}
 
 /* 空态 */
 .owner-empty {
@@ -222,7 +232,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .owner-btn,
-  .owner-chat-title {
+  .owner-chat-title,
+  .debate-start.owner-debate-motion {
     transition:
       background-color 0.2s ease-out,
       color 0.2s ease-out,
@@ -231,6 +242,8 @@
   }
   .owner-btn:hover:not(:disabled),
   .owner-btn:active:not(:disabled),
+  .debate-start.owner-debate-motion:hover:not(:disabled),
+  .debate-start.owner-debate-motion:active:not(:disabled),
   .owner-chat-title:hover {
     transform: none;
   }

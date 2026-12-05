@@ -12,15 +12,19 @@
   }
 
   function select(title, entries, tape) {
-    const id = title.normalize("NFKC").replace(/[\p{P}\s]+/gu, "").toLowerCase();
-    const existing = read().some(item => item.id === id);
+    const baseId = title.normalize("NFKC").replace(/[\p{P}\s]+/gu, "").toLowerCase();
+    const tapeType = tape === "owner" ? "owner" : "debate";
+    const existingCard = read().find(item => item.tape === tapeType && (
+      item.id === baseId || String(item.title || "").normalize("NFKC").replace(/[\p{P}\s]+/gu, "").toLowerCase() === baseId
+    ));
+    const id = existingCard ? existingCard.id : tapeType + ":" + baseId;
     draft = {
       id,
       title,
       entries,
-      existing,
+      existing: Boolean(existingCard),
       preview: null,
-      tape: tape === "owner" ? "owner" : "debate",
+      tape: tapeType,
     };
     const options = $("tape-options");
     options.replaceChildren();
@@ -167,6 +171,24 @@
         text: `${turn.role === "user" ? "我" : "AI 帖主"} · ${turn.text}`,
       }));
       $("tape-author").hidden = false;
+    },
+    openAuthor(history) {
+      if (Array.isArray(history)) {
+        currentAuthor = history.slice(-12).map(turn => ({
+          text: (turn.role === "user" ? "我" : "AI 帖主") + " · " + turn.text,
+        })).filter(entry => entry.text.trim());
+      }
+      if (!currentAuthor.length) {
+        showStatus("先和 AI 帖主聊几句，再收藏对话。");
+        return false;
+      }
+      if (!dialog || !store()) {
+        showStatus("收藏卡带尚未加载，请刷新页面后重试。");
+        return false;
+      }
+      showStatus("");
+      select(state.query, currentAuthor, "owner");
+      return true;
     },
     reset() {
       currentAuthor = null;

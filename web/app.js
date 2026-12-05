@@ -12143,7 +12143,7 @@ function syncDebateControls() {
     const start = root.querySelector(".debate-start");
     if (start) {
       start.disabled = busy && !isDebateModalOpen();
-      if (!busy) setText(start, ready && ((debateCtl.nextIndex || 1) > 1 || finished) ? "查看辩驳" : "发起辩驳");
+      if (!busy) setText(start.querySelector(":scope > .zhtan-magnet__inner") || start, ready && ((debateCtl.nextIndex || 1) > 1 || finished) ? "查看辩驳" : "发起辩驳");
     }
   }
   const modal = debateModal();
@@ -12173,7 +12173,7 @@ function setDebateBusy(busy, label) {
   const root = debateRoot();
   const btn = root && root.querySelector(".debate-start");
   if (btn) {
-    if (label && !isDebateModalOpen()) setText(btn, label);
+    if (label && !isDebateModalOpen()) setText(btn.querySelector(":scope > .zhtan-magnet__inner") || btn, label);
     if (!isDebateModalOpen()) btn.disabled = !!busy;
   }
   syncDebateControls();

@@ -44,6 +44,19 @@
     return node;
   }
 
+  function magnetizeDebateStart() {
+    var debateSlot = document.getElementById("debate-slot");
+    if (debateSlot && !debateSlot.dataset.ownerMotionObserver && window.MutationObserver) {
+      debateSlot.dataset.ownerMotionObserver = "true";
+      new MutationObserver(function () { magnetizeDebateStart(); }).observe(debateSlot, { childList: true, subtree: true });
+    }
+    var button = document.querySelector("#debate-slot .debate-start");
+    if (!button || button.dataset.ownerMotionBound === "true") return;
+    button.dataset.ownerMotionBound = "true";
+    button.classList.add("owner-debate-motion");
+    magnetize(button);
+  }
+
   function slot() {
     return document.getElementById(SLOT_ID);
   }
@@ -408,7 +421,6 @@
   // ===== 作者人格卡 + 可对话角色（按新规格：全文 + 同作者其他回答摘要）=====
   var authorSeq = 0;
   var currentAuthor = null;
-  var conversation = [];   // 只用于「收藏这段对话」，不进其它逻辑
 
   function listPosts() {
     try { return Array.isArray(state.posts) ? state.posts : []; } catch (e) { return []; }
@@ -529,50 +541,17 @@
       magnetize(open);
       actions.appendChild(open);
     }
-    var toDebate = text(el("button", "owner-btn"), "以这个帖主发起辩驳");
-    toDebate.type = "button";
-    toDebate.addEventListener("click", function () {
-      var start = document.querySelector("#debate-slot .debate-start");
-      if (start && !start.disabled) { start.click(); return; }
-      var slot = document.getElementById("debate-slot");
-      if (slot) slot.scrollIntoView({ behavior: "smooth", block: "center" });
-    });
-    magnetize(toDebate);
-    actions.appendChild(toDebate);
-
     var collect = text(el("button", "owner-btn is-ghost"), "收藏这段对话");
     collect.type = "button";
-    collect.title = "只收藏有价值的：帖主原话 + 对话里能对上原文的回答";
+    collect.title = "选择要保存到 AI 帖主卡带的对话片段";
     collect.addEventListener("click", function () {
-      var api = window.DebateCollect;
-      if (!api || typeof api.saveEntries !== "function") {
+      var api = window.ZhitanTapes;
+      if (!api || typeof api.openAuthor !== "function") {
         setControlText(collect, "卡带未就绪");
         setTimeout(function () { setControlText(collect, "收藏这段对话"); }, 1600);
         return;
       }
-      var entries = [];
-      (persona.knowledge.quotes || []).slice(0, 4).forEach(function (quote) {
-        entries.push({ text: quote.text, label: "原话 · " + (persona.identity.name || "答主"), url: persona.source.url || "" });
-      });
-      (conversation || []).forEach(function (turn) {
-        if (turn.role !== "author" || !turn.text || turn.collectible !== true) return;
-        entries.push({ text: turn.text, label: "对话 · 按原文回答", url: "" });
-      });
-      if (!entries.length) {
-        setControlText(collect, "还没有可收藏的内容");
-        setTimeout(function () { setControlText(collect, "收藏这段对话"); }, 1600);
-        return;
-      }
-      api.saveEntries({
-        title: persona.source.title || persona.identity.name,
-        tape: "owner",
-        clash: (persona.stance.stable || []).slice(0, 2).join(" / ") || persona.identity.name,
-        note: "作者 " + (persona.identity.name || "") + " · 正文 " + persona.knowledge.textLength + " 字",
-        summary: entries.slice(0, 3).map(function (entry) { return entry.text; }),
-        entries: entries,
-      });
-      setControlText(collect, "已收藏");
-      setTimeout(function () { setControlText(collect, "收藏这段对话"); }, 1600);
+      api.openAuthor(history);
     });
     magnetize(collect);
     actions.appendChild(collect);
@@ -607,7 +586,6 @@
       log.scrollTop = log.scrollHeight;
     }
 
-    conversation = [];
     function ask() {
       var question = String(input.value || "").trim();
       if (!question) return;
@@ -640,7 +618,6 @@
         if (Array.isArray(data.shapeIssues) && data.shapeIssues.length) warnings.push("回复格式仍不符合简短聊天要求");
         pushBubble("author", data.reply || "", warnings.join("；"));
         history.push({ role: "author", text: data.reply || "" });
-        if (data.reply) conversation.push({ role: "author", text: data.reply, grounded: data.grounded, collectible: data.collectible === true });
         if (window.ZhitanTapes) window.ZhitanTapes.author(history);
       });
     }
@@ -651,6 +628,7 @@
     });
 
     box.appendChild(root);
+    magnetizeDebateStart();
   }
 
   function loadAuthor(post) {
