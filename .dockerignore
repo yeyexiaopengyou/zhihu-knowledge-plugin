@@ -1,0 +1,12 @@
+.git
+.github
+node_modules
+**/node_modules
+docs
+.presentation-draft
+.workbuddy-ai
+*.pdf
+*.pptx
+backend/.env
+backend/tmp-serve.mjs
+backend/oauth-callback.log
