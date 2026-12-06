@@ -126,16 +126,21 @@ export function normalizeUserProfile(payload) {
     : root;
   assertObject(raw, "Invalid user profile object");
   const userId = opaqueId(pick(raw, ["UserID", "UserId", "Uid", "ID", "user_id", "userId", "uid", "id"]));
-  const urlToken = opaqueId(pick(raw, ["UrlToken", "url_token", "urlToken"]));
-  const name = plainText(pick(raw, ["Name", "NickName", "Nickname", "UserName", "name", "nickname", "username"]));
-  if (!userId && !name) throw new TypeError("User profile missing identity");
+  const urlToken = opaqueId(pick(raw, ["UrlToken", "url_token", "urlToken", "HashId", "hash_id"]));
+  const name = plainText(pick(raw, ["Name", "NickName", "Nickname", "UserName", "Fullname", "fullname", "name", "nickname", "username"]));
+  if (!userId && !name && !urlToken) throw new TypeError("User profile missing identity");
+  const rawAvatar = pick(raw, ["Avatar", "AvatarUrl", "AvatarURL", "AvatarPath", "avatar_path", "avatar", "avatar_url", "avatarUrl"]);
+  const avatar = typeof rawAvatar === "string" && rawAvatar.trim()
+    ? (rawAvatar.trim().startsWith("//") ? "https:" + rawAvatar.trim() : safeUrl(rawAvatar))
+    : "";
+  const rawUrl = pick(raw, ["Url", "ProfileUrl", "ProfileURL", "url", "profile_url", "profileUrl"]);
   return {
     userId: userId || null,
     urlToken,
     name,
     headline: plainText(pick(raw, ["Headline", "Description", "Bio", "headline", "description", "bio"])),
-    avatar: safeUrl(pick(raw, ["Avatar", "AvatarUrl", "AvatarURL", "avatar", "avatar_url", "avatarUrl"])),
-    url: safeUrl(pick(raw, ["Url", "ProfileUrl", "ProfileURL", "url", "profile_url", "profileUrl"])),
+    avatar,
+    url: safeUrl(rawUrl) || (urlToken ? `https://www.zhihu.com/people/${encodeURIComponent(urlToken)}` : ""),
     gender: normalizeGender(pick(raw, ["Gender", "gender"])),
     followerCount: optionalCount(pick(raw, ["FollowerCount", "follower_count", "followerCount"])),
     followingCount: optionalCount(pick(raw, ["FollowingCount", "FolloweeCount", "following_count", "followee_count"])),

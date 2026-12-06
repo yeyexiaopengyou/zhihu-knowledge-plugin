@@ -154,6 +154,28 @@ test("用户资料归一化只保留 11 个白名单字段，剥离敏感信息�
   assert.throws(() => normalizeUserProfile({ Code: 20001, Data: { Name: "x" } }), TypeError);
 });
 
+test("知乎 /user 实际字段（fullname/avatar_path/hash_id）归一化，且剥离手机号与邮箱", () => {
+  const profile = normalizeUserProfile({
+    uid: 9001,
+    fullname: "知友甲",
+    avatar_path: "//picx.zhimg.com/50/v2-abc_s.jpg",
+    headline: "一句话介绍",
+    hash_id: "abcd-1234",
+    gender: "male",
+    phone: "13800000000",
+    phone_no: "13800000000",
+    email: "a@example.com",
+  });
+  assertProfileSchema(profile);
+  assert.equal(profile.userId, "9001");
+  assert.equal(profile.urlToken, "abcd-1234");
+  assert.equal(profile.name, "知友甲");
+  assert.equal(profile.avatar, "https://picx.zhimg.com/50/v2-abc_s.jpg");
+  assert.equal(profile.url, "https://www.zhihu.com/people/abcd-1234");
+  assert.equal(JSON.stringify(profile).includes("138"), false);
+  assert.equal(JSON.stringify(profile).includes("example.com"), false);
+});
+
 test("OAuth token、创作内容与收藏夹归一化校验必填项并保守按完整 URL 去重", () => {
   const token = normalizeOAuthTokenResponse({
     access_token: testOAuthToken,
