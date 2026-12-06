@@ -14190,6 +14190,7 @@ function closeConnectDialog() {
 function renderZhihuAccountChrome() {
   const user = state.zhihuUser;
   const connected = Boolean(user);
+  const loginBlocked = Boolean(state.zhihuAuthMeta && state.zhihuAuthMeta.loginAvailable === false);
   const name = connected ? String(user.name || "知乎用户") : "演示访客";
   const status = connected
     ? (String(user.headline || "").trim() || "已连接知乎 · 仅读取公开资料与公开收藏")
@@ -14212,9 +14213,14 @@ function renderZhihuAccountChrome() {
       img.hidden = true;
     }
   });
+  if (loginBlocked && !connected) {
+    document.querySelectorAll(".js-zhihu-status").forEach((el) => setText(el, "示意账户 · 公网未启用知乎登录"));
+    document.querySelectorAll(".js-zhihu-hint").forEach((el) => setText(el, "公网域名还没在知乎开放平台登记回调，登录入口暂不开放；下面用示意账户即可完整体验。"));
+  }
   document.querySelectorAll(".js-connect-zhihu").forEach((btn) => {
-    btn.hidden = connected;
-    btn.classList.toggle("hidden", connected);
+    const hidden = connected || loginBlocked;
+    btn.hidden = hidden;
+    btn.classList.toggle("hidden", hidden);
     btn.disabled = Boolean(state.zhihuAuthBusy);
     setText(btn, state.zhihuAuthBusy ? "连接中…" : "连接知乎账户");
   });
@@ -14434,6 +14440,10 @@ async function refreshZhihuStatus(opts) {
 
 async function startZhihuConnect() {
   if (state.zhihuAuthBusy) return;
+  if (state.zhihuAuthMeta && state.zhihuAuthMeta.loginAvailable === false) {
+    openConnectDialog("公网暂不开放登录", "知乎只认开放平台登记的回调地址，公网的 https 地址还没加上白名单，这里先不开放；演示用示意账户即可完整体验。");
+    return;
+  }
   state.zhihuAuthBusy = true;
   renderZhihuAccountChrome();
   try {

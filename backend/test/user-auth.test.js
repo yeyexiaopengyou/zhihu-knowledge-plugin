@@ -463,6 +463,39 @@ test("OAuth 完整生命周期：一次性 state 防重放、多用户缓存隔�
   assert.equal(expiredState.meta.fallbackReason, "invalid_oauth_state");
 });
 
+test("知乎回调不返 state 时：仅当恰好一个待用 state 才降级接受，并标记临时联调", async () => {
+  const client = {
+    exchangeOAuthCode: async () => ({ accessToken: "token-missing-state", expiresIn: 3600 }),
+    fetchOAuthUserProfile: async () => ({ userId: "user-ms", name: "演示", avatar: "", headline: "" }),
+  };
+  let seq = 0;
+  const makeService = () => createUserAuthService({
+    officialClient: client,
+    hasDataCredentials: true,
+    oauth: oauthConfig.oauth,
+    now: () => Date.now(),
+    tokenGenerator: () => `tok-ms-${++seq}`,
+  });
+
+  const none = makeService();
+  const noPending = await none.handleCallback({ code: "code-x" });
+  assert.equal(noPending.authenticated, false);
+  assert.equal(noPending.meta.fallbackReason, "invalid_oauth_state");
+
+  const single = makeService();
+  single.startLogin();
+  const accepted = await single.handleCallback({ code: "code-x" });
+  assert.equal(accepted.authenticated, true);
+  assert.equal(accepted.meta.stateFallback, "missing_state_single_pending");
+
+  const twice = makeService();
+  twice.startLogin();
+  twice.startLogin();
+  const ambiguous = await twice.handleCallback({ code: "code-x" });
+  assert.equal(ambiguous.authenticated, false);
+  assert.equal(ambiguous.meta.fallbackReason, "invalid_oauth_state");
+});
+
 test("HTTP 端到端：OAuth 登录、Cookie 与 X-Zhihu-Session、收藏夹与创作接口、参数校验与状态隔离", async (t) => {
   const client = createOfficialClient({
     accessSecret: testSecret,

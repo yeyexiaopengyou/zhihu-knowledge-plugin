@@ -158,22 +158,44 @@ export function createUserAuthService({
     }
     pruneMap(states);
     const stateKey = typeof state === "string" ? state.trim() : "";
-    if (!stateKey || !states.has(stateKey)) {
-      return {
-        authenticated: false,
-        sessionId: null,
-        user: null,
-        meta: {
-          mode: "unavailable",
-          authMode: "none",
-          oauthConfigured: true,
-          dataApiConfigured: hasDataCredentials,
-          fallbackReason: "invalid_oauth_state",
-        },
-      };
+    // 知乎的授权回调实测可能不返 state（官方 OAuth 文档「协议待确认项」第 1 条）。
+    // 只在「恰好有一个待用 state」时降级接受并标记为临时联调；其余情况一律拒绝，不放大 CSRF 面。
+    let missingStateFallback = false;
+    if (stateKey) {
+      if (!states.has(stateKey)) {
+        return {
+          authenticated: false,
+          sessionId: null,
+          user: null,
+          meta: {
+            mode: "unavailable",
+            authMode: "none",
+            oauthConfigured: true,
+            dataApiConfigured: hasDataCredentials,
+            fallbackReason: "invalid_oauth_state",
+          },
+        };
+      }
+      // Single-use CSRF state: consume immediately before any upstream call.
+      states.delete(stateKey);
+    } else {
+      if (states.size !== 1) {
+        return {
+          authenticated: false,
+          sessionId: null,
+          user: null,
+          meta: {
+            mode: "unavailable",
+            authMode: "none",
+            oauthConfigured: true,
+            dataApiConfigured: hasDataCredentials,
+            fallbackReason: "invalid_oauth_state",
+          },
+        };
+      }
+      states.delete(states.keys().next().value);
+      missingStateFallback = true;
     }
-    // Single-use CSRF state: consume immediately before any upstream call.
-    states.delete(stateKey);
 
     try {
       const tokenData = await officialClient.exchangeOAuthCode({
@@ -225,6 +247,7 @@ export function createUserAuthService({
           dataApiConfigured: hasDataCredentials,
           expiresInSeconds: Math.floor(effectiveTtlMs / 1000),
           fallbackReason: null,
+          ...(missingStateFallback ? { stateFallback: "missing_state_single_pending" } : {}),
         },
       };
     } catch (error) {

@@ -479,7 +479,23 @@ export function createApiServer({ config = readConfig(), service, webService, us
         json(res, 200, postsService.health());
       } else if (route === "/api/auth/zhihu/status") {
         assertAllowedParams(url.searchParams, []);
-        json(res, 200, authService.getStatus(readSessionId(req)));
+        const status = authService.getStatus(readSessionId(req));
+        // 公网可用性：知乎只认开放平台登记的 redirect_uri。若当前访问的 Host 与登记回调的 Host 不一致，
+        // 授权一定会在「确认授权」时被拒，这里提前降级，页面据此隐藏登录入口而不是让用户撞报错。
+        const redirectHost = (() => {
+          try { return new URL(status.meta?.redirectUri || config.oauth?.redirectUri || "").host.toLowerCase(); }
+          catch { return ""; }
+        })();
+        const requestHost = String(req.headers.host || "").toLowerCase();
+        const loginAvailable = Boolean(status.meta?.oauthConfigured) && Boolean(redirectHost) && redirectHost === requestHost;
+        json(res, 200, {
+          ...status,
+          meta: {
+            ...status.meta,
+            loginAvailable,
+            ...(loginAvailable ? {} : { loginUnavailableReason: redirectHost ? "redirect_uri_host_mismatch" : "redirect_uri_unknown" }),
+          },
+        });
       } else if (route === "/api/auth/zhihu/login") {
         assertAllowedParams(url.searchParams, ["redirect"]);
         const shouldRedirect = boolParam(url.searchParams, "redirect", false);
@@ -517,7 +533,7 @@ export function createApiServer({ config = readConfig(), service, webService, us
           }
           const code = authCode || stdCode;
           if (!code || code.length > 512) throw new RequestError("authorization_code or code is required");
-          if (!state || state.length > 200) throw new RequestError("state is required");
+          if (state.length > 200) throw new RequestError("state is too long");
           const result = await authService.handleCallback({ code, state });
           if (result.authenticated && result.sessionId) {
             setSessionCookie(res, result.sessionId, result.meta.expiresInSeconds);
