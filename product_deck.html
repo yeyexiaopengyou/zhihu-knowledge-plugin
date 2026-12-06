@@ -1,0 +1,698 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知探｜产品说明计划书</title>
+<style>
+@font-face{font-family:ZhanUI;src:local("Microsoft YaHei"),local("微软雅黑");font-display:swap}
+:root{--bg:#f5f5f7;--paper:#fff;--ink:#1d1d1f;--muted:#737780;--line:#dfe1e6;--blue:#0066ff;--blue-pale:#eaf2ff;--soft:#eff0f3;--dark:#11161c;--dark2:#19212a;--radius:28px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:ZhanUI,"Microsoft YaHei",Arial,sans-serif}
+body{width:1920px}
+.slide{position:relative;width:1920px;height:1080px;overflow:hidden;padding:76px 112px 72px;background:var(--bg);page-break-after:always;break-after:page}
+.slide:last-child{page-break-after:auto;break-after:auto}
+.topline{display:flex;align-items:center;gap:16px;height:30px;color:var(--muted);font-size:18px;letter-spacing:.08em;text-transform:uppercase}
+.mark{width:28px;height:28px;object-fit:contain;border-radius:8px}
+.kicker{font-size:18px;font-weight:700;color:var(--blue);letter-spacing:.12em}
+h1,h2,h3,h4,p{margin:0}
+.title{font-size:54px;line-height:1.14;letter-spacing:-.035em;font-weight:750;max-width:1460px;margin-top:28px}
+.subtitle{margin-top:18px;font-size:25px;line-height:1.5;color:var(--muted);max-width:1180px}
+.footer{position:absolute;left:112px;right:112px;bottom:40px;display:flex;justify-content:space-between;align-items:center;color:#8b8f98;font-size:16px;letter-spacing:.04em}
+.footer .brand{font-weight:700;color:#555b64}
+.page{font-variant-numeric:tabular-nums;letter-spacing:.12em}
+.rule{height:1px;background:var(--line);margin:34px 0}
+.blue{color:var(--blue)}
+.muted{color:var(--muted)}
+.mono{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;letter-spacing:.02em}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.card{background:var(--paper);border:1px solid rgba(29,31,35,.07);border-radius:var(--radius);padding:34px 36px;box-shadow:0 12px 38px rgba(25,34,50,.035)}
+.eyebrow{font-size:17px;letter-spacing:.12em;color:var(--muted);font-weight:700;text-transform:uppercase}
+.big{font-size:42px;line-height:1.2;letter-spacing:-.03em;font-weight:750}
+.body{font-size:25px;line-height:1.52;color:#454a53}
+.small{font-size:18px;line-height:1.45;color:var(--muted)}
+.pill{display:inline-flex;align-items:center;padding:9px 15px;border-radius:999px;background:var(--blue-pale);color:var(--blue);font-size:17px;font-weight:700}
+.icon-number{width:50px;height:50px;border-radius:15px;display:grid;place-items:center;background:var(--blue);color:#fff;font-size:22px;font-weight:750}
+.cover{padding:70px 112px;background:#f5f5f7}
+.cover::before{content:"";position:absolute;left:0;top:0;width:16px;height:100%;background:var(--blue)}
+.cover-left{position:absolute;left:140px;top:140px;width:1080px;z-index:2}
+.cover-title{font-size:112px;line-height:1.02;letter-spacing:-.06em;font-weight:800;margin-top:40px}
+.cover-sub{font-size:36px;line-height:1.4;max-width:900px;margin-top:30px;color:#555b65}
+.cover-meta{margin-top:52px;font-size:20px;color:#6e737c;letter-spacing:.08em}
+.cover-accent{margin-top:38px;width:120px;height:8px;border-radius:8px;background:var(--blue)}
+.cover-nav{margin-top:34px;display:flex;gap:12px;flex-wrap:wrap}
+.cover-nav span{font-size:17px;color:#4b5563;background:#fff;border:1px solid var(--line);border-radius:999px;padding:9px 16px}
+.cover-art{position:absolute;right:105px;top:120px;width:550px;height:690px;border-radius:42px;background:linear-gradient(160deg,#e8effa,#f8f9fb 66%);display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+.cover-art img{width:380px;height:auto;image-rendering:pixelated;filter:drop-shadow(0 20px 22px rgba(20,35,58,.1));margin-bottom:22px}
+.cover-orbit{position:absolute;right:210px;top:210px;width:380px;height:380px;border:1px solid rgba(0,102,255,.16);border-radius:50%}
+.cover-orbit::after{content:"";position:absolute;inset:34px;border:1px solid rgba(0,102,255,.12);border-radius:50%}
+.cover .footer{left:140px;right:112px}
+/* 章节页 */
+.divider{display:flex;flex-direction:column;justify-content:center;background:var(--bg)}
+.divider::before{content:"";position:absolute;left:0;top:0;width:16px;height:100%;background:var(--blue)}
+.divider-index{font-size:150px;line-height:1;font-weight:800;letter-spacing:-.06em;color:#d8e5ff}
+.divider-kicker{margin-top:6px;font-size:20px;letter-spacing:.18em;color:var(--blue);font-weight:700}
+.divider-title{margin-top:16px;font-size:76px;line-height:1.12;letter-spacing:-.045em;font-weight:780;max-width:1300px}
+.divider-sub{margin-top:26px;font-size:28px;line-height:1.5;color:var(--muted);max-width:1150px}
+.divider-items{margin-top:46px;display:flex;gap:14px;flex-wrap:wrap}
+.divider-items span{font-size:19px;color:#48505b;background:#fff;border:1px solid var(--line);border-radius:14px;padding:13px 20px}
+.problem-grid{margin-top:58px}
+.problem-card{height:350px;display:flex;flex-direction:column;justify-content:space-between}
+.problem-card .big{font-size:34px}
+.problem-card .body{font-size:23px}
+.problem-bottom{display:flex;justify-content:space-between;align-items:center;color:var(--blue);font-size:18px;font-weight:700}
+.thesis{display:grid;grid-template-columns:1.02fr .98fr;gap:60px;align-items:center;margin-top:62px}
+.thesis-copy{font-size:64px;line-height:1.2;letter-spacing:-.045em;font-weight:760;max-width:780px}
+.thesis-copy em{font-style:normal;color:var(--blue)}
+.thesis-flow{height:490px;position:relative;display:flex;align-items:center;justify-content:center}
+.flow-svg{width:100%;height:100%}
+.journey{margin-top:64px;display:grid;grid-template-columns:repeat(4,1fr);gap:20px;position:relative}
+.journey::before{content:"";position:absolute;left:7%;right:7%;top:31px;height:2px;background:#cddcff}
+.step{position:relative;padding-top:0}
+.step .icon-number{position:relative;z-index:1;box-shadow:0 0 0 12px var(--bg)}
+.step h3{font-size:30px;margin-top:28px;letter-spacing:-.02em}
+.step p{margin-top:13px;font-size:21px;line-height:1.48;color:var(--muted);max-width:350px}
+.step .mono{font-size:15px;color:#8a9099;margin-top:22px;display:block}
+.results-layout{display:grid;grid-template-columns:1.05fr .95fr;gap:54px;align-items:center;margin-top:42px}
+.mock-search{background:#fff;border:1px solid var(--line);border-radius:28px;padding:28px;box-shadow:0 18px 50px rgba(31,45,66,.06)}
+.mock-top{display:flex;gap:14px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:20px}
+.searchbox{flex:1;border-radius:14px;background:#f2f3f5;padding:15px 18px;color:#626974;font-size:19px}
+.search-button{background:var(--blue);color:#fff;padding:15px 25px;border-radius:14px;font-size:18px;font-weight:700}
+.result-head{margin:24px 0 16px;font-size:27px;font-weight:750}
+.result-row{display:grid;grid-template-columns:46px 1fr;gap:16px;padding:18px 0;border-bottom:1px solid #eceef1}
+.avatar{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;background:#1d2a3b;color:#fff;font-size:19px;font-weight:700}
+.result-row h4{font-size:20px;margin:0 0 6px}
+.result-row p{font-size:17px;line-height:1.45;color:#646b75;max-width:790px}
+.result-row .evidence{color:var(--blue);font-size:15px;margin-top:8px}
+.feature-list{display:flex;flex-direction:column;gap:24px}
+.feature-list .pill{align-self:flex-start}
+.feature{display:grid;grid-template-columns:48px 1fr;gap:18px;align-items:start}
+.feature h3{font-size:28px;margin:2px 0 8px}
+.feature p{font-size:21px;line-height:1.48;color:var(--muted)}
+.owner-layout{display:grid;grid-template-columns:.95fr 1.05fr;gap:44px;margin-top:38px;align-items:stretch}
+.owner-card{background:#fff;border:1px solid var(--line);border-radius:32px;padding:30px;min-height:560px;box-shadow:0 18px 50px rgba(31,45,66,.05)}
+.owner-head{display:flex;align-items:center;gap:18px;padding-bottom:20px;border-bottom:1px solid var(--line)}
+.owner-avatar{width:76px;height:76px;border-radius:24px;background:#edf3fd;display:grid;place-items:center;color:var(--blue);font-size:28px;font-weight:800}
+.owner-name{font-size:28px;font-weight:750}
+.source-line{font-size:17px;color:var(--muted);margin-top:6px}
+.claim{margin-top:22px;padding:18px 20px;border-radius:18px;background:#f4f7fc;font-size:21px;line-height:1.48}
+.quote{margin-top:14px;border-left:4px solid var(--blue);padding:8px 16px;font-size:19px;line-height:1.45;color:#4b515c}
+.quote-link{display:inline-block;color:var(--blue);margin-left:8px;font-size:15px;font-weight:700}
+.chat-label{font-size:15px;color:#7e8590;margin-top:26px}
+.bubble{padding:15px 18px;border-radius:18px;margin-top:10px;background:#f0f2f5;font-size:19px;line-height:1.45;max-width:90%}
+.bubble.ai{margin-left:auto;background:#eaf2ff}
+.owner-input{margin-top:24px;display:flex;gap:12px}
+.owner-input .searchbox{padding:13px}
+.owner-input .search-button{padding:13px 20px}
+.owner-side{display:flex;flex-direction:column;justify-content:center;gap:20px}
+.owner-side .card{padding:25px 28px}
+.owner-side h3{font-size:24px;margin-bottom:8px}
+.owner-side p{font-size:19px;line-height:1.48;color:var(--muted)}
+.evidence-layout{display:grid;grid-template-columns:1fr .8fr;gap:48px;margin-top:54px;align-items:center}
+.evidence-visual{background:#fff;border:1px solid var(--line);border-radius:30px;padding:32px 38px;min-height:470px}
+.evidence-bar{display:flex;align-items:center;gap:20px;padding:18px 0;border-bottom:1px solid #eceef1}
+.evidence-bar:last-child{border-bottom:0}
+.evidence-index{font-size:17px;font-weight:800;color:var(--blue);width:60px}
+.evidence-text{font-size:21px;line-height:1.4;flex:1}
+.evidence-chip{font-size:15px;color:var(--blue);border:1px solid #b9d1ff;border-radius:999px;padding:6px 10px;white-space:nowrap}
+.evidence-side{display:flex;flex-direction:column;gap:23px}
+.limit-box{border-radius:20px;background:#fff;padding:23px 25px;border:1px solid var(--line)}
+.limit-box h3{font-size:22px;margin-bottom:8px}
+.limit-box p{font-size:18px;line-height:1.48;color:var(--muted)}
+.debate-layout{display:grid;grid-template-columns:1fr 1fr;gap:46px;align-items:center;margin-top:40px}
+.debate-screen{background:#101519;border-radius:28px;padding:18px;box-shadow:0 20px 55px rgba(10,18,27,.14)}
+.debate-screen img{display:block;width:100%;height:500px;object-fit:contain;background:#0e1318;border-radius:18px}
+.caption{font-size:15px;color:#8c929b;margin:12px 0 0 5px}
+.debate-stats{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:27px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:20px;padding:20px 22px}
+.stat strong{display:block;font-size:36px;letter-spacing:-.04em;color:var(--blue)}
+.stat span{display:block;font-size:17px;color:var(--muted);margin-top:6px}
+.debate-side{display:flex;flex-direction:column;gap:20px}
+.debate-side .card{padding:25px 28px}
+.debate-side h3{font-size:24px;margin-bottom:8px}
+.debate-side p{font-size:18px;line-height:1.48;color:var(--muted)}
+/* 新增：原则 / 取舍 / 链路 / 问卷 / 小屋 / 卡带 */
+.principle{display:grid;grid-template-columns:100px 1fr;gap:26px;align-items:start;height:250px}
+.principle .big{font-size:30px}
+.principle p{margin-top:10px;font-size:21px;line-height:1.5;color:var(--muted)}
+.pipe-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:38px}
+.pipe-card{background:#fff;border:1px solid var(--line);border-radius:22px;padding:24px 26px;min-height:196px;display:flex;flex-direction:column;justify-content:space-between}
+.pipe-card h3{font-size:24px;margin-bottom:8px}
+.pipe-card p{font-size:17px;line-height:1.45;color:var(--muted)}
+.pipe-card .mono{font-size:14px;color:var(--blue);margin-top:12px}
+.guard-panel{background:#fff;border:1px solid var(--line);border-radius:26px;padding:30px 34px;color:#3d4450;margin-top:26px;box-shadow:0 14px 40px rgba(25,34,50,.05)}
+.guard-panel .eyebrow{color:var(--muted)}
+.guard-list{display:grid;grid-template-columns:1fr 1fr;gap:12px 34px;margin-top:18px}
+.guard-list div{font-size:18px;line-height:1.5;color:#454a53}
+.guard-list b{color:var(--ink);font-weight:700}
+.quiz-layout{display:grid;grid-template-columns:1.02fr .98fr;gap:52px;align-items:center;margin-top:40px}
+.quiz-card{background:#fff;border:1px solid var(--line);border-radius:30px;padding:30px 34px;box-shadow:0 18px 50px rgba(31,45,66,.05)}
+.quiz-q{margin-top:26px}
+.quiz-q:first-of-type{margin-top:8px}
+.quiz-q h4{font-size:22px;font-weight:750}
+.quiz-q .hint{font-size:15px;color:#8b929c;margin-top:4px}
+.opts{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.opt{font-size:17px;color:#545b66;background:#f3f4f7;border:1px solid #e4e6ea;border-radius:12px;padding:11px 15px}
+.opt.on{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:700}
+.opt.ghost{background:#fff;border-style:dashed;color:#8b929c}
+.sort-chips{display:flex;gap:10px;margin:6px 0 4px}
+.sort-chips span{font-size:15px;padding:8px 14px;border-radius:999px;background:#f0f2f5;color:#5c636e}
+.sort-chips span.on{background:var(--blue);color:#fff;font-weight:700}
+.hut-layout{display:grid;grid-template-columns:.92fr 1.08fr;gap:46px;margin-top:38px;align-items:stretch}
+.hut-stage{background:linear-gradient(170deg,#eef4fc,#fbfcfe 62%);border:1px solid var(--line);border-radius:30px;padding:30px 26px;display:flex;flex-direction:column;justify-content:center;gap:6px}
+.sprite-row{display:flex;align-items:flex-end;justify-content:space-between;gap:6px;padding:10px 4px 6px}
+.sprite-row img{width:132px;height:auto;image-rendering:pixelated;filter:drop-shadow(0 10px 14px rgba(24,40,66,.10))}
+.sprite-labels{display:flex;justify-content:space-between;gap:8px}
+.sprite-labels span{width:132px;text-align:center;font-size:15px;color:#7d8490}
+.hut-note{font-size:15px;color:#8c929b;margin-top:22px;text-align:center}
+.hut-side{display:flex;flex-direction:column;gap:18px}
+.hut-side .card{padding:23px 26px}
+.hut-side h3{font-size:23px;margin-bottom:7px}
+.hut-side p{font-size:18px;line-height:1.46;color:var(--muted)}
+.tape-layout{display:grid;grid-template-columns:1.05fr .95fr;gap:50px;margin-top:50px;align-items:center}
+.tape-steps{display:flex;flex-direction:column;gap:24px}
+.tape-step{display:grid;grid-template-columns:50px 1fr;gap:18px;align-items:start}
+.tape-step h3{font-size:26px;margin-bottom:7px}
+.tape-step p{font-size:19px;line-height:1.46;color:var(--muted)}
+.tape-card{background:#f7f4ee;border:1px solid #e7e1d6;border-radius:30px;padding:34px 36px;color:#2c2f35;min-height:520px;box-shadow:0 18px 46px rgba(60,50,35,.08)}
+.tape-label{font-size:14px;letter-spacing:.16em;color:#8b7f6c}
+.tape-title{margin-top:20px;font-size:40px;line-height:1.24;font-weight:750;letter-spacing:-.02em}
+.tape-copy{margin-top:18px;font-size:19px;line-height:1.55;color:#5b6068}
+.tape-item{margin-top:22px;font-size:18px;line-height:1.7;color:#3c4147}
+.tape-foot{margin-top:28px;display:flex;justify-content:space-between;font-size:15px;color:#8b8f98}
+.install-layout{display:grid;grid-template-columns:1.02fr .98fr;gap:50px;margin-top:44px;align-items:start}
+.install-steps{display:flex;flex-direction:column;gap:26px}
+.install-row{display:grid;grid-template-columns:50px 1fr;gap:18px;align-items:start}
+.install-row h3{font-size:26px;margin-bottom:6px}
+.install-row p{font-size:19px;line-height:1.46;color:var(--muted)}
+.code-panel{background:#f7f8fb;border:1px solid var(--line);border-radius:26px;padding:30px 32px;color:#3d4450;font-size:17px;line-height:1.62}
+.code-panel .mono{white-space:pre-wrap}
+.code-panel .comment{color:#8b929c}
+.notice{margin-top:22px;border-radius:16px;background:#eef4ff;color:#2f5fa8;font-size:17px;line-height:1.5;padding:16px 18px}
+.status-layout{display:grid;grid-template-columns:1.06fr .94fr;gap:34px;margin-top:44px;align-items:start}
+.status-card{padding:30px 32px}
+.status-card h3{font-size:27px;margin-bottom:18px}
+.status-list{display:flex;flex-direction:column;gap:14px}
+.status-item{display:flex;gap:14px;align-items:flex-start;font-size:19px;line-height:1.45;color:#444a53}
+.dot{width:11px;height:11px;border-radius:50%;background:var(--blue);margin-top:9px;flex:none}
+.dot.gray{background:#b9bec7}
+.roadmap-line{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:40px}
+.roadmap-card{background:#fff;border:1px solid var(--line);border-radius:22px;padding:22px 24px}
+.roadmap-card .eyebrow{font-size:14px}
+.roadmap-card h3{font-size:21px;margin-top:12px}
+.roadmap-card p{font-size:16px;line-height:1.4;color:var(--muted);margin-top:8px}
+.arch-caption{display:flex;justify-content:space-between;align-items:center;color:#8a9099;font-size:16px;margin-top:16px}
+.architecture svg{width:100%;height:500px}
+
+/* 主题对比 */
+.theme-row{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:34px}
+.theme-card{background:#fff;border:1px solid rgba(29,31,35,.07);border-radius:24px;padding:14px;box-shadow:0 14px 40px rgba(25,34,50,.05)}
+.theme-card img{display:block;width:100%;height:430px;object-fit:cover;object-position:top center;border-radius:16px;background:#f6f7f9}
+.theme-card h3{font-size:22px;margin:14px 4px 4px}
+.theme-card p{font-size:16px;line-height:1.45;color:var(--muted);margin:0 4px 4px}
+/* 无框截图（白底卡片，没有黑色外框） */
+.shot-card{background:#fff;border:1px solid rgba(29,31,35,.07);border-radius:26px;padding:14px;box-shadow:0 18px 48px rgba(25,34,50,.06)}
+.shot-card img{display:block;width:100%;border-radius:18px;background:#f6f7f9}
+.shot-cap{font-size:15px;color:#8b929c;margin:10px 6px 2px}
+/* 素材墙（像素道具） */
+.asset-wall{background:#fff;border:1px solid var(--line);border-radius:26px;padding:26px 28px;box-shadow:0 14px 40px rgba(25,34,50,.05)}
+.asset-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;align-items:center}
+.asset{width:66px;height:66px;image-rendering:pixelated;background:#e9edf4;border-radius:14px;padding:7px}
+.asset.wide{width:96px;height:96px;padding:10px}
+.asset-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px 10px;justify-items:start}
+.asset-label{font-size:15px;color:#7d8490;margin-top:10px}
+.hut-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:34px}
+.hut-grid .card{padding:26px 28px}
+.hut-grid h3{font-size:23px;margin-bottom:8px}
+.hut-grid p{font-size:18px;line-height:1.48;color:var(--muted)}
+
+body:has(.slide:target) .slide{display:none}
+body:has(.slide:target) .slide:target{display:block;position:absolute;inset:0}
+@media print{
+ @page{size:13.333333in 7.5in;margin:0}
+ html,body{width:1920px;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .slide{margin:0;box-shadow:none;page-break-after:always;break-after:page}
+ .slide:last-child{page-break-after:auto;break-after:auto}
+}
+</style>
+</head>
+<body>
+<!-- 01 封面 -->
+<section class="slide cover" id="s1">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt="知探图标"><span class="kicker">知乎黑客松 S3 · AI × 知识与探索</span></div>
+  <div class="cover-left">
+    <div class="eyebrow">PRODUCT PLAN / 2026</div>
+    <h1 class="cover-title">知探</h1>
+    <p class="cover-sub">把知乎问答筛得更贴合处境，<br>再把立场和来源并排看清</p>
+    <div class="cover-accent"></div>
+    <div class="cover-meta">产品说明计划书　｜　Chrome 扩展 + 本地网页 + Node.js 网关</div>
+    <div class="cover-nav"><span>01 · 设计思路</span><span>02 · 技术实现</span><span>03 · 知乎生态贴合</span><span>04 · 产品功能</span></div>
+  </div>
+  <div class="cover-art"><div class="cover-orbit"></div><img src="web/hut/liukanshan-idle.png" alt="知探界面中的刘看山像素形象"></div>
+  <div class="footer"><span class="brand">知探 · 产品说明计划书</span><span class="page">01 / 23</span></div>
+</section>
+
+<!-- 02 章节一：设计思路 -->
+<section class="slide divider" id="s2">
+  <div class="divider-index">01</div>
+  <div class="divider-kicker">PRODUCT THINKING</div>
+  <div class="divider-title">先把阅读路径<br>重新排一遍</div>
+  <div class="divider-sub">同一道问题，几种答案各说各的条件。知探把这些条件摆到一屏里，让读者自己看清差异、自己决定。</div>
+  <div class="divider-items"><span>问题在哪</span><span>用户路径</span><span>四条设计原则</span><span>五个设计选择</span></div>
+  <div class="footer"><span class="brand">PART 01 · 设计思路</span><span class="page">02 / 23</span></div>
+</section>
+
+<!-- 03 问题 -->
+<section class="slide" id="s3">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">WHY NOW</span></div>
+  <h2 class="title">知乎结果里不缺观点，缺的是把观点放在一起看的工具</h2>
+  <p class="subtitle">高决策成本的问题往往有多条答案，读者得先找到与自己相关的那几条，再核对不同立场的依据。</p>
+  <div class="grid3 problem-grid">
+    <article class="card problem-card"><div class="eyebrow">01 / 信息负担</div><div class="big">回答很多，<br>读完仍然难比较</div><p class="body">同一问题下的经历与结论散落在多篇回答里，读者要自己来回切换，才能拼出差异。</p><div class="problem-bottom"><span>从「搜到」到「看懂」</span><span>↗</span></div></article>
+    <article class="card problem-card"><div class="eyebrow">02 / 条件缺口</div><div class="big">通用答案，<br>不一定适合我</div><p class="body">预算、阶段、偏好各不相同。先把处境说清楚，结果才有针对性。</p><div class="problem-bottom"><span>把个人情景带进检索</span><span>↗</span></div></article>
+    <article class="card problem-card"><div class="eyebrow">03 / 来源难核</div><div class="big">观点在眼前，<br>依据却离得远</div><p class="body">看不到原帖链接和对应片段，观点摘要就很难被复核。</p><div class="problem-bottom"><span>每个观点都留回链</span><span>↗</span></div></article>
+  </div>
+  <div class="footer"><span class="brand">产品问题 · 基于团队产品说明</span><span class="page">03 / 23</span></div>
+</section>
+
+<!-- 04 用户路径 -->
+<section class="slide" id="s4">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">USER JOURNEY</span></div>
+  <h2 class="title">从知乎搜索页到工作台，每一步都留着原帖入口</h2>
+  <p class="subtitle">用户主动触发知探，按自己的情景看结果；选中一篇后，可以单独对话，也可以进入观点交锋。</p>
+  <div class="journey">
+    <article class="step"><div class="icon-number">1</div><h3>从知乎进入</h3><p>在搜索结果页或问题页点「用知探筛选」，带入当前问题。</p><span class="mono">content.js → index.html</span></article>
+    <article class="step"><div class="icon-number">2</div><h3>填写情景</h3><p>按主题生成几个问题，每题都可以选「不确定 / 暂不提供」。</p><span class="mono">topic-context</span></article>
+    <article class="step"><div class="icon-number">3</div><h3>查看匹配结果</h3><p>结果页给出帖子、匹配依据和对照说法，卡片都带原帖链接。</p><span class="mono">posts + stance</span></article>
+    <article class="step"><div class="icon-number">4</div><h3>进入工作台</h3><p>围绕选中的回答打开 AI 帖主、AI 辩驳或收藏卡带。</p><span class="mono">owner + debate + tapes</span></article>
+  </div>
+  <div class="rule" style="margin-top:64px"></div>
+  <div class="grid3"><div class="small"><b class="blue">入口由用户触发</b><br>扩展只在结果页注入按钮，页面内容照旧。</div><div class="small"><b class="blue">结果按情景整理</b><br>答卷用于匹配与排序，允许留空。</div><div class="small"><b class="blue">讨论可回源</b><br>工作台围绕原帖数据包开展，帖子身份一路带着。</div></div>
+  <div class="footer"><span class="brand">主路径 · 知乎 → 知探 → 原帖</span><span class="page">04 / 23</span></div>
+</section>
+
+<!-- 05 设计原则 -->
+<section class="slide" id="s5">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">DESIGN PRINCIPLES</span></div>
+  <h2 class="title">四条原则，决定了这个产品长什么样</h2>
+  <p class="subtitle">这套界面不是「给知乎加一个 AI 按钮」，而是把阅读路径重新排了一遍：怎么进来、怎么筛、怎么追问、怎么留下。</p>
+  <div class="grid2" style="margin-top:44px">
+    <article class="card principle"><div class="icon-number">1</div><div><div class="big">观点并排</div><p>同一问题下的回答并列呈现，各自成立的条件写在旁边。读者看的是几种取舍的差异，结论留给他自己。</p></div></article>
+    <article class="card principle"><div class="icon-number">2</div><div><div class="big">情景先行</div><p>预算、阶段、顾虑由用户自己说；系统据此匹配与排序，排序依据也一并写出来。</p></div></article>
+    <article class="card principle"><div class="icon-number">3</div><div><div class="big">判断可回源</div><p>观点、引用、匹配依据都挂在原帖上：卡片有链接，引用带位置，模型输出受原文边界约束。</p></div></article>
+    <article class="card principle"><div class="icon-number">4</div><div><div class="big">专注边界</div><p>帖主只谈这一篇回答，辩驳只谈同一道题下的几派观点。范围清楚，AI 才敢开口。</p></div></article>
+  </div>
+  <div class="footer"><span class="brand">设计原则 · 并排 / 情景 / 回源 / 边界</span><span class="page">05 / 23</span></div>
+</section>
+
+<!-- 06 设计选择 -->
+<section class="slide" id="s6">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">DESIGN CHOICES</span></div>
+  <h2 class="title">五个设计选择，撑起了整条体验</h2>
+  <p class="subtitle">每一个选择都对应界面上能看见的东西，也决定了后面技术怎么实现。</p>
+  <div class="status-layout" style="margin-top:36px">
+    <div class="card status-card"><h3>五个选择</h3><div class="status-list">
+      <div class="status-item"><span class="dot"></span><span><b>并排展示</b>：同一问题下的回答并列呈现，标出各自成立的条件与代价。</span></div>
+      <div class="status-item"><span class="dot"></span><span><b>情景先行</b>：用几道问卷题把用户的条件说清楚，排序才有依据。</span></div>
+      <div class="status-item"><span class="dot"></span><span><b>原帖回链</b>：每条观点、每段引用都能点回原文核对。</span></div>
+      <div class="status-item"><span class="dot"></span><span><b>单一职责</b>：帖主谈这一篇，辩驳谈这一题，看山只做陪伴。</span></div>
+      <div class="status-item"><span class="dot"></span><span><b>真实数据</b>：标题、摘要、链接都来自官方接口，演示数据单独标明。</span></div>
+    </div></div>
+    <div class="card status-card"><h3>界面上对应的东西</h3><div class="status-list">
+      <div class="status-item"><span class="dot gray"></span><span><b>结果页</b>：匹配分 + 匹配维度 + 对照观点。</span></div>
+      <div class="status-item"><span class="dot gray"></span><span><b>问卷页</b>：每题带「不确定」，跳过也能继续。</span></div>
+      <div class="status-item"><span class="dot gray"></span><span><b>工作台</b>：观点卡、原文定位、一对一对话、辩驳舞台。</span></div>
+      <div class="status-item"><span class="dot gray"></span><span><b>卡带</b>：勾选片段 → 总结 → 一张可回看的卡。</span></div>
+      <div class="notice">三个来源在界面上分开标记：真实帖子、模型推断、演示数据。</div>
+    </div></div>
+  </div>
+  <div class="guard-panel" style="margin-top:28px">
+    <div class="eyebrow">ONE LINE</div>
+    <div style="font-size:31px;line-height:1.45;color:#2c3138;margin-top:12px;letter-spacing:-.01em">读者看完这几篇回答，能更快看懂同一道题下的几种答案，并且能逐条核对依据。</div>
+  </div>
+  <div class="footer"><span class="brand">设计选择 · 每个选择都有对应的界面</span><span class="page">06 / 23</span></div>
+</section>
+
+<!-- 07 章节二：技术实现 -->
+<section class="slide divider" id="s7">
+  <div class="divider-index">02</div>
+  <div class="divider-kicker">ENGINEERING</div>
+  <div class="divider-title">一个本地网关，<br>把四件事串成一条线</div>
+  <div class="divider-sub">Chrome MV3 扩展与本地网页共用同一套前端；后端是零依赖 Node 网关，凭据只留在本机。</div>
+  <div class="divider-items"><span>系统架构</span><span>数据与信任</span><span>AI 链路与调用预算</span><span>工程与自检</span></div>
+  <div class="footer"><span class="brand">PART 02 · 技术实现</span><span class="page">07 / 23</span></div>
+</section>
+
+<!-- 08 架构 -->
+<section class="slide" id="s8">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">SYSTEM ARCHITECTURE</span></div>
+  <h2 class="title">Chrome 扩展与本地网页，共用一个 Node.js 网关</h2>
+  <p class="subtitle">同一个前端、同一个后端：扩展负责把入口放进知乎页面，本地网页负责完整工作台体验。</p>
+  <div class="architecture">
+    <svg viewBox="0 0 1680 500" role="img" aria-label="知乎页面与知探浏览器界面经 Node 后端连接官方 API 与模型">
+      <defs><marker id="arrow9" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M1 1 L10 6 L1 11" fill="none" stroke="#0066ff" stroke-width="2"/></marker></defs>
+      <rect x="25" y="175" width="240" height="150" rx="26" fill="#f5f5f7" stroke="#dfe1e6" stroke-width="2"/><text x="145" y="220" text-anchor="middle" font-size="20" fill="#737780">来源入口</text><text x="145" y="260" text-anchor="middle" font-size="28" font-weight="700" fill="#1d1d1f">知乎页面</text><text x="145" y="295" text-anchor="middle" font-size="17" fill="#737780">搜索 / 问题 / 回答</text>
+      <path d="M270 250 H350" stroke="#0066ff" stroke-width="3" marker-end="url(#arrow9)"/>
+      <rect x="365" y="130" width="300" height="240" rx="28" fill="#eaf2ff" stroke="#b8d0ff" stroke-width="2"/><text x="515" y="178" text-anchor="middle" font-size="20" fill="#4e6d9b">浏览器端</text><text x="515" y="222" text-anchor="middle" font-size="28" font-weight="700" fill="#1d1d1f">知探 Chrome MV3</text><text x="515" y="265" text-anchor="middle" font-size="18" fill="#475363">content script · app.js</text><text x="515" y="302" text-anchor="middle" font-size="18" fill="#475363">owner · debate · cardtape</text><text x="515" y="339" text-anchor="middle" font-size="16" fill="#737780">本地网页体验共用 web/ 前端</text>
+      <path d="M670 250 H760" stroke="#0066ff" stroke-width="3" marker-end="url(#arrow9)"/><text x="715" y="225" text-anchor="middle" font-size="15" fill="#737780">HTTP / JSON</text>
+      <rect x="775" y="108" width="350" height="284" rx="30" fill="#141a22" stroke="#27313e" stroke-width="2"/><text x="950" y="158" text-anchor="middle" font-size="20" fill="#a7b7cc">后端网关</text><text x="950" y="205" text-anchor="middle" font-size="30" font-weight="700" fill="#fff">Node.js 22+</text><text x="950" y="251" text-anchor="middle" font-size="18" fill="#d7dce5">posts · topic-context</text><text x="950" y="287" text-anchor="middle" font-size="18" fill="#d7dce5">author · debate · digest</text><text x="950" y="330" text-anchor="middle" font-size="16" fill="#9ca6b4">无数据库主链路 · 凭据不进前端</text>
+      <path d="M1130 205 H1235" stroke="#0066ff" stroke-width="3" marker-end="url(#arrow9)"/><path d="M1130 305 H1235" stroke="#0066ff" stroke-width="3" marker-end="url(#arrow9)"/>
+      <rect x="1250" y="125" width="380" height="122" rx="25" fill="#fff" stroke="#dfe1e6" stroke-width="2"/><text x="1440" y="171" text-anchor="middle" font-size="20" fill="#737780">知乎官方开放平台</text><text x="1440" y="211" text-anchor="middle" font-size="26" font-weight="700" fill="#1d1d1f">搜索 / 回答摘要 / OAuth</text>
+      <rect x="1250" y="278" width="380" height="122" rx="25" fill="#fff" stroke="#dfe1e6" stroke-width="2"/><text x="1440" y="324" text-anchor="middle" font-size="20" fill="#737780">模型服务</text><text x="1440" y="364" text-anchor="middle" font-size="26" font-weight="700" fill="#1d1d1f">问卷 / 帖主 / 辩驳生成</text>
+      <rect x="402" y="420" width="235" height="52" rx="18" fill="#fff" stroke="#dfe1e6"/><text x="519" y="453" text-anchor="middle" font-size="17" fill="#59616c">收藏卡带 → localStorage</text>
+      <text x="1250" y="455" font-size="15" fill="#8a9099">* OAuth 为可选授权，用于读取本人公开创作与收藏夹</text>
+    </svg>
+  </div>
+  <div class="arch-caption"><span>统一帖子数据包：contentId / title / summary / url 等 14 个字段</span><span class="mono">backend/server.js → 127.0.0.1:3000</span></div>
+  <div class="footer"><span class="brand">架构图 · 按当前仓库模块绘制</span><span class="page">08 / 23</span></div>
+</section>
+
+<!-- 09 数据与信任 -->
+<section class="slide" id="s9">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">DATA & TRUST</span></div>
+  <h2 class="title">数据结构留着出处，模型表达也留在原帖的边界内</h2>
+  <p class="subtitle">帖子身份、原文片段、生成内容在界面上分开标记，读者一眼看得出哪句能核对、哪句是观点归纳。</p>
+  <div class="evidence-layout">
+    <div class="evidence-visual">
+      <div class="eyebrow">POST DATA PACKAGE · 14 FIELDS</div>
+      <div class="evidence-bar"><div class="evidence-index">身份</div><div class="evidence-text"><b>contentId</b>　title　authorName</div><div class="evidence-chip">官方字段</div></div>
+      <div class="evidence-bar"><div class="evidence-index">正文</div><div class="evidence-text"><b>summary</b>　接口返回的内容文本</div><div class="evidence-chip">接口直取</div></div>
+      <div class="evidence-bar"><div class="evidence-index">来源</div><div class="evidence-text"><b>url</b>　原帖链接保留在卡片和分身中</div><div class="evidence-chip">可回源</div></div>
+      <div class="evidence-bar"><div class="evidence-index">证据</div><div class="evidence-text">引用片段能在来源文本中定位；数值与来源状态单独标记。</div><div class="evidence-chip">可复核</div></div>
+      <div class="small" style="margin-top:22px">缓存放在后端进程内存里，按 TTL 与条目上限自动清理。</div>
+    </div>
+    <div class="evidence-side">
+      <div class="limit-box"><h3>数据取自官方接口</h3><p>搜索、问题回答、原帖链接由后端统一适配，整理成同一份帖子数据包，前端只认这一份结构。</p></div>
+      <div class="limit-box"><h3>凭据留在后端</h3><p>Access Secret 放在本机环境配置，浏览器只请求本地 Node 网关，前端代码里没有任何密钥。</p></div>
+      <div class="limit-box"><h3>三类来源分开标记</h3><p>真实帖子、模型推断、演示数据各用各的标记；接口异常时界面切到演示模式，并把状态写在页面上。</p></div>
+      <div class="pill">原帖可查 · 引用可定位 · 生成有标记</div>
+    </div>
+  </div>
+  <div class="footer"><span class="brand">数据与信任 · README / 官方接口说明 / 原帖数据包</span><span class="page">09 / 23</span></div>
+</section>
+
+<!-- 10 AI 链路 -->
+<section class="slide" id="s10">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">AI PIPELINE & BUDGET</span></div>
+  <h2 class="title">一次交互花几次模型调用，每一步要怎么兜底</h2>
+  <p class="subtitle">模型是链路中的一环：前面有检索与规则兜底，后面有校验、重试与跳过。任何一步出问题，界面都不会卡住。</p>
+  <div class="pipe-grid">
+    <article class="pipe-card"><div><h3>情景问卷</h3><p>按问题生成 3–4 道题，选项自带检索词；生成不顺利就退回按主题的固定问卷。</p></div><div class="mono">1 次 / 次问卷</div></article>
+    <article class="pipe-card"><div><h3>匹配与排序</h3><p>星级与覆盖度算出 0–100 匹配分，分高/中/参考三档；排序支持匹配度、点赞、时间。</p></div><div class="mono">规则为主 · 0 次</div></article>
+    <article class="pipe-card"><div><h3>立场抽取</h3><p>逐篇抽出「主张 / 为什么 / 什么条件下」，再聚成 2–4 派；抽不出来就保留规则标签。</p></div><div class="mono">1 次 / 局</div></article>
+    <article class="pipe-card"><div><h3>AI 帖主</h3><p>读本篇正文与同作者其他回答，一轮一答；引用要能在原文里定位，否则返回「不可核对」。</p></div><div class="mono">1 次 / 提问</div></article>
+    <article class="pipe-card"><div><h3>深度讨论</h3><p>几派围绕同一个问题轮流发言，每一轮都带着完整上下文；这一轮没成可以重试，实在不行跳过这一轮。</p></div><div class="mono">1 次 / 轮 · 可重试 / 跳过</div></article>
+    <article class="pipe-card"><div><h3>思辨总结与卡带</h3><p>讨论结束自动提炼一份思辨总结；读者勾选的片段与这份总结，都能存成一张本地卡带。</p></div><div class="mono">1 次 / 局 + 按需</div></article>
+  </div>
+  <div class="guard-panel">
+    <div class="eyebrow">COST &amp; FAILURE GUARDS · llm.js</div>
+    <div class="guard-list">
+      <div><b>总闸</b>　LLM_ENABLED=false 一键关停所有调用</div>
+      <div><b>单次输出</b>　上限 450 tokens，防止跑成小作文</div>
+      <div><b>输入上限</b>　system 4000 字 / 全文 10000 字，超了截断并计数</div>
+      <div><b>每分钟</b>　官方 20 次、外部 30 次 + 最小间隔，避开限流</div>
+      <div><b>进程总量</b>　300 次封顶，脚本刷不动额度</div>
+      <div><b>单次超时</b>　10s，429 阶梯退避 1.8s / 3.2s</div>
+      <div><b>同轮快速重试</b>　一轮没拿到发言，额度允许时立刻再来一次</div>
+      <div><b>失败即报错</b>　超时 / 限流 / 空回直接返回，前端给「重试这一轮 / 跳过本轮」</div>
+    </div>
+  </div>
+  <div class="footer"><span class="brand">AI 链路 · 调用预算与失败兜底</span><span class="page">10 / 23</span></div>
+</section>
+
+<!-- 11 工程与自检 -->
+<section class="slide" id="s11">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">ENGINEERING QUALITY</span></div>
+  <h2 class="title">无状态、零依赖，界面也进了测试</h2>
+  <p class="subtitle">后端不保存会话：每一轮由前端把局面原样传回，刷新、重开、换标签页都不会把状态弄丢。</p>
+  <div class="grid4" style="margin-top:44px">
+    <article class="card"><div class="eyebrow">RUNTIME</div><div class="big" style="margin-top:14px">0 依赖</div><p class="small" style="margin-top:12px">只用 Node.js 22+ 标准库；无数据库、无第三方后端服务。</p></article>
+    <article class="card"><div class="eyebrow">STATE</div><div class="big" style="margin-top:14px">无状态</div><p class="small" style="margin-top:12px">辩驳局面随请求往返，服务端不存会话，不写库。</p></article>
+    <article class="card"><div class="eyebrow">TESTS</div><div class="big" style="margin-top:14px">573</div><p class="small" style="margin-top:12px">单元与契约测试，覆盖接口、解析、排期、卡带。</p></article>
+    <article class="card"><div class="eyebrow">UI CHECKS</div><div class="big" style="margin-top:14px">21 + 9</div><p class="small" style="margin-top:12px">舞台冒烟（三主题 × 七种局面）与滚轮/长对话验收。</p></article>
+  </div>
+  <div class="grid2" style="margin-top:34px">
+    <div class="card"><h3 style="font-size:24px;margin-bottom:10px">静态体检</h3><p class="small">所有 html 引用的 js/css 版本号必须一致，防止旧版界面混进来；一次扫描 96 个 JS、7 个 CSS、7 个 HTML。</p></div>
+    <div class="card"><h3 style="font-size:24px;margin-bottom:10px">演示模式</h3><p class="small">没有凭据时也能用示例数据把界面走一遍，页面上标明当前来源模式；配好凭据就切到真实检索与模型。</p></div>
+  </div>
+  <div class="code-panel" style="margin-top:28px">
+    <div class="eyebrow">SELF-CHECK</div>
+    <div class="mono" style="margin-top:14px"><span class="comment"># 后端</span>　node --test　→　573 个用例
+<span class="comment"># 前端资产</span>　node backend/tools/audit-static.mjs　→　版本号与引用一致
+<span class="comment"># 界面自检</span>　smoke-stage.html → 21 项　｜　scroll-check.html → 9 项</div>
+  </div>
+  <div class="footer"><span class="brand">工程质量 · 自检命令与降级策略</span><span class="page">11 / 23</span></div>
+</section>
+
+<!-- 12 章节三：知乎生态 -->
+<section class="slide divider" id="s12">
+  <div class="divider-index">03</div>
+  <div class="divider-kicker">ZHIHU FIT</div>
+  <div class="divider-title">入口在知乎里，<br>结论回到原帖</div>
+  <div class="divider-sub">知探站在知乎的内容之上做一层阅读工具：入口由用户触发，内容用官方接口，结论全都带回原帖。</div>
+  <div class="divider-items"><span>入口由用户触发</span><span>内容走官方接口</span><span>结论必回源</span><span>留存独立于知乎</span></div>
+  <div class="footer"><span class="brand">PART 03 · 与知乎生态的贴合</span><span class="page">12 / 23</span></div>
+</section>
+
+<!-- 13 生态贴合 -->
+<section class="slide" id="s13">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">ZHIHU ECOSYSTEM</span></div>
+  <h2 class="title">让知乎内容继续留在知乎，让读者自己决定带走什么</h2>
+  <p class="subtitle">知探把公开问答当作阅读与讨论的起点，每条结论都带原帖链接；卡带是读者自己挑出来的留存，和知乎收藏各管各的。</p>
+  <div class="tape-layout">
+    <div class="tape-steps">
+      <div class="tape-step"><div class="icon-number">1</div><div><h3>入口长在知乎页面里</h3><p>扩展在结果页放一个入口按钮，点了才开始；页面本身照旧，用户可以随时退出。</p></div></div>
+      <div class="tape-step"><div class="icon-number">2</div><div><h3>内容走官方开放接口</h3><p>搜索、问题回答、作者公开字段由后端读取，统一成 14 字段数据包，每张卡都留原帖链接。</p></div></div>
+      <div class="tape-step"><div class="icon-number">3</div><div><h3>讨论结束回到原帖</h3><p>观点和引用都带链接，读者要做决定时能随时打开原文核对，不用只信摘要。</p></div></div>
+      <div class="tape-step"><div class="icon-number">4</div><div><h3>留存与授权分开管</h3><p>卡带只存在本浏览器；OAuth 是可选授权，用来读取本人公开创作与收藏夹，和卡带互不影响。</p></div></div>
+    </div>
+    <div class="tape-card">
+      <div class="tape-label">ZHITAN · LOCAL TAPE</div>
+      <div class="tape-title">手里有 50 万，<br>要不要辞职去开店？</div>
+      <div class="tape-copy">读者从对话与讨论里选出想留的内容，知探把所选依据整理成一张可回看的卡。</div>
+      <div class="tape-item">✓ 原帖立场与出处<br>✓ 用户勾选的讨论片段<br>✓ 选中内容的总结</div>
+      <div class="tape-foot"><span>保存位置：当前浏览器</span><span>打开卡带 ↗</span></div>
+    </div>
+  </div>
+  <div class="footer"><span class="brand">知乎生态 · 回源、核对、选择性留存</span><span class="page">13 / 23</span></div>
+</section>
+
+<!-- 14 章节四：产品功能 -->
+<section class="slide divider" id="s14">
+  <div class="divider-index">04</div>
+  <div class="divider-kicker">PRODUCT FEATURES</div>
+  <div class="divider-title">四个能力，<br>加一只看山与一卷卡带</div>
+  <div class="divider-sub">前面讲清楚了为什么这么设计、怎么做的；从这里开始看界面本身。</div>
+  <div class="divider-items"><span>情景问卷</span><span>筛选与结果</span><span>AI 帖主</span><span>AI 辩驳</span><span>看山小屋</span><span>三种皮肤</span><span>收藏卡带</span></div>
+  <div class="footer"><span class="brand">PART 04 · 产品功能</span><span class="page">14 / 23</span></div>
+</section>
+
+<!-- 15 情景问卷 -->
+<section class="slide" id="s15">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">FEATURE 01 · SCENARIO FORM</span></div>
+  <h2 class="title">先花 30 秒说清自己的处境，再看结果</h2>
+  <p class="subtitle">问卷按问题类型生成，问的是「关注什么、不想妥协什么、准备到哪一步」；站位由读者自己定。</p>
+  <div class="quiz-layout">
+    <div class="quiz-card">
+      <div class="result-head" style="margin:0">手里有 50 万，要不要辞职去开店？<span class="small">　情景问卷</span></div>
+      <div class="quiz-q"><h4>你最关注哪个方面？</h4><div class="hint">单选 · 每题 2–5 个选项</div><div class="opts"><span class="opt on">50 万资金的保本与周转</span><span class="opt">辞职后收入中断的承受能力</span><span class="opt">店铺选址与客流</span><span class="opt ghost">不确定</span></div></div>
+      <div class="quiz-q"><h4>你最不希望妥协的是什么？</h4><div class="hint">单选 · 再次点击可取消</div><div class="opts"><span class="opt on">不能动用家庭应急金</span><span class="opt">不能长期没有收入</span><span class="opt">不想再回职场</span></div></div>
+      <div class="quiz-q"><h4>你对自己开店这件事了解多少？</h4><div class="hint">单选 · 至少一个「暂不提供」</div><div class="opts"><span class="opt">算过成本</span><span class="opt on">刚起步，正在了解</span><span class="opt ghost">暂不提供</span></div></div>
+      <div class="small" style="margin-top:22px">每个选项自带检索词；跳过的题按默认条件参与匹配，结果里会注明。</div>
+    </div>
+    <div class="feature-list">
+      <div class="feature"><div class="icon-number">A</div><div><h3>按题目类型出题</h3><p>决策题问取舍条件，分析题问关注角度；题干跟着具体问题走。</p></div></div>
+      <div class="feature"><div class="icon-number">B</div><div><h3>允许不知道</h3><p>每题都有「不确定 / 暂不提供」，读者可以只回答自己确定的部分。</p></div></div>
+      <div class="feature"><div class="icon-number">C</div><div><h3>答卷只用于匹配与排序</h3><p>情景影响筛选与说明文字，读者的判断始终握在自己手里。</p></div></div>
+      <div class="pill">情景 → 检索词 → 匹配依据</div>
+    </div>
+  </div>
+  <div class="footer"><span class="brand">功能 01 · 情景问卷</span><span class="page">15 / 23</span></div>
+</section>
+
+<!-- 16 筛选与结果 -->
+<section class="slide" id="s16">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">FEATURE 02 · FILTER &amp; RESULT</span></div>
+  <h2 class="title">结果带着依据回来，还能按不同方式重排</h2>
+  <p class="subtitle">每条帖子都有匹配分、匹配维度与原帖链接；同一问题下的不同说法标成对照，并排着看。</p>
+  <div class="results-layout">
+    <div class="mock-search" aria-label="结果页结构">
+      <div class="mock-top"><div class="searchbox">手里有 50 万，要不要辞职去开店？</div><div class="search-button">搜索</div></div>
+      <div class="sort-chips"><span class="on">匹配度</span><span>点赞</span><span>时间</span></div>
+      <div class="result-head">匹配的知乎回答 <span class="small">｜对照观点</span></div>
+      <div class="result-row"><div class="avatar">甲</div><div><h4>先算现金流能撑多久</h4><p>建议按房租、人工和备货，先算清可支撑的周期，再决定是否辞职。</p><div class="evidence">匹配度 82 · 预算与开店阶段　　打开原帖 ↗</div></div></div>
+      <div class="result-row"><div class="avatar" style="background:#526477">乙</div><div><h4>先用小规模验证复购</h4><p>把开店拆成小规模尝试，再决定是否把工作辞掉。</p><div class="evidence">匹配度 76 · 可逆试错　　打开原帖 ↗</div></div></div>
+      <div class="result-row"><div class="avatar" style="background:#737b88">丙</div><div><h4>启动资金不等于长期经营能力</h4><p>回答强调开业后的现金流安排，和前两种取舍形成对照。</p><div class="evidence">匹配度 61 · 观点对照　　打开原帖 ↗</div></div></div>
+      <div class="caption">结果页结构 · 帖子取自仓库样例数据</div>
+    </div>
+    <div class="feature-list">
+      <div class="feature"><div class="icon-number">A</div><div><h3>匹配分与维度都给出</h3><p>由星级与情景覆盖度算出 0–100 分，分「高 / 中 / 参考」三档，并列出命中了哪几个维度。</p></div></div>
+      <div class="feature"><div class="icon-number">B</div><div><h3>支持重排与对照</h3><p>可按匹配度、点赞、时间排序；同题不同说法单独标成对照观点，方便并排读。</p></div></div>
+      <div class="feature"><div class="icon-number">C</div><div><h3>知乎与全网分开</h3><p>知乎帖子与全网补充用不同接口和数据结构，外部资料单独标源。</p></div></div>
+      <div class="pill">匹配分 × 维度说明 × 原帖回链</div>
+    </div>
+  </div>
+  <div class="footer"><span class="brand">功能 02 · 筛选与结果页</span><span class="page">16 / 23</span></div>
+</section>
+
+<!-- 17 AI 帖主 -->
+<section class="slide" id="s17">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">FEATURE 03 · AI AUTHOR</span></div>
+  <h2 class="title">追问一篇回答时，立场和对话都回到当前帖子</h2>
+  <p class="subtitle">AI 帖主是一张有来源的作者卡：标出观点依据、让读者追问，并对引用、数字和对话形状做检查。</p>
+  <div class="owner-layout">
+    <div class="owner-card">
+      <div class="owner-head"><div class="owner-avatar">答</div><div><div class="owner-name">作者观点卡</div><div class="source-line">本次检索到 2 篇 · 当前回答正文依据 · 打开原帖 ↗</div></div></div>
+      <div class="claim"><span class="pill">观点提炼</span><br><b>帖主没有直接回答该问题；从经历里能提炼出的大致观点是：</b><br>先算清开业后的现金流，再决定是否离职。</div>
+      <div class="quote">“建议按房租、人工和备货，把这 50 万能撑几个月算清楚……”<span class="quote-link">查看原文 ↗</span></div>
+      <div class="chat-label">与这位作者对话</div>
+      <div class="bubble">我主要担心的就是现金流能不能撑到复购稳定。</div>
+      <div class="bubble ai">我当时先把房租、人工和备货分开算，因为开业后每个月都要付。你现在最不确定的是哪一项？</div>
+      <div class="owner-input"><div class="searchbox">继续追问这段经历</div><div class="search-button">发送</div></div>
+    </div>
+    <div class="owner-side">
+      <div class="card"><h3>来源卡片</h3><p>作者公开资料、当前帖子和同一检索批次里出现的其他回答。引用句带位置，可展开原文并高亮定位。</p></div>
+      <div class="card"><h3>对话形状</h3><p>模型读取当前回答、最近几轮对话和读者已提供的情景；回复按 1–3 句、代码上限 100 字约束。</p></div>
+      <div class="card"><h3>可核验检查</h3><p>引用是否来自正文、是否与前文矛盾、回复是否超长或分点，都会进返回状态；对不上会标「不可核对」。</p></div>
+      <div class="small">卡片结构对应 <span class="mono">backend/author.js</span> 与 <span class="mono">web/owner-card.js</span></div>
+    </div>
+  </div>
+  <div class="footer"><span class="brand">功能 03 · AI 帖主 · 单篇回答上下文</span><span class="page">17 / 23</span></div>
+</section>
+
+<!-- 18 AI 辩驳 -->
+<section class="slide" id="s18">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">FEATURE 04 · AI DEBATE</span></div>
+  <h2 class="title">AI 辩驳：几派就着同一个问题，把话讲透</h2>
+  <p class="subtitle">不设「找茬盖章」，也不判谁输谁赢：几派各自把判断、依据和前提讲清楚，讨论结束直接给读者一份思辨总结。</p>
+  <div class="debate-layout">
+    <div class="shot-card"><img src="docs/screenshots/deck-stage-warm.png" alt="知探 AI 辩驳界面"><div class="shot-cap">AI 辩驳 · 几派就同一问题轮流发言</div></div>
+    <div class="debate-side">
+      <div class="card"><h3>每轮带着完整上下文</h3><p>对方上一轮说了什么、自己前面讲过什么，都按原话带进这一轮，不用半句猜意思。</p></div>
+      <div class="card"><h3>先亮判断，再拆盲区</h3><p>开场直击核心矛盾；中段盯住对手最致命的隐含假设；收尾落到「什么条件下该怎么选」。</p></div>
+      <div class="card"><h3>结束给一份思辨总结</h3><p>共同承认的底线、真正的分歧与背后的变量、什么条件下更该参考哪一派、还有哪些待核实。</p></div>
+      <div class="card"><h3>结论可以带走</h3><p>这份总结能一键存进收藏卡带，跟原帖链接一起留着回看。</p></div>
+    </div>
+  </div>
+  <div class="footer"><span class="brand">功能 04 · AI 辩驳</span><span class="page">18 / 23</span></div>
+</section>
+
+<!-- 19 看山小屋 · 桌宠 -->
+<section class="slide" id="s19">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">FEATURE 05 · KANSAN'S HUT</span></div>
+  <h2 class="title">看山小屋：阅读时有个能待的地方</h2>
+  <p class="subtitle">刘看山是知探里的陪伴形象——桌角常驻的像素宠物、可以走进去的小屋、还能骑着坐骑跟着你。它不碰内容，只负责陪。</p>
+  <div class="hut-layout">
+    <div class="hut-stage">
+      <div class="sprite-row"><img src="web/hut/liukanshan-idle.png" alt="待机"><img src="web/hut/liukanshan-idle-breathe.png" alt="呼吸"><img src="web/hut/liukanshan-idle-blink.png" alt="眨眼"><img src="web/hut/liukanshan-idle-tail.png" alt="摇尾"><img src="web/hut/liukanshan-idle-hop.png" alt="跳跃"></div>
+      <div class="sprite-labels"><span>待机</span><span>呼吸</span><span>眨眼</span><span>摇尾</span><span>跳跃</span></div>
+      <div class="hut-note">像素帧序列 · 待机动画按帧轮播</div>
+    </div>
+    <div class="hut-side">
+      <div class="card"><h3>桌宠常驻，不抢内容</h3><p>锚底边定位常驻桌角，高度变化时位置不动；气泡避开正文与按钮。</p></div>
+      <div class="card"><h3>进屋、待机、投喂</h3><p>可以走进小屋：进屋站回待机位、呼吸、跳跃；投喂后 15 分钟会多夸两句，2 小时内不喊饿。</p></div>
+      <div class="card"><h3>跟随与拖拽</h3><p>开启跟随后按固定速率跟着光标走；拖起来会生气，松手落到地上会摔疼、揉一揉再回家。</p></div>
+    </div>
+  </div>
+  <div class="footer"><span class="brand">功能 05 · 看山小屋 · 桌宠与互动</span><span class="page">19 / 23</span></div>
+</section>
+
+<!-- 20 看山小屋 · 商店与成长 -->
+<section class="slide" id="s20">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">FEATURE 05 · SHOP &amp; GROWTH</span></div>
+  <h2 class="title">换衣服、买吃的、解锁坐骑</h2>
+  <p class="subtitle">商店里有 12 种吃的、11 件衣服、5 种坐骑。金币和亲密度都存本机，不影响检索、对话与辩驳的数据。</p>
+  <div class="grid3" style="margin-top:26px">
+    <div class="stat"><strong>12</strong><span>种食物 · 投喂提升亲密度</span></div>
+    <div class="stat"><strong>11</strong><span>件衣服 · 换装带完整动画</span></div>
+    <div class="stat"><strong>5</strong><span>种坐骑 · 跟随速度分档</span></div>
+  </div>
+  <div class="grid2" style="margin-top:22px">
+    <div class="asset-wall"><div class="eyebrow">FOOD</div><div class="asset-row asset-grid"><img class="asset" src="web/hut/food/carrot.png" alt="胡萝卜"><img class="asset" src="web/hut/food/apple.png" alt="苹果"><img class="asset" src="web/hut/food/fried-egg.png" alt="煎蛋"><img class="asset" src="web/hut/food/banana.png" alt="香蕉"><img class="asset" src="web/hut/food/rice.png" alt="米饭"><img class="asset" src="web/hut/food/jiaozi.png" alt="饺子"><img class="asset" src="web/hut/food/hanbao.png" alt="汉堡"><img class="asset" src="web/hut/food/onigiri.png" alt="饭团"><img class="asset" src="web/hut/food/ramen.png" alt="拉面"><img class="asset" src="web/hut/food/donut.png" alt="甜甜圈"><img class="asset" src="web/hut/food/drumstick.png" alt="鸡腿"><img class="asset" src="web/hut/food/cake.png" alt="生日蛋糕"></div><div class="asset-label">价格 6–32 金币，越贵涨的亲密度越多</div></div>
+    <div class="asset-wall"><div class="eyebrow">OUTFIT</div><div class="asset-row asset-grid"><img class="asset" src="web/hut/ui/hoodie-wine.png" alt="酒红连帽卫衣"><img class="asset" src="web/hut/ui/hoodie-fog.png" alt="雾蓝连帽卫衣"><img class="asset" src="web/hut/ui/sweater-apricot.png" alt="米杏圆领毛衣"><img class="asset" src="web/hut/ui/vest-black.png" alt="玄黑马甲"><img class="asset" src="web/hut/ui/scarf-bow.png" alt="红围巾黄领结"><img class="asset" src="web/hut/ui/sweater-brick.png" alt="砖红圆领毛衣"><img class="asset" src="web/hut/ui/scarf-green.png" alt="深绿小围巾"><img class="asset" src="web/hut/ui/sweatshirt-zhtan.png" alt="知探绿卫衣"><img class="asset" src="web/hut/ui/bow-small.png" alt="小领结"><img class="asset" src="web/hut/ui/glasses.png" alt="圆框眼镜"><img class="asset" src="web/hut/ui/raincoat-yellow.png" alt="明黄雨衣"></div><div class="asset-label">一键换装，待机 / 呼吸 / 跳跃的帧动画一起换</div></div>
+  </div>
+  <div class="grid2" style="margin-top:22px">
+    <div class="asset-wall"><div class="eyebrow">RIDE</div><div class="asset-row"><img class="asset wide" src="web/hut/ui/kick-scooter.png" alt="滑板车"><img class="asset wide" src="web/hut/ui/bicycle.png" alt="自行车"><img class="asset wide" src="web/hut/ui/convertible.png" alt="雾蓝敞篷车"><img class="asset wide" src="web/hut/ui/airplane.png" alt="灰银小飞机"><img class="asset wide" src="web/hut/ui/ufo.png" alt="灰银飞碟"></div><div class="asset-label">跟随速度 1 : 2 : 2 : 2.5 : 3 : 4；会飞的坐骑松手就飞回家</div></div>
+    <div class="asset-wall"><div class="eyebrow">COINS &amp; INTIMACY</div>
+      <div style="display:flex;gap:30px;margin-top:16px">
+        <div><div class="big" style="font-size:32px">金币</div><div class="asset-label" style="max-width:190px">街机模式连续阅读开宝箱掉落，用于商店兑换</div></div>
+        <div><div class="big" style="font-size:32px">亲密度</div><div class="asset-label" style="max-width:190px">投喂与互动累积，决定台词和动作</div></div>
+      </div>
+      <div class="asset-label" style="margin-top:22px">侧视骑乘是逐帧动画（4–8 帧），不是一张静态贴图</div>
+    </div>
+  </div>
+  <div class="footer"><span class="brand">功能 05 · 看山小屋 · 商店与成长</span><span class="page">20 / 23</span></div>
+</section>
+
+<!-- 21 三种皮肤 -->
+<section class="slide" id="s21">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">FEATURE 06 · THREE THEMES</span></div>
+  <h2 class="title">同一局数据，三种皮肤</h2>
+  <p class="subtitle">简约温馨、深色、街机复古三套主题随时切换；辩驳舞台在主题之间换的只是外壳，内容一模一样。</p>
+  <div class="theme-row">
+    <div class="theme-card"><img src="docs/screenshots/deck-stage-warm.png" alt="简约温馨主题"><h3>简约温馨</h3><p>米白底 + 细边框，群里聊天的观感，默认主题。</p></div>
+    <div class="theme-card"><img src="docs/screenshots/deck-stage-dark.png" alt="深色主题"><h3>深色</h3><p>夜里看不刺眼，卡片与气泡换成深色玻璃质感。</p></div>
+    <div class="theme-card"><img src="docs/screenshots/deck-stage-arcade.png" alt="街机复古主题"><h3>街机复古</h3><p>像素舞台、街机化面板与字体，辩驳变成一场对战。</p></div>
+  </div>
+  <div class="grid3" style="margin-top:26px">
+    <div class="small"><b class="blue">一套结构</b><br>三套皮肤共用同一份数据，切换不掉进度。</div>
+    <div class="small"><b class="blue">舞台两种形态</b><br>群聊式气泡流与街机像素舞台，随主题自动切换。</div>
+    <div class="small"><b class="blue">陪伴形象跟随主题</b><br>看山的台词与动作跟着主题变，小屋保持一致。</div>
+  </div>
+  <div class="footer"><span class="brand">功能 06 · 三种皮肤</span><span class="page">21 / 23</span></div>
+</section>
+
+<!-- 22 收藏卡带 -->
+<section class="slide" id="s22">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">FEATURE 07 · CARD TAPE</span></div>
+  <h2 class="title">把一次讨论变成一张能回看的卡带</h2>
+  <p class="subtitle">卡带留下的是一次讨论里读者自己挑中的片段：先勾选，再总结，最后生成一张正反两面的卡。</p>
+  <div class="tape-layout">
+    <div class="tape-steps">
+      <div class="tape-step"><div class="icon-number">1</div><div><h3>先勾选要留的内容</h3><p>帖主原话、可核对的对话、辩驳结束的思辨总结，由读者自己挑。</p></div></div>
+      <div class="tape-step"><div class="icon-number">2</div><div><h3>只对选中片段做总结</h3><p>没勾选就不调用模型；总结不顺利就保留原始片段。</p></div></div>
+      <div class="tape-step"><div class="icon-number">3</div><div><h3>按问题去重，存在本机</h3><p>同一个问题只留一张卡，账户页可以查看、更新或删除。</p></div></div>
+      <div class="tape-step"><div class="icon-number">4</div><div><h3>两面都有信息</h3><p>正面是问题与立场，背面是选中片段与总结；每条都带原帖链接。</p></div></div>
+    </div>
+    <div class="tape-card">
+      <div class="tape-label">ZHITAN · CARD TAPE</div>
+      <div class="tape-title">手里有 50 万，<br>要不要辞职去开店？</div>
+      <div class="tape-copy">两派分别算了「保本与周转」和「可逆试错」；留下的是三段能对回原文的说法。</div>
+      <div class="tape-item">✓ 甲：先算现金流能撑多久<br>✓ 乙：先用小规模验证复购<br>✓ 读者追问得到的回答（可核对）</div>
+      <div class="tape-foot"><span>保存位置：当前浏览器</span><span>打开卡带 ↗</span></div>
+    </div>
+  </div>
+  <div class="footer"><span class="brand">功能 07 · 收藏卡带</span><span class="page">22 / 23</span></div>
+</section>
+
+<!-- 23 运行与验收 -->
+<section class="slide" id="s23">
+  <div class="topline"><img class="mark" src="web/icons/icon128.png" alt=""><span class="kicker">RUN &amp; VERIFY</span></div>
+  <h2 class="title">本地启动只要 Node.js 与一次扩展配置</h2>
+  <p class="subtitle">零第三方后端依赖。配好凭据就能跑真实检索与模型；想先看界面，用示例数据也能走一遍全流程。</p>
+  <div class="install-layout">
+    <div class="install-steps">
+      <div class="install-row"><div class="icon-number">1</div><div><h3>安装 Node.js 22+</h3><p>运行时版本要求见仓库 README 与 package.json。</p></div></div>
+      <div class="install-row"><div class="icon-number">2</div><div><h3>配置本地凭据</h3><p>把 .env.example 复制为 backend/.env，填知乎 Access Secret 与模型密钥。</p></div></div>
+      <div class="install-row"><div class="icon-number">3</div><div><h3>启动本地后端</h3><p>在仓库根目录运行命令，保持 127.0.0.1:3000 服务窗口开着。</p></div></div>
+      <div class="install-row"><div class="icon-number">4</div><div><h3>加载 Chrome 扩展</h3><p>Chrome 开发者模式加载 web/，回到知乎搜索页点「用知探筛选」。</p></div></div>
+    </div>
+    <div class="code-panel"><div class="eyebrow">QUICK START</div><div class="mono" style="margin-top:28px"><span class="comment"># 仓库根目录</span>
+node backend/server.js
+
+<span class="comment"># 浏览器扩展</span>
+Chrome → 扩展程序
+→ 开启开发者模式
+→ 加载已解压的扩展程序
+→ 选择 zhihu-knowledge-plugin/web
+
+<span class="comment"># 后端健康状态</span>
+http://127.0.0.1:3000/api/health</div><div class="notice" style="margin-top:25px">凭据只放后端本机配置，前端代码里不出现任何密钥。</div></div>
+  </div>
+  <div class="footer"><span class="brand">本地运行 · README / manifest.json / start-backend.cmd</span><span class="page">23 / 23</span></div>
+</section>
+
+</body>
+</html>

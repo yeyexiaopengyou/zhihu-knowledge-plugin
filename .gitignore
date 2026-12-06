@@ -11,3 +11,6 @@ node_modules/
 # 临时/缓存产物：不入库
 /backend/tmp-*/
 /backend/tools/.snapshots/
+
+# 演示文稿的渲染临时目录（chrome profile / 逐页 PNG），不入库
+.presentation-draft/
