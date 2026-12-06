@@ -1,0 +1,27 @@
+# Render Blueprint：知探公网 Demo
+# 用法：Render → New → Blueprint → 选这个仓库；密钥项（sync: false）在面板里补。
+# 关键点：HOST=0.0.0.0 —— Render 只注入 PORT，不注入 HOST；
+# 不设的话服务会绑在 127.0.0.1，外网与健康检查都连不进来（链接表现为打不开）。
+services:
+  - type: web
+    name: zhitan
+    runtime: node
+    plan: free
+    branch: main
+    buildCommand: npm install
+    startCommand: node backend/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: NODE_VERSION
+        value: "22"
+      # 知乎数据接口密钥（不填也能跑示意数据，但搜索/匹配不是真实结果）
+      - key: ZHIHU_ACCESS_SECRET
+        sync: false
+      # 知乎大模型密钥（问卷 / 帖主 / 辩驳用）
+      - key: ZHIDA_API_KEY
+        sync: false
+      # 收紧跨域到自己的域名（部署后把这里改成实际的 https 域名）
+      - key: CORS_ORIGINS
+        sync: false

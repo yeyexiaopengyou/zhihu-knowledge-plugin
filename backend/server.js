@@ -621,6 +621,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   });
   server.listen(config.port, config.host, () => {
     console.log(`Posts API listening on http://${config.host}:${config.port} (${config.accessSecret ? "official configured" : "sample"})`);
+    // 云端最常见的「部署成功但打不开」：绑在 127.0.0.1，外网连不进来。
+    if (/^(?:127\.0\.0\.1|localhost|::1)$/u.test(config.host)) {
+      console.warn("[deploy] 当前只监听本机回环地址；云端/容器部署请设置 HOST=0.0.0.0（Render 只注入 PORT，不注入 HOST）。");
+    }
   });
   for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => {
     server.close();

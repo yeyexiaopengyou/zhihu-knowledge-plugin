@@ -70,8 +70,10 @@ export function readConfig(env = process.env) {
       maxSessions: integer(env, "ZHIHU_OAUTH_MAX_SESSIONS", 200, 10, 2000),
     },
     userOwnerFallback: booleanFlag(env, "ZHIHU_USER_OWNER_FALLBACK", false),
-    // Local default stays 127.0.0.1. Public/AiWorks sets HOST=0.0.0.0 via env.
-    host: env.HOST?.trim() || "127.0.0.1",
+    // 本机默认 127.0.0.1；云端平台（AiWorks / Render）必须对外绑定 0.0.0.0。
+    // Render 只注入 PORT、不注入 HOST，所以这里补一层兜底：否则服务绑在回环地址上，
+    // 外网和健康检查都连不进来（页面表现就是「https://xxx.onrender.com 打不开」）。
+    host: env.HOST?.trim() || (env.RENDER ? "0.0.0.0" : "127.0.0.1"),
     // Local default 3000; AiWorks/CloudBase bootstrap injects PORT=9000.
     port: integer(env, "PORT", 3000, 1, 65535),
     timeoutMs: integer(env, "ZHIHU_TIMEOUT_MS", 5000, 100, 60000),
