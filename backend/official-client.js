@@ -208,6 +208,12 @@ export function createOfficialClient({
       } catch {
         // Not a token payload; continue with Code/error handling (userinfo etc.).
       }
+      // 知乎开放平台把业务状态放在 code 字段，且 **20000 表示成功**（官方 OAuth 文档明确）。
+      // 成功体通常包在 data 里，这里先拆包再交给调用方归一化；不拆会把成功当失败报 api_error。
+      if (payload.code === 20000 || payload.Code === 20000) {
+        const inner = payload.data;
+        return inner && typeof inner === "object" && !Array.isArray(inner) ? inner : payload;
+      }
       if (typeof payload.Code === "number" && payload.Code !== 0) {
         throw new OfficialSearchError(
           payload.Code === 20001 ? "auth_error" : responseError(payload),

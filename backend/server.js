@@ -267,6 +267,8 @@ function logOAuthCallbackFailure(reason, details) {
   if (debug?.oauthError) parts.push(`oauthError=${debug.oauthError}`);
   if (debug?.message) parts.push(`message=${debug.message.replace(/[\r\n]+/g, " ")}`);
   const line = `${new Date().toISOString()} ${parts.join(" ")}\n`;
+  // 容器里文件是临时的，同时打一行到 stderr，云端日志（railway logs / render logs）才看得到。
+  console.error(`[oauth-callback] ${parts.join(" ")}`);
   appendFile(path.join(ROOT_DIR, "backend", "oauth-callback.log"), line, "utf8").catch(() => {});
 }
 
