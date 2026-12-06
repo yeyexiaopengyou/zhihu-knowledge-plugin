@@ -487,7 +487,12 @@ export function createApiServer({ config = readConfig(), service, webService, us
           catch { return ""; }
         })();
         const requestHost = String(req.headers.host || "").toLowerCase();
-        const loginAvailable = Boolean(status.meta?.oauthConfigured) && Boolean(redirectHost) && redirectHost === requestHost;
+        // 白名单已知时以「登记值 == 当前配置值」为准；未知时退化成「回调 Host == 当前访问 Host」。
+        const registered = String(config.oauth?.registeredRedirectUri || "").trim();
+        const configured = String(config.oauth?.redirectUri || "").trim();
+        const loginAvailable = Boolean(status.meta?.oauthConfigured) && (
+          registered ? registered === configured : Boolean(redirectHost) && redirectHost === requestHost
+        );
         json(res, 200, {
           ...status,
           meta: {

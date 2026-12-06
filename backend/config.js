@@ -61,6 +61,9 @@ export function readConfig(env = process.env) {
       appId: env.ZHIHU_OAUTH_APP_ID?.trim() || "",
       appKey: env.ZHIHU_OAUTH_APP_KEY?.trim() || "",
       redirectUri: configuredUrl(env, "ZHIHU_OAUTH_REDIRECT_URI", "", ["https:", "http:"]),
+      // 知乎开放平台「申请时登记」的回调地址：填了它，服务就能判断当前部署地址是否在白名单里，
+      // 不在就把登录入口降级，而不是让用户点到最后一步才撞 Invalid Redirect URI。
+      registeredRedirectUri: env.ZHIHU_OAUTH_REGISTERED_REDIRECT?.trim() || "",
       scope: env.ZHIHU_OAUTH_SCOPE?.trim() || "",
       authorizeUrl: configuredUrl(env, "ZHIHU_OAUTH_AUTHORIZE_URL", "https://openapi.zhihu.com/authorize", ["https:"]),
       tokenUrl: configuredUrl(env, "ZHIHU_OAUTH_TOKEN_URL", "https://openapi.zhihu.com/access_token", ["https:"]),
