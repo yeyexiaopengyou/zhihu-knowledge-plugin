@@ -216,7 +216,18 @@ export function createOfficialClient({
             : response.status === 429 ? "rate_or_quota_limited" : "http_error";
         throw new OfficialSearchError(reason, sanitizeOAuthDetails(payload, response.status));
       }
-      const payload = await readJson(response);
+      // 知乎这几条 OAuth 接口的 content-type 不稳定（有时 application/json、有时 text/plain），
+      // 因此这里按「先读文本再解析」处理，解析失败时把 content-type 与开头片段带进日志。
+      const rawText = await response.text();
+      let payload;
+      try {
+        payload = JSON.parse(rawText);
+      } catch {
+        throw new OfficialSearchError("invalid_response", {
+          httpStatus: response.status,
+          message: `stage=parse ctype=${String(response.headers.get("content-type") || "").slice(0, 30)} head=${rawText.slice(0, 60).replace(/[A-Za-z0-9_-]{16,}/g, "***").replace(/[\r\n]+/g, " ")}`,
+        });
+      }
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
         throw new OfficialSearchError("invalid_response", sanitizeOAuthDetails(payload, response.status));
       }
