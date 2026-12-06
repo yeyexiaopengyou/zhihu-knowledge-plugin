@@ -78,6 +78,26 @@ function responseError(payload) {
   return "api_error";
 }
 
+// 回调失败时要知道「上游到底回了什么形状」。这里只输出结构（字段名与类型），
+// 并把疑似令牌/密钥的字段名打码，避免把敏感值带进云端日志。
+function describeOAuthPayload(stage, payload, httpStatus) {
+  const safeKeys = (obj) => (obj && typeof obj === "object" && !Array.isArray(obj) ? Object.keys(obj) : [])
+    .slice(0, 10)
+    .map((key) => (/token|secret|key|auth/i.test(key) ? "*".repeat(Math.min(6, key.length)) : key))
+    .join(",");
+  const data = payload?.data ?? payload?.Data;
+  const dataShape = data === undefined ? "none"
+    : typeof data === "object" ? `obj(${safeKeys(data)})`
+      : `${typeof data}:${String(data).slice(0, 40).replace(/[A-Za-z0-9_-]{16,}/g, "***")}`;
+  const details = {
+    httpStatus: Number.isInteger(httpStatus) ? httpStatus : 200,
+    message: `stage=${stage} keys=${safeKeys(payload) || "none"} data=${dataShape}`.slice(0, 118),
+  };
+  const officialCode = payload?.Code ?? payload?.code;
+  if (typeof officialCode === "number" && Number.isSafeInteger(officialCode)) details.officialCode = officialCode;
+  return details;
+}
+
 async function readJson(response) {
   if (Number(response.headers.get("content-length")) > MAX_RESPONSE_BYTES) {
     await response.body?.cancel();
@@ -315,7 +335,7 @@ export function createOfficialClient({
         body: body.toString(),
       });
       try { return normalizeOAuthTokenResponse(payload); }
-      catch { throw new OfficialSearchError("invalid_response"); }
+      catch { throw new OfficialSearchError("invalid_response", describeOAuthPayload("token", payload, 200)); }
     },
     async fetchOAuthUserProfile({ oauthToken, userInfoUrl = OFFICIAL_OAUTH_USERINFO_URL }) {
       const token = typeof oauthToken === "string" ? oauthToken.trim() : "";
@@ -328,7 +348,7 @@ export function createOfficialClient({
         },
       });
       try { return normalizeUserProfile(payload); }
-      catch { throw new OfficialSearchError("invalid_response"); }
+      catch { throw new OfficialSearchError("invalid_response", describeOAuthPayload("user", payload, 200)); }
     },
     async userContents({
       contentType = "all", offset = 0, limit = 20, sortField = "ts", sortOrder = "desc", oauthToken = "",

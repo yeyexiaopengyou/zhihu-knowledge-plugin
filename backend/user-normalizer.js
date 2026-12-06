@@ -106,10 +106,12 @@ function assertObject(value, message) {
 
 function unwrapEnvelope(payload, message) {
   assertObject(payload, message);
-  if (typeof payload.Code === "number" && payload.Code !== 0) {
+  // 知乎开放平台把业务状态放在 Code/code 里，**20000 表示成功**（官方 OAuth 文档明确）；
+  // 以前一律当失败，会把成功的 token / 用户资料响应判成「格式不符」。
+  if (typeof payload.Code === "number" && payload.Code !== 0 && payload.Code !== 20000) {
     throw new TypeError(message);
   }
-  if (typeof payload.code === "number" && payload.code !== 0) {
+  if (typeof payload.code === "number" && payload.code !== 0 && payload.code !== 20000) {
     throw new TypeError(message);
   }
   if (payload.Data && typeof payload.Data === "object" && !Array.isArray(payload.Data)) return payload.Data;
