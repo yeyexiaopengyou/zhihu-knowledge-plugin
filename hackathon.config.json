@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "projectName": "知探",
+  "projectSlug": "zhitan",
+  "oauth": {
+    "enabled": true,
+    "appId": "1290",
+    "redirectUri": "https://zhitan-production.up.railway.app/api/auth/zhihu/callback",
+    "callbackPath": "/api/auth/zhihu/callback",
+    "appKeyStorage": "部署平台变量（Railway: ZHIHU_OAUTH_APP_KEY）",
+    "accessSecretStorage": "本机钥匙串 + 部署平台变量（ZHIHU_ACCESS_SECRET）"
+  },
+  "host": "0.0.0.0",
+  "port": 7860,
+  "localPort": 3000,
+  "deploy": {
+    "platform": "railway",
+    "service": "zhitan",
+    "url": "https://zhitan-production.up.railway.app",
+    "demoPath": "/app/",
+    "command": "railway up --service zhitan --detach"
+  },
+  "skill": {
+    "orchestrator": "zhihu-hackathon (v2026s2)",
+    "official": ".codex/skills/zhihu",
+    "officialVersion": "0.2.1",
+    "cli": "0.7.0",
+    "cliPath": "%LOCALAPPDATA%\\ZhihuCLI\\current\\zhihu-cli.exe"
+  }
+}
