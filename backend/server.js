@@ -213,7 +213,7 @@ function oauthCallbackReasonText(reason) {
     case "permission_denied":
       return "你取消了授权，或未授予所需权限。可以关闭本页，再在知探里重试。";
     case "redirect_uri_mismatch":
-      return "回调地址和活动页里登记的不完全一致。两边都应是 http://127.0.0.1:3000/api/auth/zhihu/callback。";
+      return "回调地址和知乎开放平台登记的地址不完全一致（协议、域名、路径都要逐字相同）。请核对后端 ZHIHU_OAUTH_REDIRECT_URI 与知乎侧登记值。";
     case "invalid_request":
       return "知乎拒绝了这次换登录态请求，可能是参数或回调地址不被接受。请关闭本页后重试。";
     case "auth_error":
@@ -432,7 +432,10 @@ export function createApiServer({ config = readConfig(), service, webService, us
       return;
     }
     const url = new URL(req.url, "http://localhost");
-    const route = url.pathname.replace(/\/$/, "");
+    // 知乎开放平台登记的回调路径因应用而异：除 /api/auth/zhihu/callback 外，
+    // 同时接受 /auth/callback 这种通用写法，两者行为完全一致。
+    const requestedRoute = url.pathname.replace(/\/$/, "");
+    const route = requestedRoute === "/auth/callback" ? "/api/auth/zhihu/callback" : requestedRoute;
     // 辩驳模块（图解台）：POST 入口，交给 debate.js 自行处理；其余路由仍然只允许 GET
     if (route.startsWith("/api/debate")) {
       try {
