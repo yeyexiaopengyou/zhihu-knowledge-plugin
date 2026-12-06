@@ -16,6 +16,9 @@ services:
         value: 0.0.0.0
       - key: NODE_VERSION
         value: "22"
+      # 公网部署开关：放开平台域名（否则问卷链路只认 127.0.0.1/localhost，会 403）
+      - key: ZHITAN_PUBLIC
+        value: "1"
       # 知乎数据接口密钥（不填也能跑示意数据，但搜索/匹配不是真实结果）
       - key: ZHIHU_ACCESS_SECRET
         sync: false

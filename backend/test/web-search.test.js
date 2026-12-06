@@ -765,6 +765,23 @@ test("CORS 白名单拒绝未授权 GET 与预检，不消耗上游请求", asyn
   assert.equal(calls, 1);
 });
 
+test("同源请求（公网部署后的自有域名）不按跨域处理，不能被白名单拦下", async (t) => {
+  const base = await startServer(t, mockService(async () => []), undefined, {
+    ...config, corsOrigins: ["chrome-extension://test"],
+  });
+  const sameOrigin = new URL(base).origin;
+  const { response, body } = await responseJson(`${base}/api/web/search?q=x`, {
+    headers: { Origin: sameOrigin, "Sec-Fetch-Site": "same-origin" },
+  });
+  assert.equal(response.status, 200);
+  assert.ok(Array.isArray(body.results));
+  const blocked = await responseJson(`${base}/api/web/search?q=x`, {
+    headers: { Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" },
+  });
+  assert.equal(blocked.response.status, 403);
+  assert.equal(blocked.body.error.code, "origin_not_allowed");
+});
+
 for (const [reason, mode] of [
   ["missing_credentials", "unavailable"], ["auth_error", "unavailable"], ["permission_denied", "unavailable"],
   ["quota_exhausted", "degraded"], ["rate_or_quota_limited", "degraded"], ["timeout", "degraded"],

@@ -149,9 +149,21 @@ function clearSessionCookie(res) {
   res.setHeader("Set-Cookie", `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
 }
 
+// 同源请求（公网部署后浏览器会带 https://<自己的域名> 的 Origin）不属于跨域，必须直接放行；
+// 否则 Render / 自定义域名下所有 /api/* 都会被当成未授权 Origin 打回 403。
+function isSameHostOrigin(req, origin) {
+  if (!origin) return true;
+  try {
+    return new URL(origin).host.toLowerCase() === String(req.headers.host || "").toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 function applyCors(req, res, origins) {
   const origin = req.headers.origin;
-  const allowed = !origin || origins.includes("*") || origins.includes(origin);
+  const sameHost = isSameHostOrigin(req, origin);
+  const allowed = !origin || sameHost || origins.includes("*") || origins.includes(origin);
   if (origins.includes("*")) res.setHeader("Access-Control-Allow-Origin", "*");
   else {
     res.setHeader("Vary", "Origin");

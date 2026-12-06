@@ -14,6 +14,11 @@ const COOKIE = 'zhitan_context';
 const CLIENT_HEADER = 'x-zhitan-client';
 const CLIENT_VALUE = 'questionnaire';
 const localClientOrigin = /^(?:chrome-extension:\/\/[a-p]{32}|https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)$/u;
+const localHost = /^(?:127\.0\.0\.1|localhost):\d+$/u;
+// 本机跑：只认 127.0.0.1 / localhost（防 DNS rebinding）。
+// 公网部署（Render / AiWorks）：域名是平台的，必须放开，否则 /app/ 里问卷整条链路 403。
+const publicDeploy = /^(?:1|true)$/iu.test(process.env.ZHITAN_PUBLIC || '') || Boolean(process.env.RENDER);
+const originHostOf = value => { try { return new URL(value || '').host.toLowerCase(); } catch { return ''; } };
 const tokenOf = req => (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(`${COOKIE}=`))?.slice(COOKIE.length+1);
 const json = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(data)); };
 async function body(req) {
@@ -32,8 +37,8 @@ function createContextHandler(service, retriever, modelClient = createChatModelC
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     try {
-      const host = req.headers.host;
-      if (!/^(?:127\.0\.0\.1|localhost):\d+$/.test(host || '')) throw new DomainError(403, 'origin_not_allowed', '只允许本机访问');
+      const host = String(req.headers.host || '').toLowerCase();
+      if (!publicDeploy && !localHost.test(host)) throw new DomainError(403, 'origin_not_allowed', '只允许本机访问');
       const route = new URL(req.url, 'http://localhost').pathname;
       const assets = new Map([
         ['/questionnaire/', ['questionnaire/index.html', 'text/html']],
@@ -51,7 +56,8 @@ function createContextHandler(service, retriever, modelClient = createChatModelC
       const origin = req.headers.origin;
       const inline = req.headers[CLIENT_HEADER] === CLIENT_VALUE;
       const isApi = route.startsWith('/api/v1/topic-context/');
-      const crossOrigin = (origin && origin !== `http://${host}`) || req.headers['sec-fetch-site'] === 'cross-site';
+      const sameHost = Boolean(origin) && originHostOf(origin) === host;
+      const crossOrigin = (origin && !sameHost) || req.headers['sec-fetch-site'] === 'cross-site';
       const approvedOrigin = origin && localClientOrigin.test(origin);
       if (isApi && approvedOrigin && req.method === 'OPTIONS') {
         res.writeHead(204, {
