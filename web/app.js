@@ -12733,7 +12733,11 @@ function appendRoundRetry(index, seq, message, res) {
   }
   retry.addEventListener("click", () => {
     if (debateCtl.busy) return;
+    // 点重试就把这块大框收起来：只留一行细状态，别继续占着舞台
+    retry.disabled = true;
+    skip.disabled = true;
     box.remove();
+    setDebateStatus(`正在重试第 ${index} 轮…`);
     void playDebateRound(seq, index);
   });
   const skip = makeEl("button", "debate-retry");
@@ -12741,6 +12745,8 @@ function appendRoundRetry(index, seq, message, res) {
   setText(skip, "跳过本轮");
   skip.addEventListener("click", () => {
     if (debateCtl.busy || !debateIsCurrent(seq) || !debateCtl.debate) return;
+    retry.disabled = true;
+    skip.disabled = true;
     const current = debateCtl.debate;
     const rounds = Array.isArray(current.rounds) ? current.rounds : [];
     debateCtl.debate = {
@@ -12749,8 +12755,9 @@ function appendRoundRetry(index, seq, message, res) {
     };
     debateCtl.nextIndex = index + 1;
     debateCtl.finished = debateCtl.nextIndex > debateCtl.total;
+    // 跳过之后这块框整个收掉，只留一行细状态；不再补一块说明框（那会把舞台又顶满）
     box.remove();
-    appendDebateMessage("note", `第 ${index} 轮已跳过。`);
+    setDebateStatus(`第 ${index} 轮已跳过。`);
     updateDebateChrome();
     syncDebateControls();
     if (!debateCtl.finished) void playDebateRound(seq, debateCtl.nextIndex);
