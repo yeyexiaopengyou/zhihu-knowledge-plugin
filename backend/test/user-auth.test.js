@@ -463,7 +463,7 @@ test("OAuth 完整生命周期：一次性 state 防重放、多用户缓存隔�
   assert.equal(expiredState.meta.fallbackReason, "invalid_oauth_state");
 });
 
-test("知乎回调不返 state 时：仅当恰好一个待用 state 才降级接受，并标记临时联调", async () => {
+test("知乎回调不返 state 时：消费最近签发的待用 state 并标记临时联调", async () => {
   const client = {
     exchangeOAuthCode: async () => ({ accessToken: "token-missing-state", expiresIn: 3600 }),
     fetchOAuthUserProfile: async () => ({ userId: "user-ms", name: "演示", avatar: "", headline: "" }),
@@ -486,14 +486,25 @@ test("知乎回调不返 state 时：仅当恰好一个待用 state 才降级接
   single.startLogin();
   const accepted = await single.handleCallback({ code: "code-x" });
   assert.equal(accepted.authenticated, true);
-  assert.equal(accepted.meta.stateFallback, "missing_state_single_pending");
+  assert.equal(accepted.meta.stateFallback, "missing_state_latest_pending");
 
+  // 同时挂起多个 state（比如用户在页面上连点两次）也不该把登录卡死：消费最近一个，其余待用态保留。
   const twice = makeService();
-  twice.startLogin();
-  twice.startLogin();
-  const ambiguous = await twice.handleCallback({ code: "code-x" });
-  assert.equal(ambiguous.authenticated, false);
-  assert.equal(ambiguous.meta.fallbackReason, "invalid_oauth_state");
+  const first = twice.startLogin();
+  const second = twice.startLogin();
+  const acceptedTwice = await twice.handleCallback({ code: "code-y" });
+  assert.equal(acceptedTwice.authenticated, true);
+  assert.equal(acceptedTwice.meta.stateFallback, "missing_state_latest_pending");
+  const leftover = await twice.handleCallback({ code: "code-z", state: first.state });
+  assert.equal(leftover.authenticated, true);
+  assert.equal(second.state.length > 0, true);
+
+  // 带 state 但不是我们签发的一律拒绝
+  const bogus = makeService();
+  bogus.startLogin();
+  const rejected = await bogus.handleCallback({ code: "code-w", state: "not-issued-by-us" });
+  assert.equal(rejected.authenticated, false);
+  assert.equal(rejected.meta.fallbackReason, "invalid_oauth_state");
 });
 
 test("HTTP 端到端：OAuth 登录、Cookie 与 X-Zhihu-Session、收藏夹与创作接口、参数校验与状态隔离", async (t) => {

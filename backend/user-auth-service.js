@@ -158,8 +158,8 @@ export function createUserAuthService({
     }
     pruneMap(states);
     const stateKey = typeof state === "string" ? state.trim() : "";
-    // 知乎的授权回调实测可能不返 state（官方 OAuth 文档「协议待确认项」第 1 条）。
-    // 只在「恰好有一个待用 state」时降级接受并标记为临时联调；其余情况一律拒绝，不放大 CSRF 面。
+    // 知乎的授权回调实测不返 state（官方 OAuth 文档「协议待确认项」第 1 条）。
+    // 缺 state 时消费「最近签发」的那个待用 state，并标记为临时联调；未知 state 一律拒绝。
     let missingStateFallback = false;
     if (stateKey) {
       if (!states.has(stateKey)) {
@@ -179,7 +179,7 @@ export function createUserAuthService({
       // Single-use CSRF state: consume immediately before any upstream call.
       states.delete(stateKey);
     } else {
-      if (states.size !== 1) {
+      if (states.size === 0) {
         return {
           authenticated: false,
           sessionId: null,
@@ -193,7 +193,8 @@ export function createUserAuthService({
           },
         };
       }
-      states.delete(states.keys().next().value);
+      const pendingKeys = [...states.keys()];
+      states.delete(pendingKeys[pendingKeys.length - 1]);
       missingStateFallback = true;
     }
 
@@ -247,7 +248,7 @@ export function createUserAuthService({
           dataApiConfigured: hasDataCredentials,
           expiresInSeconds: Math.floor(effectiveTtlMs / 1000),
           fallbackReason: null,
-          ...(missingStateFallback ? { stateFallback: "missing_state_single_pending" } : {}),
+          ...(missingStateFallback ? { stateFallback: "missing_state_latest_pending" } : {}),
         },
       };
     } catch (error) {
