@@ -900,3 +900,54 @@
   border-color: var(--accent);
   color: var(--accent);
 }
+
+/* ==========================================================================
+   卡顿框（重试 / 跳过）：三种皮肤统一收窄，点过之后收起成一条细线
+   —— 舞台在 :has(.dm-error / .debate-note) 时会只显示这一块，
+      所以框本身要小，点完要收（跳过直接消失），否则会顶满整块舞台。
+   ========================================================================== */
+[data-theme="warm"] .debate-error,
+[data-theme="dark"] .debate-error,
+[data-theme="arcade"] .debate-error,
+[data-theme="warm"] .dm-error,
+[data-theme="dark"] .dm-error,
+[data-theme="arcade"] .dm-error {
+  width: auto;
+  max-width: 520px;
+  margin: 10px auto;
+  padding: 7px 11px;
+  box-sizing: border-box;
+}
+
+[data-theme="warm"] .debate-error .debate-retry,
+[data-theme="dark"] .debate-error .debate-retry,
+[data-theme="arcade"] .debate-error .debate-retry {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+[data-theme="warm"] .debate-error.is-done,
+[data-theme="dark"] .debate-error.is-done,
+[data-theme="arcade"] .debate-error.is-done {
+  max-width: 520px;
+  margin: 6px auto;
+  padding: 2px 10px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-theme="warm"] .debate-error.is-done p,
+[data-theme="dark"] .debate-error.is-done p,
+[data-theme="arcade"] .debate-error.is-done p {
+  font-size: 11px;
+  color: var(--dmx-quiet-ink, #8b8f98);
+}
+
+/* 说明框（如「额度用完」）同样别横贯舞台 */
+[data-theme="warm"] .debate-note,
+[data-theme="dark"] .debate-note,
+[data-theme="arcade"] .debate-note {
+  max-width: 520px;
+  margin: 8px auto;
+}
