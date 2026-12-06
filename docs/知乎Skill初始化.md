@@ -1,7 +1,7 @@
 # 知乎 Hackathon Skill · 初始化记录（2026-12-06）
 
 官方包：`https://zhstatic.zhihu.com/skill/zhihu-hackathon-skill_v2026s2.zip`（79913 B）
-随包官方 CLI Skill：`assets/zhihu-cli-skill.zip`，sha256 `be08e10b…c2f9f3`（与脚本内置期望值一致，校验通过）
+随包官方 CLI Skill：`assets/zhihu-cli-skill.zip`，sha256 与脚本内置期望值一致（校验通过）。
 
 ## 1. 装了什么、装在哪
 
@@ -13,7 +13,7 @@
 | 项目配置 | 仓库根 `hackathon.config.json`（不含任何密钥） |
 
 `zhihu-cli status` 结果：`installed=true`、`compatible=true`、`current=0.7.0=latest`、
-`auth.configured=true`（source `keychain`，masked `9560…da35`，`last_verified_at=2026-11-13`）。
+`auth.configured=true`（source `keychain`；密钥只在本机钥匙串，不写入仓库）。
 
 ## 2. 与 Skill 默认流程的差异（重要）
 
@@ -43,7 +43,7 @@
 | --- | --- |
 | `GET /api/auth/zhihu/status` | `oauthConfigured=true`，`fallbackReason=not_authenticated` |
 | `GET /api/auth/zhihu/login` | 返回 `authorizeUrl`，参数 `app_id=1290`、`redirect_uri` 为上表回调、`state` 32 位 |
-| 打开授权页 | 知乎页面正常渲染「登录并授权 知探 应用访问你的公开信息」，账号 `Chippelin`，按钮「确认授权」→ **回调已登记、无 `redirect_uri_mismatch`** |
+| 打开授权页 | 知乎页面正常渲染「登录并授权 知探 应用访问你的公开信息」，按钮「确认授权」→ **回调已登记、无 `redirect_uri_mismatch`** |
 | 最终「确认授权」 | **留给用户本人点击**（Skill 明确要求不得代点） |
 
 Access Secret 侧（CLI 直连知乎开放平台，未经本项目服务端）：
