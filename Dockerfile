@@ -14,6 +14,7 @@ COPY package.json ./package.json
 COPY backend ./backend
 COPY web ./web
 COPY data ./data
+COPY demo ./demo
 
 RUN chown -R node:node /app
 USER node
