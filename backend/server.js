@@ -1,7 +1,8 @@
 import { describePosts, sortSearchItems } from './result-analysis.js';
 import http from "node:http";
 import path from "node:path";
-import { appendFile, readFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { appendFile, readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { loadBackendEnv, readConfig, ROOT_DIR } from "./config.js";
 import { createOfficialClient } from "./official-client.js";
@@ -48,6 +49,76 @@ function appAssetType(file) {
   if (!APP_ASSET_DIRS.some((dir) => file.startsWith(dir))) return "";
   if (file.includes("..") || file.includes("\\") || file.startsWith("/")) return "";
   return APP_ASSET_EXT.get(path.extname(file).toLowerCase()) || "";
+}
+
+async function serveRangeFile(req, res, filePath, contentType) {
+  let fileStat;
+  try {
+    fileStat = await stat(filePath);
+  } catch {
+    json(res, 404, { error: { code: "not_found", message: "Asset not found" } });
+    return;
+  }
+  const total = fileStat.size;
+  const headers = {
+    "Content-Type": contentType,
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "public, max-age=86400",
+    "X-Content-Type-Options": "nosniff",
+  };
+  const rangeHeader = req.headers.range;
+  if (rangeHeader) {
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(String(rangeHeader).trim());
+    if (!match || (match[1] === "" && match[2] === "")) {
+      res.writeHead(416, { ...headers, "Content-Range": `bytes */${total}` });
+      res.end();
+      return;
+    }
+    let start;
+    let end;
+    if (match[1] === "") {
+      const suffix = Number(match[2]);
+      if (!Number.isSafeInteger(suffix) || suffix <= 0) {
+        res.writeHead(416, { ...headers, "Content-Range": `bytes */${total}` });
+        res.end();
+        return;
+      }
+      start = Math.max(0, total - suffix);
+      end = total - 1;
+    } else {
+      start = Number(match[1]);
+      end = match[2] === "" ? total - 1 : Math.min(Number(match[2]), total - 1);
+    }
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start > end || start >= total) {
+      res.writeHead(416, { ...headers, "Content-Range": `bytes */${total}` });
+      res.end();
+      return;
+    }
+    const chunkSize = end - start + 1;
+    res.writeHead(206, {
+      ...headers,
+      "Content-Range": `bytes ${start}-${end}/${total}`,
+      "Content-Length": String(chunkSize),
+    });
+    if (req.method === "HEAD") {
+      res.end();
+      return;
+    }
+    const stream = createReadStream(filePath, { start, end });
+    res.on("close", () => stream.destroy());
+    stream.on("error", () => { if (!res.destroyed) res.destroy(); });
+    stream.pipe(res);
+    return;
+  }
+  res.writeHead(200, { ...headers, "Content-Length": String(total) });
+  if (req.method === "HEAD") {
+    res.end();
+    return;
+  }
+  const stream = createReadStream(filePath);
+  res.on("close", () => stream.destroy());
+  stream.on("error", () => { if (!res.destroyed) res.destroy(); });
+  stream.pipe(res);
 }
 
 function singleParameter(params, name) {
@@ -410,6 +481,26 @@ export function createApiServer({ config = readConfig(), service, webService, us
       } catch {
         json(res, 404, { error: { code: "not_found", message: "App asset not found" } });
       }
+      return;
+    }
+    if ((req.method === "GET" || req.method === "HEAD") && (pathname === "/demo" || pathname === "/demo/")) {
+      try {
+        const data = await readFile(path.join(ROOT_DIR, "demo", "index.html"));
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Length": String(data.length),
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        });
+        if (req.method === "HEAD") res.end();
+        else res.end(data);
+      } catch {
+        json(res, 404, { error: { code: "not_found", message: "Demo page not found" } });
+      }
+      return;
+    }
+    if ((req.method === "GET" || req.method === "HEAD") && pathname === "/demo/video.mp4") {
+      await serveRangeFile(req, res, path.join(ROOT_DIR, "demo", "video.mp4"), "video/mp4");
       return;
     }
     if (req.method === "GET" && pathname === "/questionnaire") {

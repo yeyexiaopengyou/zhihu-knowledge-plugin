@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>知探 · 演示视频</title>
+  <meta name="description" content="知探（KnowSeek）产品演示视频 —— 把知乎回答理清楚，再自己做决定。" />
+  <meta property="og:title" content="知探 · 演示视频" />
+  <meta property="og:description" content="把知乎回答理清楚，再自己做决定。" />
+  <meta property="og:type" content="video.other" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0a09;
+      --surface: #141210;
+      --border: rgba(242, 214, 168, 0.16);
+      --text: #f3ede4;
+      --muted: rgba(243, 237, 228, 0.62);
+      --accent: #e5a955;
+      --accent-hover: #f1bc6f;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background:
+        radial-gradient(60% 45% at 50% 0%, rgba(229, 169, 85, 0.10), transparent 70%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .page {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 20px 24px;
+      gap: 14px;
+    }
+    .topbar {
+      width: 100%;
+      max-width: 1120px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .brand-name {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+    }
+    .brand-tag {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(229, 169, 85, 0.45);
+      background: rgba(229, 169, 85, 0.12);
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 500;
+      transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+      white-space: nowrap;
+    }
+    .cta:hover {
+      background: rgba(229, 169, 85, 0.22);
+      border-color: var(--accent-hover);
+      color: var(--accent-hover);
+    }
+    .stage {
+      width: 100%;
+      max-width: 1120px;
+      background: #000;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    }
+    video {
+      display: block;
+      width: 100%;
+      max-height: calc(100dvh - 108px);
+      background: #000;
+      outline: none;
+    }
+    @media (max-width: 640px) {
+      .page { padding: 14px 12px 20px; gap: 10px; }
+      .brand-name { font-size: 16px; }
+      .brand-tag { font-size: 12px; }
+      .cta { padding: 6px 12px; font-size: 12px; }
+      .stage { border-radius: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-name">知探</span>
+        <span class="brand-tag">产品演示视频</span>
+      </div>
+      <a class="cta" href="/app/">体验网页版 →</a>
+    </header>
+    <div class="stage">
+      <video
+        controls
+        playsinline
+        preload="metadata"
+        src="/demo/video.mp4"
+      >
+        您的浏览器不支持 HTML5 视频播放，可<a href="/demo/video.mp4">直接打开视频文件</a>。
+      </video>
+    </div>
+  </main>
+</body>
+</html>

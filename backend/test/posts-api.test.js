@@ -749,3 +749,30 @@ test("entry lookup rejects missing or duplicated url parameters", async (t) => {
   assert.equal(sample.meta.found, false);
   assert.equal(sample.meta.reason, "missing_credentials");
 });
+
+test("demo video page and MP4 stream support GET, HEAD and byte Range requests", async (t) => {
+  const base = await startServer(t);
+  for (const route of ["/demo", "/demo/"]) {
+    const page = await fetch(base + route);
+    assert.equal(page.status, 200, route);
+    assert.match(page.headers.get("content-type") || "", /^text\/html/i);
+    const html = await page.text();
+    assert.ok(html.includes('src="/demo/video.mp4"'));
+  }
+  const head = await fetch(base + "/demo/video.mp4", { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get("content-type"), "video/mp4");
+  assert.equal(head.headers.get("accept-ranges"), "bytes");
+  const total = Number(head.headers.get("content-length"));
+  assert.ok(total > 1000);
+
+  const partial = await fetch(base + "/demo/video.mp4", { headers: { Range: "bytes=0-1023" } });
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get("content-range"), `bytes 0-1023/${total}`);
+  assert.equal(partial.headers.get("content-length"), "1024");
+  assert.equal((await partial.arrayBuffer()).byteLength, 1024);
+
+  const badRange = await fetch(base + "/demo/video.mp4", { headers: { Range: `bytes=${total}-` } });
+  assert.equal(badRange.status, 416);
+  assert.equal(badRange.headers.get("content-range"), `bytes */${total}`);
+});
